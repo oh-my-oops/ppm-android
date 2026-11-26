@@ -1411,7 +1411,7 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
 
     /** Whether each project's mic records voice messages (`useVoiceMessageSettings`), shared by its boxes. */
     val voiceMessages = VoiceMessages(scope, api = { api })
-    private val voiceMessageHost = ChatVoiceMessage.Host(context, voiceMessages, ::toast) { openSettings("voice") }
+    internal val voiceMessageHost = ChatVoiceMessage.Host(context, voiceMessages, ::toast) { openSettings("voice") }
 
     /** What the mic listens with, kept on this device (`voiceEngine`): Settings → Voice picks it. */
     var voiceEngine by mutableStateOf(VoiceEngine.of(prefs.get("voiceEngine")))

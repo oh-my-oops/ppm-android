@@ -34,7 +34,41 @@ import kotlinx.coroutines.launch
  * installed" dialog. With the feature off, or not read yet, [enabled] is false and the mic
  * dictates exactly as it did before.
  */
-class ChatVoiceMessage(private val tab: ChatTab) {
+class ChatVoiceMessage(private val box: Box) {
+    constructor(tab: ChatTab) : this(TabBox(tab))
+
+    /**
+     * The message box a voice goes into: a chat's composer ([TabBox]), or a field answering an
+     * Assistant card (`CardVoiceMessage`), which keeps no draft and sends through its own route.
+     */
+    interface Box {
+        val project: String
+        val sessionId: String?
+        val providerId: String
+
+        /** What is typed in the box: the tidy-up reads it as context. */
+        fun typed(): String
+
+        /** Send was pressed while the voice was on its way: it goes once ready. */
+        var pendingSend: Boolean
+
+        fun sendIfQueued()
+
+        fun submit()
+    }
+
+    private class TabBox(private val tab: ChatTab) : Box {
+        override val project: String get() = tab.project
+        override val sessionId: String? get() = tab.session?.id
+        override val providerId: String get() = tab.providerId
+        override fun typed(): String = tab.draft.text.toString()
+        override var pendingSend: Boolean
+            get() = tab.pendingSend
+            set(value) { tab.pendingSend = value }
+        override fun sendIfQueued() = tab.sendIfQueued()
+        override fun submit() = tab.submit()
+    }
+
     /** What the app lends every box: set on the tab by the model. */
     class Host(
         val context: Context,
@@ -49,7 +83,8 @@ class ChatVoiceMessage(private val tab: ChatTab) {
     private var scope: CoroutineScope? = null
     private var core: VoiceMessageDraft? = null
     private var mirror: Job? = null
-    private var recorder: VoiceRecorder? = null
+    // State, so a box drawn before its first recording sees the recorder once it starts.
+    private var recorder by mutableStateOf<VoiceRecorder?>(null)
 
     /** The voice waiting in the box, as the composer draws it. */
     var draft by mutableStateOf<VoiceDraft?>(null)
@@ -72,7 +107,7 @@ class ChatVoiceMessage(private val tab: ChatTab) {
 
     /** The settings for this box's project, asked for once; null until they come. */
     val view: VoiceSettingsView?
-        get() = tab.project.takeIf { it.isNotEmpty() }?.let { host?.settings?.view(it) }
+        get() = box.project.takeIf { it.isNotEmpty() }?.let { host?.settings?.view(it) }
 
     /** The mic records a voice message rather than dictating. */
     val enabled: Boolean get() = view?.enabled == true
@@ -99,40 +134,43 @@ class ChatVoiceMessage(private val tab: ChatTab) {
     val autoSendReady: Boolean get() = VoiceCompose.shouldAutoSend(gate, reviewBeforeSend, cleaned)
 
     /** The auto-send tried and the message is still here: the block says to read it and press Send. */
-    val autoSendStalled: Boolean get() = draft != null && autoSentId == draft?.id && !tab.pendingSend
+    val autoSendStalled: Boolean get() = draft != null && autoSentId == draft?.id && !box.pendingSend
 
     /** One voice per message: the mic says why it does nothing. */
     val micBlockedReason: String? get() = if (draft != null) MIC_BLOCKED else null
 
     /** The box's draft is in [api]: the recording's upload and transcript go through it, and every change to the voice is saved with [persist]. */
-    internal fun attach(api: ApiClient, scope: CoroutineScope, persist: () -> Unit) {
+    internal fun attach(api: ApiClient, scope: CoroutineScope, persist: (() -> Unit)?) {
         if (core != null) return
         this.api = api
         this.scope = scope
-        val next = VoiceMessageDraft(scope, Backend(api), onPersist = { persist() }, notify = ::notice)
+        val next = VoiceMessageDraft(scope, Backend(api), onPersist = persist?.let { p -> { _ -> p() } }, notify = ::notice)
         core = next
         mirror = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             launch(start = CoroutineStart.UNDISPATCHED) { next.blank.collect { blank = it } }
             next.draft.collect { value ->
                 draft = value
                 if (value == null) recordingBytes = null
-                tab.sendIfQueued()
+                box.sendIfQueued()
             }
         }
     }
 
     private inner class Backend(private val api: ApiClient) : VoiceMessageDraft.Backend {
         override suspend fun upload(name: String, mimeType: String, bytes: ByteArray): String? =
-            api.upload(tab.project, listOf(Upload(name, mimeType, bytes))).firstOrNull()?.path
+            api.upload(box.project, listOf(Upload(name, mimeType, bytes))).firstOrNull()?.let { file ->
+                file.voiceReceipt?.let { receipts[file.path] = it }
+                file.path
+            }
 
-        override suspend fun discard(path: String) = api.deleteUpload(tab.project, path)
+        override suspend fun discard(path: String) = api.deleteUpload(box.project, path)
 
         override suspend fun transcribe(wav: ByteArray, typed: String?): VoiceTranscript =
-            api.voiceMessage(wav, tab.project, tab.session?.id, tab.providerId, typed)
+            api.voiceMessage(wav, box.project, box.sessionId, box.providerId, typed)
 
-        override suspend fun fetch(path: String): ByteArray = api.uploadedFile(tab.project, path)
+        override suspend fun fetch(path: String): ByteArray = api.uploadedFile(box.project, path)
 
-        override fun typed(): String = tab.draft.text.toString()
+        override fun typed(): String = box.typed()
     }
 
     private fun notice(notice: VoiceMessageDraft.Notice) {
@@ -162,7 +200,7 @@ class ChatVoiceMessage(private val tab: ChatTab) {
         val host = host ?: return
         val scope = scope ?: return
         scope.launch {
-            val current = view?.takeIf { it.whisperReady } ?: host.settings.refresh(tab.project)
+            val current = view?.takeIf { it.whisperReady } ?: host.settings.refresh(box.project)
             if (current?.whisperReady != true) {
                 whisperDialogOpen = true
                 return@launch
@@ -183,20 +221,29 @@ class ChatVoiceMessage(private val tab: ChatTab) {
     }
 
     private fun recorderFor(host: Host, scope: CoroutineScope): VoiceRecorder =
-        recorder ?: VoiceRecorder(host.context, scope, VoiceMessage.MAX_SECONDS) { done ->
-            if (draft == null) recordingBytes = done.wav
-            core?.begin(done.wav, done.durationSec)
-        }.also { recorder = it }
+        recorder ?: VoiceRecorder(host.context, scope, VoiceMessage.MAX_SECONDS) { done -> recorded(done.wav, done.durationSec) }.also { recorder = it }
+
+    /** A finished recording (a 16 kHz WAV) becomes the draft: uploaded and transcribed. */
+    internal fun recorded(wav: ByteArray, durationSec: Int) {
+        if (draft == null) recordingBytes = wav
+        core?.begin(wav, durationSec)
+    }
 
     /** The recording this device made for the current draft; a restored draft has only the uploaded copy. */
     private var recordingBytes: ByteArray? = null
+
+    /** What the upload route answered for each recording it took (`voiceReceipt`): a card's spoken reply carries it. */
+    private val receipts = HashMap<String, String>()
+
+    /** The upload route's receipt for the recording at [path], if it gave one. */
+    fun receipt(path: String): String? = receipts[path]
 
     /** The draft's recording, for its chip's player: this device's own, else the uploaded copy fetched with the token. */
     suspend fun audio(): ByteArray? {
         val current = draft ?: return null
         recordingBytes?.takeIf { current.local }?.let { return it }
         val path = current.uploadPath ?: return null
-        return api?.uploadedFile(tab.project, path)
+        return api?.uploadedFile(box.project, path)
     }
 
     private fun start() {
@@ -260,7 +307,7 @@ class ChatVoiceMessage(private val tab: ChatTab) {
                 false
             }
             VoiceSendDecision.QUEUE -> {
-                tab.pendingSend = true
+                box.pendingSend = true
                 false
             }
         }
@@ -271,11 +318,11 @@ class ChatVoiceMessage(private val tab: ChatTab) {
         VoiceSendDecision.SEND -> true
         VoiceSendDecision.QUEUE -> false
         VoiceSendDecision.HOLD -> {
-            tab.pendingSend = false
+            box.pendingSend = false
             false
         }
         VoiceSendDecision.REFUSE -> {
-            tab.pendingSend = false
+            box.pendingSend = false
             refused()
             false
         }
@@ -291,10 +338,10 @@ class ChatVoiceMessage(private val tab: ChatTab) {
      */
     fun autoSend(blocked: Boolean) {
         val id = draft?.id
-        val step = VoiceCompose.autoSendStep(autoSendReady, id, autoSentId, tab.pendingSend, blocked || recording)
+        val step = VoiceCompose.autoSendStep(autoSendReady, id, autoSentId, box.pendingSend, blocked || recording)
         if (step != VoiceAutoSendStep.SEND) return
         autoSentId = id
-        tab.submit()
+        box.submit()
     }
 
     /** The message carrying the voice went: the draft goes, its upload stays, and an edited transcript teaches the project its words. */
@@ -308,7 +355,7 @@ class ChatVoiceMessage(private val tab: ChatTab) {
 
     /** `learnFromSentTranscript`: a failure costs the user nothing they sent. */
     private fun learn(shown: String, sent: String, raw: String?) {
-        val project = tab.project.takeIf { it.isNotEmpty() } ?: return
+        val project = box.project.takeIf { it.isNotEmpty() } ?: return
         if (!VoiceCompose.transcriptWasEdited(shown, sent, raw)) return
         val api = api ?: return
         val host = host ?: return

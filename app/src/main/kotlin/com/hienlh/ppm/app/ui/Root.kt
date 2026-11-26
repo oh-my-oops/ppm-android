@@ -196,6 +196,8 @@ fun PpmRoot(model: AppModel, beforeIme: (android.view.KeyEvent) -> Unit = {}) {
             LocalPpmApprovals provides model.api?.let(::ServerPpmApprovals),
             com.hienlh.ppm.chat.LocalOpenSettings provides remember(model) { { category: String -> model.openSettings(category) } },
             com.hienlh.ppm.chat.LocalSettingsToolActions provides model.api?.let { com.hienlh.ppm.chat.ServerSettingsToolActions(it) },
+            // Answering an Assistant card by voice uses the chat composer's voice-message flow.
+            com.hienlh.ppm.chat.LocalCardVoice provides remember(model) { com.hienlh.ppm.app.ui.assistant.AppCardVoice(model) },
             // An endpoint approval card is headed with the Assistant's own name.
             com.hienlh.ppm.chat.LocalAssistantName provides assistantDisplayName(model),
             // Normal, Thinking or Verbose (Ctrl+O, and View in the chat's ··· menu).
