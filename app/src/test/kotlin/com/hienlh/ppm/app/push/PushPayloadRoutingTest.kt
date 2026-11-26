@@ -14,6 +14,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import com.hienlh.ppm.app.MainActivity
 import com.hienlh.ppm.app.PrefsStore
@@ -379,7 +380,7 @@ class PushPayloadRoutingTest {
         grantPermission = false
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("phone-notify-push-toggle").performClick()
+        composeRule.onNodeWithTag("phone-notify-push-toggle").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertEquals(1, permissionRequests)
         assertTrue(toggledPushStates.isEmpty())
@@ -390,7 +391,7 @@ class PushPayloadRoutingTest {
 
         // 4. When user turns the switch on and grants POST_NOTIFICATIONS, switch turns on and registers push
         grantPermission = true
-        composeRule.onNodeWithTag("phone-notify-push-toggle").performClick()
+        composeRule.onNodeWithTag("phone-notify-push-toggle").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertEquals(2, permissionRequests)
         assertEquals(listOf(true), toggledPushStates)
