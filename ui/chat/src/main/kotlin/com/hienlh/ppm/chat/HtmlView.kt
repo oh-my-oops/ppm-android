@@ -250,6 +250,9 @@ internal fun RichText.annotated(
     uriHandler: UriHandler,
     edge: TextUnit,
     tabs: ChatTabs? = null,
+    /** The paths the server let through ([checkedPaths]), and what a tap on one does. */
+    checked: Map<String, com.hienlh.ppm.protocol.LocatedPath.Found> = emptyMap(),
+    openPath: ((com.hienlh.ppm.protocol.LocatedPath.Found, com.hienlh.ppm.state.workspace.SourceLine?) -> Unit)? = null,
 ): AnnotatedString {
     val codeStarts = codes.mapTo(HashSet()) { it.start }
     val codeEnds = codes.mapTo(HashSet()) { it.end }
@@ -311,9 +314,31 @@ internal fun RichText.annotated(
             addStyle(edgeStyle, start, start + 1)
             addStyle(edgeStyle, end - 1, end)
             // The whole `<code>` is what a tap lands on, its padding included.
-            val file = code.file?.let(FileTargets::inlineCode) ?: continue
-            addLink(LinkAnnotation.Clickable(FILE_CODE) { tabs?.openFileOrSearch(file.path, file.line) }, start, end)
+            val raw = code.file ?: continue
+            val file = FileTargets.inlineCode(raw)
+            if (file != null) {
+                addLink(LinkAnnotation.Clickable(FILE_CODE) { tabs?.openFileOrSearch(file.path, file.line) }, start, end)
+                addStringAnnotation(FILE_CODE, "", start + 1, end - 1)
+                continue
+            }
+            // A path that is no code file by its name (`LocalPathCode`): a link once the server checked it.
+            val quoted = LocalPathDetect.inlineCodePath(raw) ?: continue
+            val entry = checked[quoted.path] ?: continue
+            if (openPath == null) continue
+            addLink(LinkAnnotation.Clickable(FILE_CODE) { openPath(entry, quoted.line) }, start, end)
             addStringAnnotation(FILE_CODE, "", start + 1, end - 1)
+        }
+        // A path in running text (`LocalPathLink`): drawn as a link only once the server checked it.
+        if (openPath != null) for (found in paths) {
+            val entry = checked[found.path] ?: continue
+            val link = SpanStyle(color = HtmlColor.LINK.rgba(base, tokens).color)
+            addLink(
+                LinkAnnotation.Clickable(LOCAL_PATH_LINK, TextLinkStyles(style = link, hoveredStyle = link.copy(textDecoration = TextDecoration.Underline))) {
+                    openPath(entry, found.line)
+                },
+                starts[found.start],
+                ends[found.end],
+            )
         }
         for (link in links) {
             val file = FileTargets.link(link.href)
@@ -380,7 +405,12 @@ private fun HtmlLines(box: LinesBox, drawing: HtmlDrawing, modifier: Modifier) {
     val block = box.style
     val base = drawing.base
     val edge = with(density) { (codeEdgePx() / block.size.sp.toPx()).em }
-    val text = remember(box.text, block, base, tokens, uriHandler, tabs, edge) { box.text.annotated(block, base, tokens, uriHandler, edge, tabs) }
+    val checked = checkedPaths(box.text)
+    val pathLinks = LocalLocalPathLinks.current
+    val project = LocalAgentSessionOpener.current?.identity?.projectName?.takeIf { it.isNotEmpty() && !com.hienlh.ppm.protocol.isAssistantProject(it) }
+    val text = remember(box.text, block, base, tokens, uriHandler, tabs, edge, checked, pathLinks, project) {
+        box.text.annotated(block, base, tokens, uriHandler, edge, tabs, checked, pathLinks?.let { links -> { entry, line -> links.open(entry, line, project) } })
+    }
     val codes = remember(text) { text.getStringAnnotations(CODE_BOX, 0, text.length) }
     val files = remember(text) { text.getStringAnnotations(FILE_CODE, 0, text.length) }
     val dotted = remember(text) { text.getStringAnnotations(DOTTED, 0, text.length).groupBy { it.item } }
