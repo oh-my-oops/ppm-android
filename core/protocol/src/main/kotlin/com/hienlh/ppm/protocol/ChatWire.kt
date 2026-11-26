@@ -175,6 +175,13 @@ data class SessionStateFrame(
     val queue: List<QueuedMessage>? = null,
     /** Which turn each recent message opened (`turnBindings`), for a socket that joined after its `turn_started`. */
     val turnBindings: List<TurnBinding> = emptyList(),
+    /**
+     * The last event number the session broadcast: a chat holding the same number has missed
+     * nothing (`idleGreetingNeedsHistory`). Null from a server older than the field.
+     */
+    val streamSeq: Int? = null,
+    /** The server's clock (epoch ms) when it sent this (`noteServerTime`); null from an older server. */
+    val serverTime: Long? = null,
 )
 
 /** A sent message's turn (`turn_started`): the client id it was sent under, and the turn it opened or joined. */
@@ -268,6 +275,11 @@ sealed interface ChatFrame {
     /** The CLI's background tasks right now, the whole list each time (`background_tasks`). */
     data class BackgroundTasks(val tasks: List<LiveBackgroundTask>) : ChatFrame
 
+    /**
+     * The server took a message this socket sent (`message_accepted`), at [serverTime] on its own
+     * clock, which dates the sent bubble as cards and history are dated.
+     */
+    data class MessageAccepted(val clientMessageId: String, val serverTime: Long?) : ChatFrame
     /** Claude's guess at the person's next prompt, sent after a turn (`prompt_suggestion`). */
     data class PromptSuggestion(val suggestion: String) : ChatFrame
     /** The git worktree the chat's CLI works in (`session_worktree`): once it made one, and to every client that connects after. */
@@ -296,6 +308,8 @@ sealed interface ChatFrame {
                         mcpNeedsAuth = names(json["mcpNeedsAuth"]),
                         queue = QueuedMessage.list(json["queue"]),
                         turnBindings = TurnBinding.list(json["turnBindings"]),
+                        streamSeq = seq,
+                        serverTime = json["serverTime"].long?.takeIf { it > 0 },
                         effortStatus = if ((json as? JsonObject)?.containsKey("effortStatus") == true) {
                             Reported.Value(EffortStatusReport.from(json["effortStatus"]))
                         } else {
@@ -323,6 +337,9 @@ sealed interface ChatFrame {
                 )
                 "turn_started" -> json["turnId"].string?.takeIf { FromSessionReference.TURN_ID_RE.matches(it) }
                     ?.let { TurnStarted(it, json["clientMessageId"].string?.takeIf(String::isNotEmpty)) }
+                    ?: Event(ChatEvent.from(json), seq)
+                "message_accepted" -> json["clientMessageId"].string?.takeIf(String::isNotEmpty)
+                    ?.let { MessageAccepted(it, json["serverTime"].long?.takeIf { t -> t > 0 }) }
                     ?: Event(ChatEvent.from(json), seq)
                 "user_message" -> UserMessage(json["content"].string ?: "", json["clientMessageId"].string)
                 "queue_state" -> QueuedMessage.list(json["queue"])?.let(::QueueState) ?: Event(ChatEvent.from(json), seq)

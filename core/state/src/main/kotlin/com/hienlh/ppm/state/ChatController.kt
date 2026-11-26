@@ -220,6 +220,8 @@ class ChatController(
     /** The wait before the next attempt after a drop, which [reconnect] cuts short. */
     private var retry: Job? = null
     private var lastFrameAt = clock()
+    /** Rows this chat makes are dated on the server's clock (`serverNowIso`), as cards and history are. */
+    private val serverClock = ServerClock(clock)
     private var closeReason: String? = null
     private var failures = 0
     private var stopped = false
@@ -292,7 +294,7 @@ class ChatController(
         val content = text.trim()
         if ((content.isEmpty() && images.isEmpty()) || sessionId == null || stopped) return
         val reply = replyTo?.takeIf { it.sessionId == sessionId && it.providerId == providerId }
-        val message = transcript.send(content, settings.turnOptions(options), clock(), reply, images, imagePaths, sendNow, turnRefs, project)
+        val message = transcript.send(content, settings.turnOptions(options), serverClock.now(), reply, images, imagePaths, sendNow, turnRefs, project)
         transmit(uiSummary?.invoke()?.let { message.copy(uiSummary = it) } ?: message)
         onAttention?.invoke(ChatAttention.Answered)
         publish()
@@ -498,7 +500,12 @@ class ChatController(
         val ended = (frame as? ChatFrame.Event)?.event as? ChatEvent.Done
         val usage = ended?.usage
         if (usage != null && ended.parent == null && transcript.phase.isRunning) settings.turnEnded(usage, clock())
-        perform(transcript.handle(frame, clock()))
+        when (frame) {
+            is ChatFrame.SessionState -> serverClock.note(frame.state.serverTime)
+            is ChatFrame.MessageAccepted -> serverClock.note(frame.serverTime)
+            else -> {}
+        }
+        perform(transcript.handle(frame, serverClock.now()))
     }
 
     private fun socketEnded(ended: SocketConnection) {
@@ -648,7 +655,7 @@ class ChatController(
         try {
             val page = api.history(project, session, providerId, limit = 50)
             page.canonicalSessionId?.let { sessionId = it }
-            transcript.applyHistory(page, token, clock())
+            transcript.applyHistory(page, token, serverClock.now())
             historyError = null
         } catch (error: CancellationException) {
             throw error
@@ -680,7 +687,7 @@ class ChatController(
                             limit = if (start == null) 50 else null, from = start,
                         )
                         page.canonicalSessionId?.let { sessionId = it }
-                        transcript.applyHistory(page, token, clock())
+                        transcript.applyHistory(page, token, serverClock.now())
                         historyError = null
                     } catch (error: CancellationException) {
                         throw error

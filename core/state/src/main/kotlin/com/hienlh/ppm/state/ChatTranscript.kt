@@ -291,6 +291,14 @@ class ChatTranscript(var providerId: String? = null) {
                 worktreeWanted = false
             }
             is ChatFrame.TurnStarted -> frame.clientMessageId?.let { bindTurn(it, frame.turnId) }
+            // Dated when the server took it, on the server's clock: the time cards and history are dated by.
+            is ChatFrame.MessageAccepted -> frame.serverTime?.let { at ->
+                val index = items.indexOfLast { it.id == frame.clientMessageId }
+                if (index >= 0) {
+                    val stamp = Instant.ofEpochMilli(at)
+                    if (items[index].timestamp != stamp) items = items.toMutableList().also { it[index] = it[index].copy(timestamp = stamp) }
+                }
+            }
         }
         return effects
     }
@@ -510,7 +518,14 @@ class ChatTranscript(var providerId: String? = null) {
         resyncInFlight = false
         replayTruncated = false
         val historyFresh = historyLoadedAt?.let { now - it < 5_000 } ?: false
-        if (replayWasTruncated || wasRunning || !historyFresh) {
+        val needsHistory = idleGreetingNeedsHistory(replayWasTruncated, wasIdle = !wasRunning, historyFresh, state.streamSeq, streamSeq)
+        // The greeting names the session's last event number: take it, so the next ping does not
+        // read a fresh chat's 0 as a gap and ask for a resync.
+        state.streamSeq?.let {
+            streamSeq = it
+            cursorKnown = true
+        }
+        if (needsHistory) {
             finalizeLive()
             effects += ChatEffect.ReloadHistory
             // The greeting and the answer to `ready` both say idle; one reload covers both.
