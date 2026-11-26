@@ -42,6 +42,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -66,6 +67,7 @@ import com.hienlh.ppm.design.PpmIcon
 import com.hienlh.ppm.design.ProductIcon
 import com.hienlh.ppm.design.Rgba
 import com.hienlh.ppm.design.cssBorder
+import com.hienlh.ppm.design.cssScrollY
 import com.hienlh.ppm.design.ppmClickable
 import com.hienlh.ppm.design.ppmText
 import com.hienlh.ppm.protocol.VAULT_HISTORY_LIMIT
@@ -258,24 +260,9 @@ fun VaultTextField(
 
 /** A value field, masked until the user asks to see it (`VaultValueInput`). */
 @Composable
-fun VaultValueField(value: String, onChange: (String) -> Unit, placeholder: String, enabled: Boolean, masked: Boolean = true) {
-    val tokens = LocalPpmTokens.current
-    val mobile = LocalPpmMobile.current
-    // Public values are shown as typed; locked ones start hidden.
-    var visible by remember { mutableStateOf(!masked) }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        VaultTextField(value, onChange, placeholder, enabled, Modifier.weight(1f), masked = !visible, mono = true, maxLength = VAULT_MAX_VALUE_LENGTH)
-        val label = if (visible) "Hide value" else "Show value"
-        Box(
-            Modifier
-                .size(if (mobile) 44.dp else 32.dp)
-                .cssBorder(tokens.border.color, RoundedCornerShape(8.dp))
-                .ppmClickable(shape = RoundedCornerShape(8.dp), onClickLabel = label) { visible = !visible }
-                .semantics { contentDescription = label },
-            contentAlignment = Alignment.Center,
-        ) { PpmIcon(if (visible) ProductIcon.EyeOff else ProductIcon.Eye, 16.dp, tokens.text2.color) }
-    }
-}
+fun VaultValueField(value: String, onChange: (String) -> Unit, placeholder: String, enabled: Boolean, masked: Boolean = true) =
+    // One line or many: an address, recovery codes, a key.
+    VaultValueArea(value, onChange, placeholder, enabled, masked)
 
 /** A row with a checkbox whose whole label is tappable, at least 44 dp tall on a phone (`VaultCheckRow`). */
 @Composable
@@ -605,7 +592,9 @@ private fun ShownValue(entry: VaultShownValues.Shown) {
         SelectionContainer {
             BasicText(
                 entry.value,
-                Modifier.fillMaxWidth().background(tokens.bgSolid.color, box).cssBorder(tokens.border.color, box).padding(8.dp),
+                // A value of many lines scrolls inside 40% of the screen (`max-h-[40vh]`).
+                Modifier.fillMaxWidth().heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.4f).dp)
+                    .background(tokens.bgSolid.color, box).cssBorder(tokens.border.color, box).cssScrollY().padding(8.dp),
                 ppmText(12f, kind = FontKind.MONO, lineHeight = 16f).copy(color = tokens.text.color),
             )
         }

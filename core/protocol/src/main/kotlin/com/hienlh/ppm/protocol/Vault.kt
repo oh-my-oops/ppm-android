@@ -71,7 +71,16 @@ const val VAULT_HISTORY_LIMIT =
     "After the turn PPM removes the value from the chat's history files on this machine; the open chat keeps it in memory until it is reopened, and what was sent to Anthropic or OpenAI cannot be removed."
 
 /** An item as anyone may list it: never its value (`VaultItemMeta`). */
-data class VaultItemMeta(val id: String, val tier: String, val name: String, val kind: String, val createdAt: Long, val updatedAt: Long) {
+data class VaultItemMeta(
+    val id: String,
+    val tier: String,
+    val name: String,
+    val kind: String,
+    val createdAt: Long,
+    val updatedAt: Long,
+    /** Files attached to a secure or sealed item: label, type and size only. */
+    val attachments: List<VaultAttachmentMeta> = emptyList(),
+) {
     companion object {
         fun from(json: JsonElement?): VaultItemMeta? {
             val id = json["id"].string ?: return null
@@ -83,6 +92,7 @@ data class VaultItemMeta(val id: String, val tier: String, val name: String, val
                 kind = json["kind"].string?.takeIf(VaultKinds::isKind) ?: "other",
                 createdAt = json["createdAt"].double?.toLong() ?: 0,
                 updatedAt = json["updatedAt"].double?.toLong() ?: 0,
+                attachments = json["attachments"].array.orEmpty().mapNotNull(VaultAttachmentMeta::from),
             )
         }
 

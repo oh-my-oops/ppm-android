@@ -18,6 +18,16 @@ data class SettingsDeepLink(
 
 private val SETTINGS_LINK_VALUE = Regex("""^[a-z][a-z-]{0,39}(?::[a-z][a-z-]{0,39})?$""")
 
+/**
+ * `/?openVault=<item id>` (or `=all`, `vault-deep-link.ts`): Settings → Vault, on that item. Any
+ * value that is not an item id opens the pane itself.
+ */
+data class VaultDeepLink(val itemId: String?)
+
+/** `vaultLinkFromSearch` for one value. */
+fun vaultDeepLinkOf(raw: String): VaultDeepLink =
+    VaultDeepLink(raw.takeIf { it != com.hienlh.ppm.protocol.VAULT_LINK_ALL && com.hienlh.ppm.protocol.isVaultItemId(it) })
+
 /** `settingsLinkFromSearch` for one value: null when it is not a category's shape. */
 fun settingsDeepLinkOf(raw: String): SettingsDeepLink? {
     if (!SETTINGS_LINK_VALUE.matches(raw)) return null

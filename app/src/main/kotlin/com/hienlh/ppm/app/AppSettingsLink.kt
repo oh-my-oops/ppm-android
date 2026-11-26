@@ -4,7 +4,9 @@ import androidx.compose.runtime.snapshotFlow
 import com.hienlh.ppm.app.ui.SettingsCategory
 import com.hienlh.ppm.app.ui.settings.assistant.ASSISTANT_SETTINGS_TABS
 import com.hienlh.ppm.app.ui.settings.assistant.AssistantSettingsTab
+import com.hienlh.ppm.app.ui.settings.vault.VaultFocus
 import com.hienlh.ppm.state.workspace.SettingsDeepLink
+import com.hienlh.ppm.state.workspace.VaultDeepLink
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -22,5 +24,18 @@ fun AppModel.openSettingsLink(link: SettingsDeepLink) {
     scope.launch {
         snapshotFlow { !wide || windowState.restored }.first { it }
         openSettings(category.id)
+    }
+}
+
+/**
+ * `openVaultFromAddress`: Settings → Vault on the item a link names (`/?openVault=<id>`, a vault
+ * card's Telegram notice); the pane brings it into view and marks it. A locked tier still asks for
+ * its password there.
+ */
+fun AppModel.openVaultLink(link: VaultDeepLink) {
+    VaultFocus.itemId = link.itemId
+    scope.launch {
+        snapshotFlow { !wide || windowState.restored }.first { it }
+        openSettings(SettingsCategory.Vault.id)
     }
 }

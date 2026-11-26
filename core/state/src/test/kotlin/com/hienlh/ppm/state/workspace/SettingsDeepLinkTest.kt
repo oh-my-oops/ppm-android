@@ -26,4 +26,15 @@ class SettingsDeepLinkTest {
         assertNull(parsePpmLink("ppm://host/?openSettings=%3Cscript%3E")!!.state.openSettings)
         assertNull(parsePpmLink("ppm://host/")!!.state.openSettings)
     }
+
+    @Test
+    fun `a vault link names an item, or opens the pane`() {
+        val id = "0f8fad5b-d9cb-469f-a165-70867728950e"
+        assertEquals(VaultDeepLink(id), vaultDeepLinkOf(id))
+        assertEquals(VaultDeepLink(null), vaultDeepLinkOf("all"))
+        assertEquals(VaultDeepLink(null), vaultDeepLinkOf("<script>"))
+        assertEquals(VaultDeepLink(id), parsePpmLink("ppm://host/?openVault=$id")!!.state.openVault)
+        assertEquals(VaultDeepLink(null), parsePpmLink("ppm://host/?openVault=all")!!.state.openVault)
+        assertNull(parsePpmLink("ppm://host/?openSettings=vault")!!.state.openVault)
+    }
 }
