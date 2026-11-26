@@ -111,7 +111,7 @@ class DraftsTest {
         sync.save(ChatDraft("b"))
         val put = server.next()
         assertEquals("PUT", put.method)
-        assertEquals("""{"content":"b","attachments":"[]"}""", put.body?.utf8())
+        assertEquals("""{"content":"b","attachments":"[]","voice":null}""", put.body?.utf8())
         delay(100)
         assertEquals(1, server.requestCount)
         assertEquals(true, store.read(key)?.synced)
@@ -210,7 +210,7 @@ class DraftsTest {
         sync.save(ChatDraft("half"))
         sync.flush()
         val put = server.next()
-        assertEquals("""{"content":"half","attachments":"[]"}""", put.body?.utf8())
+        assertEquals("""{"content":"half","attachments":"[]","voice":null}""", put.body?.utf8())
         // Nothing waits any more: a second flush sends nothing.
         sync.flush()
         delay(100)

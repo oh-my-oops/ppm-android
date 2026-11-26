@@ -41,7 +41,7 @@ class DraftsTest {
         val save = server.takeRequest()
         assertEquals("PUT", save.method)
         assertEquals("/api/project/web/chat/drafts/s-1", save.target)
-        assertEquals("""{"content":"hi","attachments":"[{\"name\":\"a.png\",\"path\":\"/up/a.png\"}]"}""", save.body?.utf8())
+        assertEquals("""{"content":"hi","attachments":"[{\"name\":\"a.png\",\"path\":\"/up/a.png\"}]","voice":null}""", save.body?.utf8())
         api.deleteDraft("web", "s-1")
         val delete = server.takeRequest()
         assertEquals("DELETE", delete.method)

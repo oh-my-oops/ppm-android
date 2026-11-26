@@ -1,6 +1,7 @@
 package com.hienlh.ppm.client
 
 import com.hienlh.ppm.protocol.ChatDraft
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -8,11 +9,15 @@ import kotlinx.serialization.json.put
 suspend fun ApiClient.draft(project: String, id: String): ChatDraft? =
     ChatDraft.from(call("GET", "${chatPath(project)}/drafts/${ApiClient.escape(id)}"))
 
-/** `PUT …/chat/drafts/:id`. The server keeps the first 50,000 characters. */
+/**
+ * `PUT …/chat/drafts/:id`. The server keeps the first 50,000 characters. The voice goes always,
+ * null included, as the web sends it: a PUT with no `voice` key would keep a stored one.
+ */
 suspend fun ApiClient.saveDraft(project: String, id: String, draft: ChatDraft) {
     val body = buildJsonObject {
         put("content", draft.storedContent)
         put("attachments", draft.storedAttachments)
+        put("voice", draft.voice?.toJson() ?: JsonNull)
     }
     call("PUT", "${chatPath(project)}/drafts/${ApiClient.escape(id)}", body = body)
 }

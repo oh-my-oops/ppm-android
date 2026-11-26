@@ -15,12 +15,14 @@ data class SpeechModel(val id: String, val label: String, val note: String, val 
 /** The install running, or the last one to run (`InstallJob`). */
 data class SpeechInstallJob(
     val modelId: String,
-    /** `binary`, `model`, `vad` or `verify`. */
+    /** `binary`, `model`, `vad`, `verify` or `gpu`. */
     val phase: String,
     val receivedBytes: Long,
     val totalBytes: Long,
     val done: Boolean,
     val error: String?,
+    /** `cpu`, `cuda` or `system`; null from a server before the GPU build. */
+    val build: String? = null,
 ) {
     /** How much of the current download has arrived, in whole percent; null before its size is known. */
     val percent: Int?
@@ -36,6 +38,7 @@ data class SpeechInstallJob(
                 value["totalBytes"].long ?: 0,
                 value["done"].bool ?: false,
                 value["error"].string,
+                value["build"].string,
             )
         }
     }
@@ -56,6 +59,10 @@ data class SpeechStatus(
     val ready: Boolean,
     val models: List<SpeechModel>,
     val install: SpeechInstallJob?,
+    /** Download size of the CPU build for this platform; null when it has none or the server does not say. */
+    val cpuBuildBytes: Long? = null,
+    /** The GPU half (`whisper-gpu-state.ts`); null from a server before it. */
+    val gpu: WhisperGpuStatus? = null,
 ) {
     companion object {
         fun from(value: JsonElement?): SpeechStatus? {
@@ -70,6 +77,68 @@ data class SpeechStatus(
                 ready = ready,
                 models = value["models"].array.orEmpty().mapNotNull(SpeechModel::from),
                 install = SpeechInstallJob.from(value["install"]),
+                cpuBuildBytes = value["cpuBuildBytes"].long,
+                gpu = WhisperGpuStatus.from(value["gpu"]),
+            )
+        }
+    }
+}
+
+/** What Whisper runs on (`WhisperGpuStatus` in whisper-status-types.ts), from the server's probe of the installed binary. */
+data class WhisperGpuStatus(
+    /** Offered only when this host has an NVIDIA card whose driver can load the CUDA build. */
+    val cudaBuildBytes: Long?,
+    val cudaBuildUnpackedBytes: Long?,
+    val nvidiaName: String?,
+    /** `cpu`, `cuda`, `system`, or null when nothing is installed. */
+    val installedBuild: String?,
+    /** `cuda`, `metal`, `gpu`, `none`, or null when not checked yet. */
+    val backend: String?,
+    val device: String?,
+    val probeError: String?,
+    val probing: Boolean,
+    val useGpu: Boolean,
+    val lastFailureAt: String?,
+    val lastFailureMessage: String?,
+) {
+    val hasCudaBuild: Boolean get() = cudaBuildBytes != null
+
+    /** It runs on a GPU of some kind. */
+    val usesGpu: Boolean get() = backend == "cuda" || backend == "metal" || backend == "gpu"
+
+    /** One sentence on what Whisper runs on now (`runsOnText`). */
+    val runsOnText: String
+        get() {
+            if (backend == null) return if (probing) "Checking whether it can use the GPU…" else "Not checked yet."
+            if (usesGpu) {
+                val kind = when (backend) {
+                    "cuda" -> "CUDA"
+                    "metal" -> "Metal"
+                    else -> null
+                }
+                val what = listOfNotNull(device?.takeIf { it.isNotEmpty() }, kind?.let { "($it)" }).joinToString(" ")
+                return if (useGpu) "Runs on the GPU" + (if (what.isNotEmpty()) " — $what" else "") + "." else "GPU turned off — runs on the CPU."
+            }
+            if (installedBuild == "cuda") return "The GPU build is installed but found no GPU it can use, so it runs on the CPU."
+            return "Runs on the CPU."
+        }
+
+    companion object {
+        fun from(value: JsonElement?): WhisperGpuStatus? {
+            if (value !is kotlinx.serialization.json.JsonObject) return null
+            val cuda = value["cudaBuild"]
+            return WhisperGpuStatus(
+                cudaBuildBytes = cuda["bytes"].long,
+                cudaBuildUnpackedBytes = cuda["unpackedBytes"].long,
+                nvidiaName = value["nvidia"]["name"].string,
+                installedBuild = value["installedBuild"].string,
+                backend = value["backend"].string,
+                device = value["device"].string,
+                probeError = value["probeError"].string,
+                probing = value["probing"].bool == true,
+                useGpu = value["useGpu"].bool != false,
+                lastFailureAt = value["lastFailure"]["at"].string,
+                lastFailureMessage = value["lastFailure"]["message"].string,
             )
         }
     }

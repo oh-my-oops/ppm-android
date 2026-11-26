@@ -356,6 +356,8 @@ object ChatMessageBlocks {
         val scheduleRun: ScheduleRunReference? = null,
         /** The PPM tasks the message is about (`taskRefs`), drawn as chips. */
         val taskRefs: List<TaskReference>? = null,
+        /** Hints the server attached to a voice message sent as heard; never shown as the user's words. */
+        val voiceHints: VoiceHints? = null,
     )
 
     fun decode(content: String): Decoded {
@@ -365,7 +367,9 @@ object ChatMessageBlocks {
         val from = ChatFromSession.decode(tasks.content)
         // A schedule's run is never another session's message.
         val run = if (from.fromSession != null) ChatScheduleRun.Decoded(from.content, null) else ChatScheduleRun.decode(from.content)
-        return Decoded(run.content, reply.replyTo, refs.turnRefs, from.fromSession, run.scheduleRun, tasks.taskRefs)
+        // Voice hints ride only on a message the user sent themself: no other sender, no run.
+        val hints = if (from.fromSession != null || run.scheduleRun != null) ChatVoiceHints.Decoded(run.content, null) else ChatVoiceHints.decode(run.content)
+        return Decoded(hints.content, reply.replyTo, refs.turnRefs, from.fromSession, run.scheduleRun, tasks.taskRefs, hints.voiceHints)
     }
 }
 
