@@ -580,10 +580,12 @@ fun ChatPane(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
+                                val chipsScroll = rememberScrollState()
                                 Row(
                                     Modifier
                                         .weight(1f)
-                                        .horizontalScroll(rememberScrollState()),
+                                        .scrollEdgeFades(chipsScroll)
+                                        .horizontalScroll(chipsScroll),
                                     horizontalArrangement = Arrangement.spacedBy(if (narrow || mobile) 4.dp else 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
