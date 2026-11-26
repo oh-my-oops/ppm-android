@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.hienlh.ppm.app.AppModel
 import com.hienlh.ppm.app.ui.PaletteSearchIndex
+import com.hienlh.ppm.app.ui.PaletteTruncatedNotice
 import com.hienlh.ppm.app.ui.fileItem
 import com.hienlh.ppm.app.ui.loadedTreeFiles
 import com.hienlh.ppm.design.LocalPpmTokens
@@ -122,6 +123,13 @@ internal fun PhoneGoToFileSheet(
                     cursorBrush = SolidColor(tokens.accent.color),
                     lineLimits = androidx.compose.foundation.text.input.TextFieldLineLimits.SingleLine,
                 )
+            }
+            val truncatedAt = index?.truncatedAt
+            if (ready && truncatedAt != null) {
+                PaletteTruncatedNotice(truncatedAt) {
+                    onDismiss()
+                    model.openSettings("files")
+                }
             }
             val note = when {
                 text.isEmpty() -> "Type a file name."

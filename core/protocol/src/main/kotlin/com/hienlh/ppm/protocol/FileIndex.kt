@@ -27,12 +27,16 @@ data class FileEntry(
 sealed interface FileIndexAnswer {
     data class Entries(val entries: List<FileEntry>) : FileIndexAnswer
 
-    data class TooLarge(val count: Int) : FileIndexAnswer
+    /**
+     * [truncated]: the server stopped walking the project at its entry cap, so files past it are in
+     * neither the list nor its search ([count] is then how many it kept).
+     */
+    data class TooLarge(val count: Int, val truncated: Boolean = false) : FileIndexAnswer
 
     companion object {
         fun from(value: JsonElement?): FileIndexAnswer? {
             value.array?.let { list -> return Entries(list.mapNotNull(FileEntry::from)) }
-            if (value["tooLarge"].bool == true) return TooLarge(value["count"].int ?: 0)
+            if (value["tooLarge"].bool == true) return TooLarge(value["count"].int ?: 0, value["truncated"].bool == true)
             return null
         }
     }
