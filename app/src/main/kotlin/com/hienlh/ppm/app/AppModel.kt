@@ -59,6 +59,7 @@ import com.hienlh.ppm.client.fullResourceSamples
 import com.hienlh.ppm.client.logsIssuesSummary
 import com.hienlh.ppm.client.androidCapabilities
 import com.hienlh.ppm.client.remoteDesktopCapabilities
+import com.hienlh.ppm.client.webBrowserCapabilities
 import com.hienlh.ppm.design.GalleryImage
 import com.hienlh.ppm.design.IconFramework
 import com.hienlh.ppm.design.PpmLog
@@ -505,6 +506,14 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
     /** The Remote Desktop entry surfaces only when `platformSupported` is true and `minimalMode` is off (`use-remote-desktop-available.ts`). */
     val remoteDesktopAvailable: Boolean
         get() = info?.minimalMode != true && remoteDesktopPlatformSupported
+
+    /**
+     * Whether to offer "Browser" in the rail and the drawers (`useWebBrowserAvailable`): the host has a
+     * Chrome or Edge and the user turned PPM's web browser on. Asked at start and again whenever
+     * Settings or the tour changes the answer ([refreshWebBrowserAvailable]).
+     */
+    var webBrowserAvailable by mutableStateOf(false)
+        internal set
     var projects by mutableStateOf(emptyList<ProjectInfo>())
         internal set
     var projectsLoad by mutableStateOf<Load>(Load.Idle)
@@ -1621,6 +1630,7 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
                 if (this@AppModel.api !== api) return@launch
                 androidEnabled = com.hienlh.ppm.state.androiddevice.parseAndroidCapabilities(capsJson).enabled
             }
+            launch { readWebBrowserAvailable(api) }
             launch {
                 val capsJson = quietly { api.remoteDesktopCapabilities() }
                 if (this@AppModel.api !== api) return@launch
@@ -1958,6 +1968,8 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
         wireLiveSync(events)
         // The tour's answer about an editor setting is saved by the server into `ui_prefs`, here or on another device.
         events.onFeatureIntrosChanged { change, _ -> if (change == "answer" || change == "settings") reloadGutterChangesPref() }
+        // Answering the tour's web browser question, on any device, offers or hides "Browser".
+        events.onFeatureIntrosChanged { _, _ -> refreshWebBrowserAvailable() }
         events.onLogsIssuesChanged {
             if (openLogsWindowCount == 0) {
                 refreshLogsIssuesSummary()
@@ -4089,6 +4101,36 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
             existing != null -> windows.focus(existing.id)
             windows.state.value.windows.size >= MAX_WINDOWS -> actionError(TOO_MANY_WINDOWS)
             else -> windows.open(WindowKind.RemoteDesktop)
+        }
+    }
+
+    private suspend fun readWebBrowserAvailable(api: ApiClient) {
+        val caps = quietly { api.webBrowserCapabilities() }
+        if (this@AppModel.api === api) webBrowserAvailable = caps?.offered == true
+    }
+
+    /** `refreshWebBrowserAvailable`: asks the host again after Settings or the tour changed the answer. */
+    fun refreshWebBrowserAvailable() {
+        val api = api ?: return
+        scope.launch { readWebBrowserAvailable(api) }
+    }
+
+    /**
+     * Opens PPM's web browser (`open-web-browser.ts`): a floating window on tablet, a full-screen tab
+     * on phone. There is one browser on the host, so a second call shows what is already open.
+     */
+    fun openWebBrowser() {
+        val windows = windows
+        if (!wide || windows == null) {
+            val open = openTabs.lastOrNull { it.first.type == "web-browser" }
+            if (open != null) activate(open.first.id, open.second) else withWorkspace { it.openTab(NewTab("web-browser", "Browser")) }
+            return
+        }
+        val existing = windows.state.value.windows.values.firstOrNull { it.kind == WindowKind.WebBrowser }
+        when {
+            existing != null -> windows.focus(existing.id)
+            windows.state.value.windows.size >= MAX_WINDOWS -> actionError(TOO_MANY_WINDOWS)
+            else -> windows.open(WindowKind.WebBrowser)
         }
     }
 

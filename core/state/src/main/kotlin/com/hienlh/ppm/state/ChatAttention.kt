@@ -151,8 +151,12 @@ fun needsYouPillLabel(request: ApprovalRequest): String = when (request.waitingC
     WaitingCardKind.RATE_LIMIT -> "These sessions reached their message limit"
     WaitingCardKind.TOOL_APPROVAL -> {
         // A schedule card names what it asks, as its heading does.
-        val schedule = SessionCollabApprovalInput.from(request.tool, request.input) as? SessionCollabApprovalInput.Schedule
-        schedule?.heading ?: "Waiting for approval · ${request.tool.trim().ifEmpty { "Tool" }}"
+        when (val collab = SessionCollabApprovalInput.from(request.tool, request.input)) {
+            is SessionCollabApprovalInput.Schedule -> collab.heading
+            // A chat asking for PPM's web browser names it, as its card's heading does.
+            is SessionCollabApprovalInput.Browser -> "The AI wants to use PPM's web browser"
+            else -> "Waiting for approval · ${request.tool.trim().ifEmpty { "Tool" }}"
+        }
     }
 }
 

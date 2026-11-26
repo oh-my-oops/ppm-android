@@ -250,6 +250,14 @@ enum class PhoneSettingsSection(
         group = PhoneSettingsGroup.ADVANCED,
         category = SettingsCategory.RemoteDesktop,
     ),
+    WebBrowser(
+        id = SettingsCategory.WebBrowser.id,
+        title = SettingsCategory.WebBrowser.label,
+        subtitle = SettingsCategory.WebBrowser.subtitle,
+        icon = SettingsCategory.WebBrowser.icon,
+        group = PhoneSettingsGroup.ADVANCED,
+        category = SettingsCategory.WebBrowser,
+    ),
     ;
 
     /** False for a section a server started with --minimal does not run (`settingsCategoryAvailable`). */

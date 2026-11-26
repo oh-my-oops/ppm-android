@@ -54,7 +54,7 @@ class PhoneSettingsTest {
                 "Accounts", "AI Provider", "Memory", "Tools", "MCP Servers", "AI Resources", "PPM Assistant", "Vault", "Design",
                 "Notifications", "Theme", "Voice Input", "Keyboard Shortcuts", "Servers", "Schedules", "Storage", "About",
                 "Remote Access", "Cloud & Share", "API Proxy", "Extensions", "Jira", "File Filters", "Language Servers",
-                "Database Drivers", "Remote Desktop",
+                "Database Drivers", "Remote Desktop", "Web Browser",
             ),
             PhoneSettingsSection.entries.map { it.title },
         )

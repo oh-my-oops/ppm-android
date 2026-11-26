@@ -15,7 +15,10 @@ enum class WindowKind(val wire: String) {
     TabHost("tab-host"),
     RemoteDesktop("remote-desktop"),
     Settings("settings"),
-    Logs("logs");
+    Logs("logs"),
+
+    /** PPM's own web browser (`web-browser`). */
+    WebBrowser("web-browser");
 
     companion object {
         fun fromWire(value: String?): WindowKind? = entries.firstOrNull { it.wire == value }

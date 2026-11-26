@@ -251,6 +251,7 @@ enum class SettingsCategory(
     LanguageServers("language-servers", "Language Servers", "Editor code intelligence", ProductIcon.Code, SettingsGroup.Advanced, minimalSafe = false),
     DatabaseDrivers("database-drivers", "Database Drivers", "On-demand database engines", ProductIcon.Database, SettingsGroup.Advanced, minimalSafe = false),
     RemoteDesktop("remote-desktop", "Remote Desktop", "MediaMTX WebRTC relay", ProductIcon.Monitor, SettingsGroup.Advanced, minimalSafe = false),
+    WebBrowser("web-browser", "Web Browser", "A Chrome on this host, in a PPM window", ProductIcon.Globe, SettingsGroup.Advanced, minimalSafe = false),
     ;
 
     companion object {
@@ -631,6 +632,7 @@ private fun SettingsPane(model: AppModel, category: SettingsCategory, split: Boo
                     SettingsCategory.LanguageServers -> LanguageServersSection(model)
                     SettingsCategory.DatabaseDrivers -> DatabaseDriversSection(model)
                     SettingsCategory.RemoteDesktop -> RemoteDesktopSettingsSection(model)
+                    SettingsCategory.WebBrowser -> com.hienlh.ppm.app.ui.webbrowser.WebBrowserSettingsSection(model)
                 }
                 }
             }

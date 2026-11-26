@@ -838,7 +838,7 @@ private fun handleDrawerSelection(
         PhoneArea.TASKS -> nav.visitTab(PhoneNav.areaTabId(PhoneArea.TASKS))
         PhoneArea.JIRA -> nav.visitTab(PhoneNav.areaTabId(PhoneArea.JIRA))
         PhoneArea.DESIGNS, PhoneArea.TEAMS, PhoneArea.AI_RESOURCES, PhoneArea.EXTENSIONS,
-        PhoneArea.REMOTE_DESKTOP, PhoneArea.ANDROID,
+        PhoneArea.REMOTE_DESKTOP, PhoneArea.ANDROID, PhoneArea.WEB_BROWSER,
         -> com.hienlh.ppm.app.ui.phone.areas.openPhoneFeatureItem(model, itemId, nav)
         PhoneArea.SETTINGS -> {
             model.openSettings()

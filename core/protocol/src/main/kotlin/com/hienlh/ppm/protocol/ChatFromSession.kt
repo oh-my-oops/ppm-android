@@ -429,6 +429,13 @@ sealed interface SessionCollabApprovalInput {
         val message: String,
     ) : SessionCollabApprovalInput
 
+    /**
+     * A chat's AI asks to drive PPM's own web browser (`SessionCollabBrowserApproval`), at its first
+     * browser call. [url]: the address that call opens, when it opens one. Allowing for this chat
+     * lasts until PPM restarts.
+     */
+    data class Browser(val url: String?) : SessionCollabApprovalInput
+
     companion object {
         /** An approval's input narrowed to a session tool's card, or null (`sessionCollabApprovalInput`). */
         fun from(tool: String, input: JsonElement?): SessionCollabApprovalInput? {
@@ -441,6 +448,7 @@ sealed interface SessionCollabApprovalInput {
                 "escalation" -> Escalation(text("targetSessionId"), text("targetTitle"), text("senderMode"), text("targetMode"), text("message"))
                 // Only with a summary that has a headline, as the web narrows it.
                 "schedule" -> ApprovalSummary.from(input["summary"])?.let { Schedule(text("action"), it) }
+                "browser" -> Browser(input["url"].string?.takeIf { it.isNotEmpty() })
                 "message" -> Message(text("targetSessionId"), text("targetTitle"), text("projectName"), text("providerId"), text("permissionMode"), text("message"))
                 else -> null
             }

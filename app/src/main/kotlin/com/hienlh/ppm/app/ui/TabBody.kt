@@ -56,6 +56,7 @@ fun TabBody(model: AppModel, tab: WorkspaceTab) {
         "logs" -> com.hienlh.ppm.app.ui.logs.LogsTabBody(model, tab)
         "schedules" -> com.hienlh.ppm.app.ui.schedules.SchedulesApp(model)
         "remote-desktop" -> com.hienlh.ppm.app.ui.remotedesktop.RemoteDesktopTab(model, tab.id)
+        "web-browser" -> com.hienlh.ppm.app.ui.webbrowser.WebBrowserTab(model, tab.id)
         "android" -> com.hienlh.ppm.app.ui.androiddevice.AndroidTabBody(model, tab)
         "chat" -> model.chat(tab.id)?.let { chat -> key(chat) { ChatPane(model, chat) } }
         "assistant" -> com.hienlh.ppm.app.ui.assistant.AssistantTabBody(model, tab)
@@ -205,5 +206,6 @@ fun tabTypeIcon(type: String): ImageVector = when (type) {
     "logs" -> ProductIcon.ScrollText.vector
     "schedules" -> ProductIcon.CalendarClock.vector
     "remote-desktop" -> ProductIcon.Monitor.vector
+    "web-browser" -> ProductIcon.Globe.vector
     else -> ProductIcon.Puzzle.vector
 }

@@ -79,6 +79,11 @@ internal fun PhoneFeatureAreaBody(model: AppModel, area: PhoneArea, tab: Workspa
             } else {
                 LaunchedEffect(Unit) { openPhoneFeatureItem(model, PhoneArea.ANDROID.id, nav) }
             }
+            PhoneArea.WEB_BROWSER -> if (tab != null) {
+                com.hienlh.ppm.app.ui.webbrowser.WebBrowserTab(model, tab.id)
+            } else {
+                LaunchedEffect(Unit) { openPhoneFeatureItem(model, PhoneArea.WEB_BROWSER.id, nav) }
+            }
             else -> Unit
         }
     }
@@ -133,6 +138,10 @@ internal fun openPhoneFeatureItem(model: AppModel, id: String, nav: PhoneNav) {
         }
         PhoneArea.ANDROID -> {
             model.openAndroid()
+            model.activeTabId?.let(nav::visitTab)
+        }
+        PhoneArea.WEB_BROWSER -> {
+            model.openWebBrowser()
             model.activeTabId?.let(nav::visitTab)
         }
         else -> Unit
@@ -210,6 +219,10 @@ internal fun phoneFeatureDrawerItems(
 internal fun phoneFeatureDrawerTiles(model: AppModel, onClick: (String) -> Unit): List<DrawerToolTileItem> = buildList {
     if (model.remoteDesktopAvailable) {
         add(DrawerToolTileItem(PhoneArea.REMOTE_DESKTOP.id, "Remote", "Desktop", ProductIcon.MonitorSmartphone) { onClick(PhoneArea.REMOTE_DESKTOP.id) })
+    }
+    if (model.webBrowserAvailable) {
+        // The web tags it BETA; these tiles carry no tag, so their second line says it.
+        add(DrawerToolTileItem(PhoneArea.WEB_BROWSER.id, "Browser", "Beta", ProductIcon.Globe) { onClick(PhoneArea.WEB_BROWSER.id) })
     }
     if (model.androidAvailable) {
         add(DrawerToolTileItem(PhoneArea.ANDROID.id, "Android", "Device", ProductIcon.Smartphone) { onClick(PhoneArea.ANDROID.id) })
