@@ -155,7 +155,7 @@ fun ppmToolIcon(toolName: String): PpmToolIcon? {
         t == "search_sessions" -> PpmToolIcon.SEARCH
         t == "list_session_turns" || t == "read_session_turns" -> PpmToolIcon.TURNS
         t.startsWith("session_schedule_") -> PpmToolIcon.SCHEDULE
-        t == "report_to_assistant" -> PpmToolIcon.REPORT
+        t == "report_to_assistant" || t == "report_withdraw" -> PpmToolIcon.REPORT
         name.server == PpmToolServer.DESIGN || t.startsWith("design_") -> PpmToolIcon.DESIGN
         name.server == PpmToolServer.ASSISTANT -> PpmToolIcon.ASSISTANT
         else -> PpmToolIcon.TOOL
@@ -482,7 +482,45 @@ private fun report(ctx: PpmToolContext): PpmToolSummary {
     val kind = str(answer?.get("kind")) ?: str(ctx.args["kind"])
     val title = str(ctx.args["title"])
     val kindLabel = kind?.let { REPORT_KINDS[it] ?: oneLine(it, 20) }
-    return PpmToolSummary(labelFor(ctx, "Report to Assistant", "Reported to Assistant"), joinParts(kindLabel, title?.let { oneLine(it, 80) }))
+    // Cards it replaced: counted from the answer when there is one, else from what was asked.
+    val withdrawn = answer?.get("withdrawn") as? JsonArray
+    val replaced = withdrawn?.count { (it as? JsonObject)?.get("outcome")?.let(::str) == "withdrawn" }
+        ?: (ctx.args["supersedes"] as? JsonArray)?.size ?: 0
+    return PpmToolSummary(
+        labelFor(ctx, "Report to Assistant", "Reported to Assistant"),
+        joinParts(kindLabel, title?.let { oneLine(it, 80) }, if (replaced > 0) "replaces $replaced" else null),
+    )
+}
+
+/**
+ * `report_withdraw`: with no cards it lists the manager's open cards; otherwise it withdraws them.
+ * The line says how many went and why, from the answer, or what was asked when there is none.
+ */
+private fun withdraw(ctx: PpmToolContext): PpmToolSummary {
+    val answer = if (ctx.ok) jsonAnswer(ctx.text) else null
+    val asked = (ctx.args["cards"] as? JsonArray)?.size ?: 0
+    if (asked == 0) {
+        val listed = (answer?.get("listed") as? JsonArray)?.size
+        return PpmToolSummary(
+            labelFor(ctx, "List open cards", "Listed open cards"),
+            when (listed) {
+                null -> null
+                0 -> "none waiting"
+                else -> "$listed waiting"
+            },
+        )
+    }
+    val reason = str(ctx.args["reason"])
+    val list = (answer?.get("withdrawn") as? JsonArray)?.filterIsInstance<JsonObject>()
+    val done = list?.count { str(it["outcome"]) == "withdrawn" }
+    fun cards(n: Int) = "$n card" + if (n == 1) "" else "s"
+    val count = when {
+        done == null -> cards(asked)
+        done == asked -> cards(done)
+        else -> "$done of $asked cards"
+    }
+    val replaced = if (str(ctx.args["superseded_by"]) != null) "replaced" else null
+    return PpmToolSummary(labelFor(ctx, "Withdraw cards", "Withdrew cards"), joinParts(count, replaced, reason?.let { oneLine(it, 80) }))
 }
 
 private class ScheduleNamed(val id: Long? = null, val name: String? = null, val next: String? = null)
@@ -545,5 +583,6 @@ internal fun sessionToolSummary(ctx: PpmToolContext): PpmToolSummary? = when (ct
     "list_session_turns" -> listTurns(ctx)
     "read_session_turns" -> readTurns(ctx)
     "report_to_assistant" -> report(ctx)
+    "report_withdraw" -> withdraw(ctx)
     else -> if (ctx.tool.startsWith("session_schedule_")) schedule(ctx) else null
 }

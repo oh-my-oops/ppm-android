@@ -23,7 +23,7 @@ class PpmToolCardCoverageTest {
             listOf(
                 "create_session", "send_to_session", "session_status", "design_screenshot",
                 "session_schedule_create", "session_schedule_list", "session_schedule_delete", "session_schedule_set_enabled", "session_schedule_propose_script",
-                "report_to_assistant", "vault_list", "vault_read", "vault_propose",
+                "report_to_assistant", "report_withdraw", "vault_list", "vault_read", "vault_propose",
                 "ppm_task_list", "ppm_task_get", "ppm_task_project", "ppm_task_create", "ppm_task_update", "ppm_task_close",
                 "ppm_task_reorder", "ppm_task_undo", "ppm_task_project_update", "ppm_task_notify_manager",
             ),
