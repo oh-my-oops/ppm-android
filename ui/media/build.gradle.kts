@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "com.hienlh.ppm.media"
+    namespace = "dev.ohmyoops.ppm.media"
     compileSdk = 37
     defaultConfig { minSdk = 26 }
     compileOptions {

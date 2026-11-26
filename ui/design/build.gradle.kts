@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "com.hienlh.ppm.design"
+    namespace = "dev.ohmyoops.ppm.design"
     compileSdk = 37
 
     defaultConfig {

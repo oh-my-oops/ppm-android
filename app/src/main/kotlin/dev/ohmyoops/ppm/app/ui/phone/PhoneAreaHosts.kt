@@ -1,0 +1,95 @@
+package dev.ohmyoops.ppm.app.ui.phone
+
+import androidx.compose.runtime.Composable
+import dev.ohmyoops.ppm.app.AppModel
+import dev.ohmyoops.ppm.app.ui.TabBody
+import dev.ohmyoops.ppm.app.ui.phone.specs.PhoneSpecsAreaHost
+import dev.ohmyoops.ppm.app.ui.projects.ProjectSwitcherSheet
+import dev.ohmyoops.ppm.state.workspace.WorkspaceTab
+
+/**
+ * Routes a [PhoneArea] (either from an active [WorkspaceTab] or a synthetic phone area ID) to its
+ * dedicated redesigned phone screen composable wired to [AppModel].
+ */
+@Composable
+internal fun PhoneWorkspaceAreaBody(
+    model: AppModel,
+    area: PhoneArea,
+    tab: WorkspaceTab?,
+    nav: PhoneNav,
+    showChatHistoryInitially: Boolean = false,
+) {
+    when (area) {
+        PhoneArea.CHAT -> PhoneChatAreaHost(
+            model = model,
+            tab = tab,
+            nav = nav,
+            showHistoryInitially = showChatHistoryInitially,
+        )
+        PhoneArea.PROJECTS -> ProjectSwitcherSheet(
+            model = model,
+            onDismiss = { nav.closeSheet(SheetKey.ProjectSwitcher) },
+            asFlyoutCard = false,
+        )
+        PhoneArea.FILES -> PhoneFilesAreaHost(
+            model = model,
+            tab = tab,
+            nav = nav,
+        )
+        PhoneArea.SOURCE_CONTROL -> PhoneSourceControlAreaHost(
+            model = model,
+            tab = tab,
+            nav = nav,
+        )
+        PhoneArea.TERMINAL -> PhoneTerminalAreaHost(
+            model = model,
+            tab = tab,
+            nav = nav,
+        )
+        PhoneArea.DATABASE -> PhoneDatabaseAreaHost(
+            model = model,
+            tab = tab,
+            nav = nav,
+        )
+        PhoneArea.MONITOR -> PhoneMonitorAreaHost(
+            model = model,
+            tab = tab,
+        )
+        PhoneArea.LOGS -> PhoneLogsAreaHost(
+            model = model,
+            tab = tab,
+        )
+        PhoneArea.SCHEDULES -> dev.ohmyoops.ppm.app.ui.schedules.SchedulesApp(model, phone = true)
+        // "Open in a tab" makes a `web-preview` tab: it shows the forwarded page itself, as `TabBody` does.
+        PhoneArea.PORT_FORWARDING -> if (tab?.type == "web-preview") {
+            TabBody(model = model, tab = tab)
+        } else {
+            PhonePortForwardingAreaHost(
+                model = model,
+                nav = nav,
+            )
+        }
+        PhoneArea.CLOUD_AND_SHARE -> PhoneCloudShareAreaHost(
+            model = model,
+            onDismiss = { nav.closeSheet(SheetKey.CloudShare) },
+        )
+        PhoneArea.SETTINGS -> PhoneSettingsAreaHost(
+            model = model,
+        )
+        PhoneArea.SPECS -> PhoneSpecsAreaHost(
+            model = model,
+            nav = nav,
+        )
+        // A `task` tab (the palette, `?openTask`, Full screen) shows the task's page; the area itself the list.
+        PhoneArea.TASKS -> if (tab?.type == "task") {
+            dev.ohmyoops.ppm.app.ui.tasks.TaskTabBody(model, tab, onBack = { nav.visitTab(PhoneNav.areaTabId(PhoneArea.TASKS)) })
+        } else {
+            dev.ohmyoops.ppm.app.ui.tasks.TasksPanel(model)
+        }
+        PhoneArea.ASSISTANT -> tab?.let { TabBody(model = model, tab = it) }
+        PhoneArea.JIRA -> dev.ohmyoops.ppm.app.ui.jira.JiraPanel(model)
+        PhoneArea.DESIGNS, PhoneArea.TEAMS, PhoneArea.AI_RESOURCES, PhoneArea.EXTENSIONS,
+        PhoneArea.REMOTE_DESKTOP, PhoneArea.ANDROID, PhoneArea.WEB_BROWSER,
+        -> dev.ohmyoops.ppm.app.ui.phone.areas.PhoneFeatureAreaBody(model, area, tab, nav)
+    }
+}

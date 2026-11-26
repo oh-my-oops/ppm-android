@@ -8,7 +8,7 @@ plugins {
 //   ./gradlew :microbenchmark:connectedReleaseAndroidTest   (one device attached; results in
 //   microbenchmark/build/outputs/connected_android_test_additional_output/)
 android {
-    namespace = "com.hienlh.ppm.microbenchmark"
+    namespace = "dev.ohmyoops.ppm.microbenchmark"
     compileSdk = 37
     defaultConfig {
         minSdk = 26

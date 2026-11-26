@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "com.hienlh.ppm.terminal"
+    namespace = "dev.ohmyoops.ppm.terminal"
     compileSdk = 37
     defaultConfig { minSdk = 26 }
     compileOptions {

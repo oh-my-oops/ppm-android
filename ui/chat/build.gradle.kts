@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "com.hienlh.ppm.chat"
+    namespace = "dev.ohmyoops.ppm.chat"
     compileSdk = 37
     defaultConfig { minSdk = 26 }
     compileOptions {

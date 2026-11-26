@@ -19,10 +19,10 @@ val appVersion = providers.gradleProperty("ppmVersion").getOrElse("0.1.0")
 val releasesUrl = providers.gradleProperty("ppmReleasesUrl").orNull
 
 android {
-    namespace = "com.hienlh.ppm.app"
+    namespace = "dev.ohmyoops.ppm.app"
     compileSdk = 37
     defaultConfig {
-        applicationId = "com.hienlh.ppm"
+        applicationId = "dev.ohmyoops.ppm"
         minSdk = 26
         // 37 puts every LAN address behind a runtime permission (Android 17 local network
         // protection), and PPM is usually on the LAN: connections simply time out without it.

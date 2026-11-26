@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "com.hienlh.ppm.web"
+    namespace = "dev.ohmyoops.ppm.web"
     compileSdk = 37
     defaultConfig { minSdk = 26 }
     compileOptions {

@@ -10,7 +10,7 @@ plugins {
 // without it. All of them drive a release build of the app on a device and need a PPM server to
 // sign in to, named on the device (`Target` in PpmJourneys.kt).
 android {
-    namespace = "com.hienlh.ppm.baselineprofile"
+    namespace = "dev.ohmyoops.ppm.baselineprofile"
     compileSdk = 37
     defaultConfig {
         // Baseline Profiles are collected from Android 9; without root, from 13.

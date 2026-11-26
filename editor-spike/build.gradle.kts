@@ -6,10 +6,10 @@ plugins {
 val localCandidate = providers.gradleProperty("aardinkSpikeAar").orNull
 
 android {
-    namespace = "com.hienlh.ppm.editorspike"
+    namespace = "dev.ohmyoops.ppm.editorspike"
     compileSdk = 37
     defaultConfig {
-        applicationId = "com.hienlh.ppm.editorspike"
+        applicationId = "dev.ohmyoops.ppm.editorspike"
         minSdk = 26
         targetSdk = 36
         versionCode = 1
