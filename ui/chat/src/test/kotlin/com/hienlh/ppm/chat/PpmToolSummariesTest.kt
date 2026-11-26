@@ -209,6 +209,9 @@ class PpmToolSummariesTest {
             PpmToolSummary("Propose script schedule", "“Backup”", "declined"),
             ok("mcp__ppm-sessions__session_schedule_propose_script", """{"name":"Backup"}""", """{"done":false,"outcome":"declined","note":"x"}"""),
         )
+        assertEquals(PpmToolSummary("Claimed schedule", "#7 · “Nightly backup”"), ok("mcp__ppm-sessions__session_schedule_claim", """{"id":7}""", """{"claimed":true,"id":7,"name":"Nightly backup"}"""))
+        assertEquals(PpmToolSummary("Claim schedule", "#7"), failed("mcp__ppm-sessions__session_schedule_claim", """{"id":7}""", "Schedule 7 is owned by another chat."))
+        assertEquals(PpmToolSummary("Claim schedule", null), ok("mcp__ppm-sessions__session_schedule_claim", "{}", "not json"))
         assertEquals(PpmToolIcon.SCHEDULE, ppmToolIcon("ppm_sessions:session_schedule_list"))
     }
 
