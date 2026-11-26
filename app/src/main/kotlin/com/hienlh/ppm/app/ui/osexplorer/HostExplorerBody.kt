@@ -18,6 +18,7 @@ import com.hienlh.ppm.app.AppModel
 import com.hienlh.ppm.app.ui.BottomSheet
 import com.hienlh.ppm.app.ui.CornerChrome
 import com.hienlh.ppm.client.KeyValueStore
+import com.hienlh.ppm.client.fsStat
 import com.hienlh.ppm.design.*
 import com.hienlh.ppm.protocol.HostFileEntry
 import com.hienlh.ppm.protocol.get
@@ -226,10 +227,11 @@ internal fun HostExplorerSessionBody(
         val canTogglePlaces = !mobile && maxWidth < 640.dp
         Column(Modifier.fillMaxSize()) {
             if (mobile) {
-                HostPhoneTopBar(hostFolderName(state.path, state.directory?.breadcrumbs.orEmpty()), model::closeExplorerSheet)
+                HostPhoneTopBar(session, state, model.api?.let { api -> { path: String -> api.fsStat(path) } }, model::closeExplorerSheet)
                 HostPhonePlaces(session, host.host, windows, dropModifier)
             } else HostExplorerToolbar(
                 session = session,
+                stat = model.api?.let { api -> { path: String -> api.fsStat(path) } },
                 state = state,
                 preferences = preferences,
                 canUpload = uploadQueue != null,

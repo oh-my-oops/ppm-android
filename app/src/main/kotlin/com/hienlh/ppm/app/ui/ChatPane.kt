@@ -534,7 +534,13 @@ fun ChatPane(
                         }
 
                         if (showStopBar && stop != null) {
-                            TurnStopBar(stop, onContinue = { chat.send(CONTINUE_AFTER_STOP, TurnOptions(permissionMode = tab.permissionMode?.value)) })
+                            TurnStopBar(
+                            stop,
+                            onContinue = { chat.send(CONTINUE_AFTER_STOP, TurnOptions(permissionMode = tab.permissionMode?.value)) },
+                            onNewChat = { model.newChat(providerId = tab.providerId) },
+                            onOpenAccounts = { model.openSettings("accounts") },
+                            onOpenRecoverySettings = { model.openSettings("ai") },
+                        )
                         }
                         if (showMcpBar) {
                             McpSignInBar(
@@ -575,10 +581,12 @@ fun ChatPane(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
+                                val chipsScroll = rememberScrollState()
                                 Row(
                                     Modifier
                                         .weight(1f)
-                                        .horizontalScroll(rememberScrollState()),
+                                        .scrollEdgeFades(chipsScroll)
+                                        .horizontalScroll(chipsScroll),
                                     horizontalArrangement = Arrangement.spacedBy(if (narrow || mobile) 4.dp else 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {

@@ -531,6 +531,11 @@ private fun schedule(ctx: PpmToolContext): PpmToolSummary? {
             val stale = if (bool("done") == false) str(answer?.get("outcome")) else null
             PpmToolSummary(if (enabled == false) "Pause schedule" else "Turn on schedule", id?.let { "#$it" }, outcomeBadge(stale))
         }
+        "session_schedule_claim" -> {
+            val id = posInt(args["id"])
+            if (bool("claimed") == true) PpmToolSummary("Claimed schedule", named(ScheduleNamed(posInt(answer?.get("id")) ?: id, str(answer?.get("name")))))
+            else PpmToolSummary("Claim schedule", id?.let { "#$it" })
+        }
         "session_schedule_propose_script" -> {
             if (bool("created") == true) return PpmToolSummary("Created script schedule", named(scheduleOf(answer?.get("schedule"))))
             val declined = if (bool("done") == false) str(answer?.get("outcome")) else null
@@ -540,10 +545,21 @@ private fun schedule(ctx: PpmToolContext): PpmToolSummary? {
     }
 }
 
+/**
+ * The Assistant's `ui_open_file_browser`: the file it selected, or the folder it opened
+ * (`assistant-open-file-browser.ts`); the path asked for while it runs or when it was refused.
+ */
+private fun openFileBrowser(ctx: PpmToolContext): PpmToolSummary {
+    val answer = if (ctx.ok) jsonAnswer(ctx.text) else null
+    val shown = str(answer?.get("select")) ?: str(answer?.get("dir")) ?: str(ctx.args["path"])
+    return PpmToolSummary(labelFor(ctx, "Open file browser", "Opened file browser"), shown?.let { oneLine(it, 80) })
+}
+
 internal fun sessionToolSummary(ctx: PpmToolContext): PpmToolSummary? = when (ctx.tool) {
     "search_sessions" -> searchSessions(ctx)
     "list_session_turns" -> listTurns(ctx)
     "read_session_turns" -> readTurns(ctx)
     "report_to_assistant" -> report(ctx)
+    "ui_open_file_browser" -> openFileBrowser(ctx)
     else -> if (ctx.tool.startsWith("session_schedule_")) schedule(ctx) else null
 }

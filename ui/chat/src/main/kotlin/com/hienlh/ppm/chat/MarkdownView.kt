@@ -136,6 +136,9 @@ internal const val MARKDOWN_MARKS = "$CODE_EDGE$BREAK$JOIN"
 /** Annotates the text of an inline code that names a file, which is underlined with dots. */
 internal const val FILE_CODE = "ppm.file-code"
 
+/** A path in running text the server checked (`data-local-path` on the web's link). */
+internal const val LOCAL_PATH_LINK = "ppm.local-path"
+
 /** One side of a code's box: `padding-inline: 0.25rem` and the 1px border, 12.5 px at 2.625. */
 internal fun Density.codeEdgePx(): Float = 4.dp.toPx() + cssBorderPx(1.dp)
 

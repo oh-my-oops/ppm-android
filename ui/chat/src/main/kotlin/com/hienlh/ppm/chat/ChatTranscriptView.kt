@@ -286,13 +286,14 @@ private fun TranscriptList(
         }
     }
     // `topSentinelRef`: what is above loads once the sentinel is near the screen, while nothing
-    // loads and nothing has failed. The web starts 400 px early; only what is on screen is measured
-    // here, so that is the sentinel on it, or the message under it less than 400 px above it.
+    // loads and nothing has failed. The web starts three screens early (`rootMargin: 300%`), so on
+    // a fast scroll the next page is there before the reader reaches the top; only what is on
+    // screen is measured here, so the rows above are counted at the visible rows' average height.
+    // A page that lands short of that gap asks again: the effect restarts as loading ends.
     val load by rememberUpdatedState(onLoadEarlier)
-    val early = with(density) { 400.dp.toPx() }
     LaunchedEffect(list, state.hasEarlier, state.loadingEarlier, state.earlierError, rows.size, manualPaging) {
         if (!state.hasEarlier || state.loadingEarlier || state.earlierError != null || manualPaging) return@LaunchedEffect
-        snapshotFlow { list.nearTop(early) }.collect { near -> if (near) load() }
+        snapshotFlow { list.nearTop() }.collect { near -> if (near) load() }
     }
     // The message a reply card jumped to, lit for 1.4 s (`showMessageAt`).
     var flashing by remember { mutableStateOf<String?>(null) }
@@ -813,14 +814,29 @@ private fun rememberTranscriptScroll(list: LazyListState): TranscriptScroll {
     return scroll
 }
 
-/** The sentinel on screen, or the message under it less than [early] px above the top of it. */
-private fun LazyListState.nearTop(early: Float): Boolean {
+/** The sentinel on screen, or less than three screens above its top. */
+private fun LazyListState.nearTop(): Boolean {
     val info = layoutInfo
-    val first = info.visibleItemsInfo.firstOrNull() ?: return false
-    // A list with no height is a hidden tab.
-    if (info.viewportSize.height <= 0) return false
-    return first.index == 0 || (first.index == 1 && -first.offset <= early)
+    val visible = info.visibleItemsInfo
+    val first = visible.firstOrNull() ?: return false
+    return olderPageDue(first.index, first.offset, visible.sumOf { it.size }.toFloat() / visible.size, info.viewportSize.height)
 }
+
+/**
+ * Whether the older-history sentinel (item 0) is within [EARLY_SCREENS] screens of the top of a
+ * [viewport] px list whose first visible item is [firstIndex], [firstOffset] px from its top: the
+ * items between are reckoned at [averageItem] px each, as only what is on screen is measured.
+ */
+internal fun olderPageDue(firstIndex: Int, firstOffset: Int, averageItem: Float, viewport: Int): Boolean {
+    // A list with no height is a hidden tab.
+    if (viewport <= 0) return false
+    if (firstIndex == 0) return true
+    val above = -firstOffset + (firstIndex - 1) * averageItem
+    return above <= EARLY_SCREENS * viewport
+}
+
+/** `rootMargin: "300% 0px 0px 0px"`. */
+private const val EARLY_SCREENS = 3
 
 /** To the end of the list, [short] px before its last pixel. */
 private suspend fun LazyListState.scrollToEnd(short: Int) {

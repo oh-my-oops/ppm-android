@@ -50,4 +50,20 @@ class SessionSchedulesApiTest {
         assertTrue(refused is PpmError.Server)
         assertEquals("Its chat cannot take schedules", refused?.message)
     }
+
+    @Test
+    fun `the owner is set or cleared on the schedule's own owner route`() = withServer(
+        ok("""{"id":4}"""),
+        ok("""{"id":4}"""),
+        MockResponse.Builder().code(404).body("""{"ok":false,"error":"Not found"}""").build(),
+    ) { server, api ->
+        api.schedulesSetOwner(4, "abc_DEF-123")
+        val set = server.takeRequest()
+        assertEquals("PATCH /api/schedules/4/owner", "${set.method} ${set.target}")
+        assertEquals("""{"sessionId":"abc_DEF-123"}""", set.body?.utf8())
+        api.schedulesSetOwner(4, null)
+        assertEquals("""{"sessionId":null}""", server.takeRequest().body?.utf8())
+        // A server older than the route answers 404: an error to show, not a crash.
+        assertTrue(runCatching { api.schedulesSetOwner(4, null) }.exceptionOrNull() is PpmError)
+    }
 }

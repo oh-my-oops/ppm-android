@@ -84,6 +84,11 @@ class FileIndexStore(private val api: ApiClient, private val scope: CoroutineSco
         val remote: Boolean = false,
         /** Moves each time a list lands, so a search on the server asks again. */
         val revision: Int = 0,
+        /**
+         * The server stopped listing the project at its entry cap: how many entries it kept, or null
+         * (`indexTruncatedAt`). Files past the cap are in neither the palette nor search, and the palette says so.
+         */
+        val truncatedAt: Int? = null,
     )
 
     private val _state = MutableStateFlow(State())
@@ -125,8 +130,8 @@ class FileIndexStore(private val api: ApiClient, private val scope: CoroutineSco
             if (epoch != this@FileIndexStore.epoch) return@launch
             val state = _state.value
             _state.value = when (answer) {
-                is FileIndexAnswer.Entries -> state.copy(entries = answer.entries, remote = false)
-                is FileIndexAnswer.TooLarge -> state.copy(entries = emptyList(), remote = true)
+                is FileIndexAnswer.Entries -> state.copy(entries = answer.entries, remote = false, truncatedAt = null)
+                is FileIndexAnswer.TooLarge -> state.copy(entries = emptyList(), remote = true, truncatedAt = answer.count.takeIf { answer.truncated })
             }.copy(status = Status.READY, revision = state.revision + 1, stale = changes != changesSeen)
         }
         loading = job

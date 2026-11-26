@@ -1,5 +1,6 @@
 package com.hienlh.ppm.chat
 
+import com.hienlh.ppm.state.workspace.SourceLine
 import kotlin.math.max
 
 /*
@@ -136,6 +137,8 @@ internal class RichText(
     val boxes: List<Pair<Int, Boolean>>,
     /** Set when [text] starts with a summary's disclosure triangle, an [HTML_OBJECT]: whether it points down, its `details` open. */
     val disclosure: Boolean? = null,
+    /** Paths found in running text (`rehypeLocalPathLinks`): drawn as text until the server has checked them. */
+    val paths: List<RichPath> = emptyList(),
 )
 
 internal class RichRun(val start: Int, val end: Int, val style: HtmlStyle)
@@ -144,6 +147,9 @@ internal class RichRun(val start: Int, val end: Int, val style: HtmlStyle)
 internal class RichCode(val start: Int, val end: Int, val file: String?)
 
 internal class RichLink(val start: Int, val end: Int, val href: String)
+
+/** A path [LocalPathDetect] found in running text, from [start] to [end], and the line its `:12` names. */
+internal class RichPath(val start: Int, val end: Int, val path: String, val line: SourceLine?)
 
 /** Stands in the text for an inline box: a checkbox, or a summary's disclosure triangle. */
 internal const val HTML_OBJECT = '￼'
@@ -194,6 +200,9 @@ internal class KeptBoxes {
 }
 
 private enum class Display { BLOCK, INLINE, NONE }
+
+/** `SKIP_TAGS` in markdown-local-paths.tsx. */
+private val NO_PATH_TAGS = setOf("a", "code", "pre", "kbd", "samp", "script", "style", "svg", "math", "button", "textarea")
 
 private val BLOCKS = setOf(
     "p", "div", "section", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre", "ul", "ol", "li", "dl", "dt", "dd", "hr",
@@ -246,6 +255,24 @@ private val MERMAID = Regex(
 private class Builder(private val open: Map<Int, Boolean>, private val trace: MutableMap<String, HtmlStyle>?, private val kept: KeptBoxes?) {
     private var detailsSeen = 0
 
+    /** Inside a link, code, a formula or anything else that is not prose: no path is looked for there. */
+    private var noPaths = 0
+
+    /** [value], with every path in it marked for a check ([RichPath]) when it is running text. */
+    private fun prose(value: String, style: HtmlStyle, run: InlineRun) {
+        val found = if (noPaths == 0) LocalPathDetect.findPathsInText(value) else emptyList()
+        if (found.isEmpty()) return run.text(value, style)
+        var at = 0
+        for (hit in found) {
+            if (hit.start > at) run.text(value.substring(at, hit.start), style)
+            val open = run.openPath(hit.path, hit.line)
+            run.text(value.substring(hit.start, hit.end), style)
+            run.close(open)
+            at = hit.end
+        }
+        if (at < value.length) run.text(value.substring(at), style)
+    }
+
     /** The block boxes of [nodes], the children of the element at [path], a block container set in [style]. */
     fun blocks(nodes: List<SafeHtml>, style: HtmlStyle, path: String, skip: SafeHtml? = null): List<HtmlBox> {
         val out = ArrayList<HtmlBox>()
@@ -262,11 +289,14 @@ private class Builder(private val open: Map<Int, Boolean>, private val trace: Mu
         var index = -1
         for (node in nodes) {
             when (node) {
-                is SafeHtml.Text -> run.text(node.text, style)
+                is SafeHtml.Text -> prose(node.text, style, run)
                 is SafeHtml.Element -> {
                     index++
                     if (node === skip) continue
                     val at = if (path.isEmpty()) "$index" else "$path/$index"
+                    // Text inside these is already a link, code, or not prose; `a/b` in a formula is a fraction.
+                    val quiet = node.name in NO_PATH_TAGS || node.classes().any { it == "katex" || it == "katex-display" || it.startsWith("math") }
+                    if (quiet) noPaths++
                     when (display(node)) {
                         Display.NONE -> Unit
                         Display.BLOCK -> {
@@ -277,6 +307,7 @@ private class Builder(private val open: Map<Int, Boolean>, private val trace: Mu
                         }
                         Display.INLINE -> inline(node, style, at, run, out)
                     }
+                    if (quiet) noPaths--
                 }
             }
         }
@@ -570,6 +601,7 @@ private fun LinesBox.withTriangle(opened: Boolean, style: HtmlStyle): LinesBox {
             text.marks.map { (it.first + 1)..(it.last + 1) },
             text.boxes.map { (it.first + 1) to it.second },
             disclosure = opened,
+            paths = text.paths.map { RichPath(it.start + 1, it.end + 1, it.path, it.line) },
         ),
         this.style,
     )
@@ -587,13 +619,14 @@ private class InlineRun(private val block: HtmlStyle) {
     private val links = ArrayList<RichLink>()
     private val marks = ArrayList<IntRange>()
     private val boxes = ArrayList<Pair<Int, Boolean>>()
+    private val paths = ArrayList<RichPath>()
     private val openRanges = ArrayList<Open>()
     private var lineStart = true
     private var collapsibleSpace = false
     private var content = false
     var quoteDepth = 0
 
-    class Open(val kind: Int, var start: Int, val data: String?)
+    class Open(val kind: Int, var start: Int, val data: String?, val line: SourceLine? = null)
 
     fun text(value: String, style: HtmlStyle) {
         val preserve = style.whiteSpace == WhiteSpace.PRE_WRAP || style.whiteSpace == WhiteSpace.PRE
@@ -650,6 +683,8 @@ private class InlineRun(private val block: HtmlStyle) {
 
     fun openMark() = open(MARK, null)
 
+    fun openPath(path: String, line: SourceLine?) = Open(PATH, text.length, path, line).also(openRanges::add)
+
     private fun open(kind: Int, data: String?) = Open(kind, text.length, data).also(openRanges::add)
 
     fun close(open: Open) {
@@ -662,6 +697,7 @@ private class InlineRun(private val block: HtmlStyle) {
         when (open.kind) {
             CODE -> codes += RichCode(open.start, end, open.data)
             LINK -> links += RichLink(open.start, end, open.data!!)
+            PATH -> paths += RichPath(open.start, end, open.data!!, open.line)
             else -> marks += open.start until end
         }
     }
@@ -694,6 +730,8 @@ private class InlineRun(private val block: HtmlStyle) {
         codes.removeAll { it.end <= it.start }
         links.replaceAll { RichLink(it.start, minOf(it.end, length), it.href) }
         links.removeAll { it.end <= it.start }
+        paths.replaceAll { RichPath(it.start, minOf(it.end, length), it.path, it.line) }
+        paths.removeAll { it.end <= it.start }
         marks.replaceAll { it.clip() }
         marks.removeAll { it.isEmpty() }
         boxes.removeAll { it.first >= length }
@@ -706,13 +744,14 @@ private class InlineRun(private val block: HtmlStyle) {
         for (open in openRanges) record(open, text.length)
         val made = content
         if (made && text.endsWith('\n')) truncate(text.length - 1)
-        val box = if (made) LinesBox(RichText(text.toString(), runs.toList(), codes.toList(), links.toList(), marks.toList(), boxes.toList()), block) else null
+        val box = if (made) LinesBox(RichText(text.toString(), runs.toList(), codes.toList(), links.toList(), marks.toList(), boxes.toList(), paths = paths.toList()), block) else null
         text.setLength(0)
         runs.clear()
         codes.clear()
         links.clear()
         marks.clear()
         boxes.clear()
+        paths.clear()
         openRanges.forEach { it.start = 0 }
         lineStart = true
         collapsibleSpace = false
@@ -724,6 +763,7 @@ private class InlineRun(private val block: HtmlStyle) {
         const val CODE = 0
         const val LINK = 1
         const val MARK = 2
+        const val PATH = 3
     }
 }
 

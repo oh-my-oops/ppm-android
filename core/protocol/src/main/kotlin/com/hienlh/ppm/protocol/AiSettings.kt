@@ -25,6 +25,12 @@ data class AiSettings(
     val hideBuiltinCron: Boolean? = null,
     /** `session_collab` as stored, resolved where it is shown (`SessionCollabSettings.resolve`). */
     val sessionCollab: JsonElement? = null,
+    /** `resume_recovery`: a chat Claude Code lost restarts from what PPM kept; null when never set (on). */
+    val resumeRecovery: Boolean? = null,
+    /** The memory guard's thresholds as stored (`src/shared/memory-guard.ts`); null when never set. */
+    val memoryWarnFreeGb: Double? = null,
+    val memoryBlockFreeGb: Double? = null,
+    val idleCliReleaseMinutes: Int? = null,
 ) {
     /** `providerTabs`: every configured provider but the mock one, in the server's order. */
     val providerTabs: List<String>
@@ -50,6 +56,10 @@ data class AiSettings(
                 leftoverProcessesIdleMinutes = value["leftover_processes_idle_minutes"].int,
                 hideBuiltinCron = value["hide_builtin_cron"].bool,
                 sessionCollab = value["session_collab"],
+                resumeRecovery = value["resume_recovery"].bool,
+                memoryWarnFreeGb = value["memory_warn_free_gb"].double,
+                memoryBlockFreeGb = value["memory_block_free_gb"].double,
+                idleCliReleaseMinutes = value["idle_cli_release_minutes"].int,
             )
         }
     }
@@ -116,6 +126,11 @@ object AiSettingsPatch {
 
     fun ppmTool(tool: String, on: Boolean): JsonObject =
         buildJsonObject { put("ppm_tools", buildJsonObject { put(tool, on) }) }
+
+    fun resumeRecovery(on: Boolean): JsonObject = buildJsonObject { put("resume_recovery", on) }
+
+    /** One of the memory guard's numbers: `memory_warn_free_gb`, `memory_block_free_gb` or `idle_cli_release_minutes`. */
+    fun memoryGuard(key: String, value: Number): JsonObject = buildJsonObject { put(key, value) }
 
     fun hideBuiltinCron(on: Boolean): JsonObject = buildJsonObject { put("hide_builtin_cron", on) }
 

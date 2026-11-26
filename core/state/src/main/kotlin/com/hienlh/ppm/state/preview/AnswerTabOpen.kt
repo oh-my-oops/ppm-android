@@ -22,6 +22,7 @@ fun isHtmlFile(filePath: String): Boolean = filePath.substringAfterLast('.').low
 fun tabOpenRefusal(request: TabOpenRequest): String? = when (request) {
     is TabOpenRequest.Url -> null
     is TabOpenRequest.File -> when {
+        request.folder -> null
         request.line != null -> "the PPM Android app cannot show code yet"
         !isHtmlFile(request.filePath) -> "the PPM Android app can show only HTML pages so far"
         else -> null
@@ -60,8 +61,22 @@ suspend fun answerTabOpen(
     openBranchReview: suspend (TabOpenRequest.BranchReview) -> Unit = {
         throw UnsupportedOperationException("the PPM Android app cannot open Branch Review yet")
     },
+    openFolder: suspend (String) -> Unit = {
+        throw UnsupportedOperationException("the file browser could not open")
+    },
 ): TabOpenAnswer {
     tabOpenRefusal(request)?.let { return TabOpenAnswer(opened = false, error = it) }
+    // `open_file` on a folder: the OS file browser, not a tab.
+    if (request is TabOpenRequest.File && request.folder) {
+        return try {
+            openFolder(request.filePath)
+            TabOpenAnswer(opened = true)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            TabOpenAnswer(opened = false, error = reason(e))
+        }
+    }
     val ticket = try {
         when (request) {
             is TabOpenRequest.Url -> {

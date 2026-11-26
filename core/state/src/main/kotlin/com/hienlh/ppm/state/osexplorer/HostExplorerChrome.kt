@@ -100,10 +100,13 @@ private fun driveLink(drive: HostPlace) = HostPlaceLink(
  * not here: they wait in the sheet behind the last chip.
  */
 fun hostPlaceChips(pins: List<HostPlace>, host: HostFilesystem?, vocab: HostPlacesVocab): List<HostPlaceLink> = buildList {
-    pins.mapTo(this, ::pinLink)
+    // PPM pins and the OS's own pins in one list, so a folder pinned in both is one chip and two
+    // folders sharing a name ("Projects" on C: and on D:) say where each one is.
+    val pinned = HostPlaceLabels.label(pins.map { it to true } + host?.pinned.orEmpty().map { it to false }, host?.home, { it.first.name }, { it.first.path })
+    for ((place, label) in pinned) if (place.second) add(pinLink(place.first).copy(label = label))
     if (host != null) {
         add(homeLink(host, vocab))
-        host.pinned.mapTo(this, ::osLink)
+        for ((place, label) in pinned) if (!place.second) add(osLink(place.first).copy(label = label))
         host.drives.mapTo(this, ::driveLink)
     }
 }
@@ -114,9 +117,12 @@ fun hostPlaceChips(pins: List<HostPlace>, host: HostFilesystem?, vocab: HostPlac
  * known folders under Home, and the drives. Nothing of the host's is listed until the host answered.
  */
 fun hostPlaceSections(pins: List<HostPlace>, host: HostFilesystem?, vocab: HostPlacesVocab): List<HostPlacesSection> = buildList {
-    if (pins.isNotEmpty()) add(HostPlacesSection("Pinned", pins.map(::pinLink)))
+    // Two pinned folders sharing a name each say where they are, as the chip strip does.
+    val labels = HostPlaceLabels.byPath(pins, host)
+    fun HostPlaceLink.labelled() = labels[path]?.let { copy(label = it) } ?: this
+    if (pins.isNotEmpty()) add(HostPlacesSection("Pinned", pins.map { pinLink(it).labelled() }))
     if (host != null) {
-        if (host.pinned.isNotEmpty()) add(HostPlacesSection(vocab.pinned, host.pinned.map(::osLink)))
+        if (host.pinned.isNotEmpty()) add(HostPlacesSection(vocab.pinned, host.pinned.map { osLink(it).labelled() }))
         add(HostPlacesSection(vocab.known, listOf(homeLink(host, vocab)) + host.knownFolders.map(::knownLink)))
         if (host.drives.isNotEmpty()) add(HostPlacesSection(vocab.drives, host.drives.map(::driveLink)))
     }

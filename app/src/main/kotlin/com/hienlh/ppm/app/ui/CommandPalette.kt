@@ -588,6 +588,13 @@ fun CommandPalette(model: AppModel, initialQuery: String, onDismiss: () -> Unit)
                 if (!pathMode && status == FileIndexStore.Status.FAILED) {
                     RetryLine { if (fileStore != null && project != null) fileStore.load(project) }
                 }
+                val truncatedAt = index?.truncatedAt
+                if (!pathMode && indexReady && truncatedAt != null) {
+                    PaletteTruncatedNotice(truncatedAt) {
+                        onDismiss()
+                        model.openSettings("files")
+                    }
+                }
                 if (shown.isEmpty()) {
                     when {
                         listing -> EmptyLine("Searching...")

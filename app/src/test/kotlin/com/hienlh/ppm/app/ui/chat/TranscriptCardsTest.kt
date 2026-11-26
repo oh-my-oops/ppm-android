@@ -293,9 +293,10 @@ class TranscriptCardsTest {
         val input = """{"title":"Write tests","task":"Cover login","provider":"codex","wait":true}"""
         val reply = """{"sessionId":"child-1","title":"Write tests","providerId":"codex","delivered":"started","reply":{"replied":true,"text":"All green now.","turnId":"turn-9"}}"""
         var tool by mutableStateOf(collabTool("mcp__ppm-sessions__create_session", input))
-        content(opener = { opened += it }) { ToolCardView(tool, completed = false) }
+        // The header labels are a tablet's: a phone says each state in the line under the header.
+        content(mobile = false, opener = { opened += it }) { ToolCardView(tool, completed = false) }
         composeRule.onNodeWithText("Created").assertExists()
-        composeRule.onNodeWithText("waiting for reply…").assertExists()
+        composeRule.onNodeWithText("Waiting for its reply. A message to this chat also ends the wait.").assertExists()
         // No session id yet: nothing to open.
         assertEquals(0, composeRule.onAllNodesWithText("Open session").fetchSemanticsNodes().size)
 
@@ -319,7 +320,8 @@ class TranscriptCardsTest {
     fun `a message with no reply says why, and a stopped wait says it was cut`() {
         val input = """{"arguments":{"session_id":"s-2","message":"Ping","wait":true}}"""
         var tool by mutableStateOf(collabTool("ppm_sessions:send_to_session", input, """{"sessionId":"s-2","title":"Other","reply":{"replied":false,"reason":"timeout"}}"""))
-        content(opener = {}) { ToolCardView(tool, completed = true) }
+        // The header labels are a tablet's: a phone says each state in the line under the header.
+        content(mobile = false, opener = {}) { ToolCardView(tool, completed = true) }
         composeRule.onNodeWithText("Message to").assertExists()
         composeRule.onNodeWithText("Other").assertExists()
         composeRule.onNodeWithText("no reply").assertExists()

@@ -34,6 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.hienlh.ppm.app.AppModel
 import com.hienlh.ppm.app.ErrorToastMessage
+import com.hienlh.ppm.app.schedules
 import com.hienlh.ppm.chat.DeviceScheduleClock
 import com.hienlh.ppm.client.ApiClient
 import com.hienlh.ppm.client.schedulesDelete
@@ -129,14 +130,17 @@ fun ChatSessionSchedulesChip(model: AppModel, sessionId: String?, narrow: Boolea
         onRefresh = { scope.launch { refetch() } },
         onError = { model.toast(ErrorToastMessage(it)) },
         modifier = modifier,
+        onOpen = { model.schedules.open(select = it) },
     )
 }
 
 /**
- * The schedules aimed at this chat as one chip of the footer's context row
- * (`session-schedules-chip.tsx`): a clock and how many, absent while there are none. A dot means
- * one needs a glance — PPM paused it, or it came due and waits for the chat to be idle. It opens a
- * popover (a bottom sheet on a phone) listing each with Pause/Resume and Delete.
+ * This chat's schedules as one chip of the footer's context row (`session-schedules-chip.tsx`):
+ * the session schedules aimed at it and every schedule its AI created, script and prompt ones
+ * included (`created_by_session_id`, the server's `?session=` answer). A clock and how many,
+ * absent while there are none. A dot means one needs a glance — PPM paused it, or it came due and
+ * waits for the chat to be idle. It opens a popover (a bottom sheet on a phone) listing each with
+ * Open (the schedule in the Schedules window, [onOpen]), Pause/Resume and Delete.
  */
 @Composable
 fun SessionSchedulesChip(
@@ -146,6 +150,7 @@ fun SessionSchedulesChip(
     onRefresh: () -> Unit,
     onError: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onOpen: ((Int) -> Unit)? = null,
 ) {
     var open by remember { mutableStateOf(false) }
     if (schedules.isEmpty()) {
@@ -202,10 +207,21 @@ fun SessionSchedulesChip(
                 .verticalScroll(rememberScrollState()),
         ) {
             for (schedule in schedules) {
-                SessionScheduleItem(schedule, actions, onChanged = onRefresh, onError = onError)
+                SessionScheduleItem(
+                    schedule,
+                    actions,
+                    onChanged = onRefresh,
+                    onError = onError,
+                    // The popover closes first, then the Schedules window opens on the schedule.
+                    onOpen = onOpen?.let { openIt -> { open = false; openIt(schedule.id) } },
+                )
             }
             BasicText(
-                "A schedule sends its prompt into this chat on its own, once the chat is idle. Settings → Schedules lists them all.",
+                if (schedules.any { !it.isSession }) {
+                    "Schedules this chat set up, and the ones that send a prompt into it once it is idle. Settings → Schedules lists them all."
+                } else {
+                    "A schedule sends its prompt into this chat on its own, once the chat is idle. Settings → Schedules lists them all."
+                },
                 Modifier.padding(horizontal = if (mobile) 16.dp else 12.dp, vertical = 8.dp),
                 style = ppmText(if (mobile) 12f else 11f, lineHeight = if (mobile) 19.5f else 17.9f).copy(color = tokens.text3.color),
             )
@@ -235,6 +251,21 @@ internal fun ScheduleStatusPill(text: String, tone: SessionScheduleTone, modifie
     )
 }
 
+/** What kind of schedule a row is, when it is not one that sends into this chat (`KIND_LABEL`). */
+internal fun scheduleKindLabel(kind: String): String? = when (kind) {
+    "script" -> "Script"
+    "prompt" -> "Prompt"
+    else -> null
+}
+
+/** The row's two lines under its name: an always-on script has no cron, it runs while it is on. */
+internal fun scheduleItemLines(schedule: ScheduleRowState, on: Boolean, nextRun: () -> String): Pair<String, String> =
+    if (schedule.mode == "always-on") {
+        "Always on" to (if (on) "Runs all the time" else "Not running")
+    } else {
+        "${describeCron(schedule.cronExpr)} · ${if (schedule.recurring) "Repeats" else "Runs once"}" to nextRun()
+    }
+
 /** One schedule in the popover, with its own actions; Delete asks once more in place. */
 @Composable
 private fun SessionScheduleItem(
@@ -242,6 +273,7 @@ private fun SessionScheduleItem(
     actions: SessionScheduleActions?,
     onChanged: () -> Unit,
     onError: (String) -> Unit,
+    onOpen: (() -> Unit)? = null,
 ) {
     val tokens = LocalPpmTokens.current
     val mobile = LocalPpmMobile.current
@@ -282,14 +314,23 @@ private fun SessionScheduleItem(
                 ppmText(if (mobile) 14f else 12f, FontWeight.Medium, lineHeight = if (mobile) 20f else 16f).copy(color = tokens.text.color),
                 Modifier.weight(1f),
             )
+            scheduleKindLabel(schedule.kind)?.let { kind ->
+                BasicText(
+                    kind,
+                    Modifier
+                        .cssBorder(tokens.borderSoft.color, RoundedCornerShape(4.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                        .testTag("session-schedule-kind"),
+                    style = ppmText(10f, FontWeight.Medium, lineHeight = 15f).copy(color = tokens.text3.color),
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
             ScheduleStatusPill(status.text, status.tone)
         }
-        BasicText(
-            "${describeCron(schedule.cronExpr)} · ${if (schedule.recurring) "Repeats" else "Runs once"}",
-            Modifier.padding(top = 2.dp),
-            style = small.copy(color = tokens.text3.color),
-        )
-        BasicText(nextRunText(schedule, clock = DeviceScheduleClock), style = small.copy(color = tokens.text3.color))
+        val (cadence, next) = scheduleItemLines(schedule, on) { nextRunText(schedule, clock = DeviceScheduleClock) }
+        BasicText(cadence, Modifier.padding(top = 2.dp), style = small.copy(color = tokens.text3.color))
+        BasicText(next, style = small.copy(color = tokens.text3.color))
         status.detail?.let {
             BasicText(
                 it,
@@ -319,6 +360,12 @@ private fun SessionScheduleItem(
                     BasicText("Delete", style = LocalFooterTextStyle.current)
                 }
             } else {
+                if (onOpen != null) {
+                    FooterButton(onClick = onOpen, enabled = !busy, testTag = "session-schedule-open", title = "Open it in Schedules") {
+                        PpmIcon(ProductIcon.ExternalLink, 14.dp, LocalFooterContentColor.current)
+                        BasicText("Open", style = LocalFooterTextStyle.current)
+                    }
+                }
                 FooterButton(
                     onClick = { run(if (on) "Could not pause it" else "Could not resume it") { it.setEnabled(schedule.id, !on) } },
                     enabled = !busy && actions != null,

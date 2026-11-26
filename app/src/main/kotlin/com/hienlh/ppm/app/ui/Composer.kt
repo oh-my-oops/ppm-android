@@ -202,10 +202,15 @@ internal fun showsStop(running: Boolean, hasContent: Boolean) = running && !hasC
 
 /**
  * The box's placeholder (`message-input.tsx`): `"Will send when reconnected..."` while offline,
- * `"Follow-up or Stop..."` while a turn runs, `"Ask anything..."` otherwise.
+ * `"Follow-up or Stop..."` while a turn runs, [idle] (else `"Ask anything..."`) otherwise.
  */
-internal fun composerPlaceholder(running: Boolean, offline: Boolean = false): String =
-    stateComposerPlaceholder(if (offline) ReconnectStage.RECONNECTING else ReconnectStage.HIDDEN, running)
+internal fun composerPlaceholder(running: Boolean, offline: Boolean = false, idle: String? = null): String =
+    if (!offline && !running && idle != null) idle
+    else stateComposerPlaceholder(if (offline) ReconnectStage.RECONNECTING else ReconnectStage.HIDDEN, running)
+
+/** `idlePlaceholder` (`chat-tab.tsx`): an idle chat whose history Claude Code lost says its next message starts fresh. */
+internal fun idleComposerPlaceholder(stop: com.hienlh.ppm.protocol.TurnStop?): String? =
+    if (stop != null && com.hienlh.ppm.protocol.TurnStops.isSessionMissing(stop)) "Message to start fresh…" else null
 
 /**
  * The message box (`message-input.tsx`): a single `rounded-[18px]` container with optional
@@ -433,7 +438,7 @@ fun ChatComposer(
         )
         ComposerTurnChipRow(tab, Modifier.padding(start = inset, end = inset, top = 8.dp))
 
-        val placeholder = offeredSuggestion ?: composerPlaceholder(running, offline)
+        val placeholder = offeredSuggestion ?: composerPlaceholder(running, offline, idleComposerPlaceholder(state.turnStop))
         if (mobile) {
             // A phone has no Tab: the suggestion is a tap above the textarea there.
             if (offeredSuggestion != null) PromptSuggestionChip(offeredSuggestion, ::acceptSuggestion)

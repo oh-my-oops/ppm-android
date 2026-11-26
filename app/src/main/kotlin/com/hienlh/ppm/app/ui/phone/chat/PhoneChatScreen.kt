@@ -1,5 +1,6 @@
 package com.hienlh.ppm.app.ui.phone.chat
 
+import com.hienlh.ppm.app.ui.scrollEdgeFades
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -713,11 +714,13 @@ fun PhoneContextChipRow(
     activityChip: @Composable () -> Unit = {},
     schedulesChip: @Composable () -> Unit = {},
 ) {
+    val chipsScroll = rememberScrollState()
     Row(
         modifier = modifier
             .fillMaxWidth()
             .height(52.dp)
-            .horizontalScroll(rememberScrollState())
+            .scrollEdgeFades(chipsScroll)
+            .horizontalScroll(chipsScroll)
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),

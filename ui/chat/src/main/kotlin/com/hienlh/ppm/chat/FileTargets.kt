@@ -80,6 +80,9 @@ object FileTargets {
     private val GLOB_CHARS = Regex("""[*?{}\[\]]""")
     private val LINE_REF = Regex("""^([^\n\r  ]+?):(\d+)(?:-(\d+))?\z""")
 
+    /** Whether [path] is a text or code file PPM opens in an editor tab (`FILE_EXT_RE`). */
+    fun opensInEditor(path: String) = FILE_EXT.containsMatchIn(path)
+
     /** A bare token that is a path: no space, nothing of a glob, an extension PPM opens. */
     private fun isClickableFilePath(s: String) = s.isNotEmpty() && ' ' !in s && !GLOB_CHARS.containsMatchIn(s) && FILE_EXT.containsMatchIn(s)
 

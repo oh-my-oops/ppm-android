@@ -209,7 +209,20 @@ class PpmToolSummariesTest {
             PpmToolSummary("Propose script schedule", "“Backup”", "declined"),
             ok("mcp__ppm-sessions__session_schedule_propose_script", """{"name":"Backup"}""", """{"done":false,"outcome":"declined","note":"x"}"""),
         )
+        assertEquals(PpmToolSummary("Claimed schedule", "#7 · “Nightly backup”"), ok("mcp__ppm-sessions__session_schedule_claim", """{"id":7}""", """{"claimed":true,"id":7,"name":"Nightly backup"}"""))
+        assertEquals(PpmToolSummary("Claim schedule", "#7"), failed("mcp__ppm-sessions__session_schedule_claim", """{"id":7}""", "Schedule 7 is owned by another chat."))
+        assertEquals(PpmToolSummary("Claim schedule", null), ok("mcp__ppm-sessions__session_schedule_claim", "{}", "not json"))
         assertEquals(PpmToolIcon.SCHEDULE, ppmToolIcon("ppm_sessions:session_schedule_list"))
+    }
+
+    @Test
+    fun `the Assistant's file browser names the file it selected, else the folder, else the path asked`() {
+        assertEquals(
+            PpmToolSummary("Opened file browser", "/home/u/clips/a.mp4"),
+            ok("mcp__ppm-assistant__ui_open_file_browser", """{"path":"~/clips/a.mp4"}""", """{"dir":"/home/u/clips","select":"/home/u/clips/a.mp4","surface":"sheet"}"""),
+        )
+        assertEquals(PpmToolSummary("Opened file browser", "/home/u/clips"), ok("mcp__ppm-assistant__ui_open_file_browser", """{"path":"~/clips"}""", """{"dir":"/home/u/clips","select":null}"""))
+        assertEquals(PpmToolSummary("Open file browser", "~/.ssh"), failed("mcp__ppm-assistant__ui_open_file_browser", """{"path":"~/.ssh"}""", "PPM does not open ~/.ssh."))
     }
 
     @Test

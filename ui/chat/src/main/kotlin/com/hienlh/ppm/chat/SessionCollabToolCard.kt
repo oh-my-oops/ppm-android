@@ -26,6 +26,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -86,7 +87,22 @@ internal sealed interface CollabReply {
     data class Replied(val text: String, val turnId: String?) : CollabReply
 
     data class None(val reason: String) : CollabReply
+
+    /** The other session is waiting for the user to answer a card (`waiting_for_user`). */
+    data class WaitingForUser(val cardKind: String, val cardTitle: String) : CollabReply
+
+    /** The wait ended early: a message reached this chat, or the user pressed Stop waiting (`interrupted`). */
+    data class Interrupted(val by: WaitInterruption, val note: String) : CollabReply
 }
+
+/** Who ended a wait (`WaitInterruption`): `user`, `session`, `assistant` or `ppm`. */
+internal data class WaitInterruption(
+    val kind: String,
+    val sessionId: String? = null,
+    val title: String? = null,
+    val queued: Boolean = false,
+    val stopped: Boolean = false,
+)
 
 /** What the tool answered, when its output is the server's JSON (`SessionCollabToolResult`). */
 internal data class SessionCollabToolResult(
@@ -97,6 +113,8 @@ internal data class SessionCollabToolResult(
     val status: CollabSessionStatus? = null,
     val reply: CollabReply? = null,
     val sessions: List<CollabSessionStatus>? = null,
+    /** The session's project, when it is not the caller's (the PPM Assistant's calls). */
+    val project: String? = null,
 )
 
 /** Where a card stands (`SessionCollabCardState`). */
@@ -106,6 +124,7 @@ internal enum class CollabCardState { RUNNING, WAITING, ANSWERED, ERROR, STOPPED
 private val COLLAB_TOOL_NAME = Regex("""^(?:mcp__ppm-sessions__|ppm_sessions:|mcp_ppm-sessions_)(create_session|send_to_session|session_status)$""")
 private val WAIT_REASONS = setOf("turn_ended_without_reply", "timeout", "cancelled")
 private val DELIVERIES = setOf("inserted", "queued", "started")
+private val INTERRUPTERS = setOf("user", "session", "assistant", "ppm")
 
 private fun JsonElement?.nonBlank(): String? = string?.takeIf { it.isNotBlank() }
 
@@ -142,12 +161,27 @@ private fun readStatus(value: JsonElement?): CollabSessionStatus? {
     )
 }
 
+/** Who ended a wait, as the server wrote it; null when malformed (`readInterruption`). */
+private fun readInterruption(value: JsonElement?): WaitInterruption? {
+    if (value !is JsonObject) return null
+    val kind = value["kind"].string?.takeIf { it in INTERRUPTERS } ?: return null
+    return WaitInterruption(kind, value["sessionId"].nonBlank(), value["title"].nonBlank(), value["queued"].bool == true, value["stopped"].bool == true)
+}
+
 private fun readReply(value: JsonElement?): CollabReply? {
     if (value !is JsonObject) return null
     val replied = value["replied"].bool
     if (replied == true) return value["text"].string?.let { CollabReply.Replied(it, value["turnId"].string) }
-    if (replied == false) return value["reason"].string?.takeIf { it in WAIT_REASONS }?.let(CollabReply::None)
-    return null
+    if (replied != false) return null
+    return when (val reason = value["reason"].string) {
+        "interrupted" -> readInterruption(value["by"])?.let { CollabReply.Interrupted(it, value["note"].string ?: "") }
+        "waiting_for_user" -> (value["card"] as? JsonObject)?.let { card ->
+            val kind = card["kind"].string?.takeIf { it == "approval" || it == "question" }
+            val cardTitle = card["title"].string
+            if (kind != null && cardTitle != null) CollabReply.WaitingForUser(kind, cardTitle) else null
+        }
+        else -> reason?.takeIf { it in WAIT_REASONS }?.let(CollabReply::None)
+    }
 }
 
 /** The tool's answer as the server wrote it, or null when the output is not that JSON (`sessionCollabToolResult`). */
@@ -165,6 +199,7 @@ internal fun sessionCollabToolResult(output: String): SessionCollabToolResult? {
         status = status,
         reply = readReply(parsed["reply"]),
         sessions = sessions,
+        project = parsed["project"].nonBlank(),
     )
     return result.takeIf { it != SessionCollabToolResult() }
 }
@@ -183,6 +218,34 @@ internal fun waitEndedText(reason: String): String = when (reason) {
     "turn_ended_without_reply" -> "It finished its turn without replying."
     "timeout" -> "No reply before the wait timed out."
     else -> "The wait was cancelled."
+}
+
+/** Why a wait ended without a reply, in words (`waitEndedText`); null for a reply. */
+internal fun waitEndedText(reply: CollabReply): String? = when (reply) {
+    is CollabReply.Replied -> null
+    is CollabReply.None -> waitEndedText(reply.reason)
+    is CollabReply.WaitingForUser ->
+        "It is waiting for the user to answer ${if (reply.cardKind == "question") "a question" else "an approval"}: “${reply.cardTitle}”. It goes on with the message once they have."
+    is CollabReply.Interrupted -> "${interruptedText(reply.by)} It keeps working: a reply comes in as a message, or open it to read its answer."
+}
+
+/** Why the waiting chat stopped waiting: the message that reached it, or the user's Stop waiting. */
+private fun interruptedText(by: WaitInterruption): String = when {
+    by.stopped -> "You stopped waiting, so this chat went on."
+    by.kind == "user" -> "Stopped waiting: you wrote to this chat."
+    by.kind == "session" -> "Stopped waiting: “${by.title ?: "another chat"}” wrote to this chat."
+    by.kind == "assistant" -> "Stopped waiting: the PPM Assistant wrote to this chat."
+    by.queued -> "Stopped waiting so a message from PPM (a schedule or news) can go in once this turn ends."
+    else -> "Stopped waiting: PPM sent this chat a message."
+}
+
+/**
+ * A message or a new session handed off without waiting (`sentAwaitingReply`): it went in, and the
+ * other session's reply will come back to this chat as a message of its own.
+ */
+internal fun sentAwaitingReply(call: SessionCollabToolCall, result: SessionCollabToolResult?): Boolean {
+    if (call is SessionCollabToolCall.Status || call.waits || result == null || result.reply != null) return false
+    return if (call is SessionCollabToolCall.Create) result.sessionId != null else result.delivered != null
 }
 
 /** What a stopped card says (`stoppedCallText`). */
@@ -226,13 +289,18 @@ internal fun SessionCollabToolCard(
     val state = collabCardState(call, done, isError, output != null)
     val stopped = state == CollabCardState.STOPPED
     val reply = result?.reply
+    val sent = sentAwaitingReply(call, result)
+    val interrupted = reply is CollabReply.Interrupted
+    val stopper = LocalCollabWaitStopper.current
     val (verb, icon) = when (call) {
         is SessionCollabToolCall.Create -> "Created" to ProductIcon.UserPlus
         is SessionCollabToolCall.Send -> "Message to" to ProductIcon.MessageSquare
         is SessionCollabToolCall.Status -> "Session status" to ProductIcon.Search
     }
+    // The PPM Assistant's calls reach other projects: the server names the target's project.
+    val targetProject = result?.project ?: project
     fun open(sessionId: String, provider: String?, name: String?, turnId: String? = null) {
-        opener?.open(ChatSessionTarget(project, provider.orEmpty(), sessionId, name ?: "", turnId))
+        opener?.open(ChatSessionTarget(targetProject, provider.orEmpty(), sessionId, name ?: "", turnId))
     }
     val shape = RoundedCornerShape(11.dp)
     Column(
@@ -268,16 +336,22 @@ internal fun SessionCollabToolCard(
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    when {
-                        state == CollabCardState.WAITING -> BasicText("waiting for reply…", style = tiny.copy(color = tokens.accent.color))
-                        reply is CollabReply.Replied -> BasicText("replied", style = tiny.copy(color = tokens.success.color))
-                        reply is CollabReply.None -> BasicText("no reply", style = tiny.copy(color = tokens.warning.color))
-                        stopped -> BasicText(if (call.waits) "wait cancelled" else "stopped", style = tiny.copy(color = tokens.warning.color))
+                    // On a phone the header has no room for a label beside the title and badge: each
+                    // state says itself in the line under the header there instead.
+                    if (!mobile) {
+                        when {
+                            sent -> BasicText("sent · awaiting reply", Modifier.testTag("collab-sent"), style = tiny.copy(color = tokens.text3.color))
+                            reply is CollabReply.Replied -> BasicText("replied", style = tiny.copy(color = tokens.success.color))
+                            interrupted -> BasicText("stopped waiting", style = tiny.copy(color = tokens.text3.color))
+                            reply != null -> BasicText("no reply", style = tiny.copy(color = tokens.warning.color))
+                            stopped -> BasicText(if (call.waits) "wait cancelled" else "stopped", style = tiny.copy(color = tokens.warning.color))
+                        }
                     }
-                    when (state) {
-                        CollabCardState.ERROR -> StatusIcon(Status.FAILED)
-                        CollabCardState.STOPPED -> PpmIcon(ProductIcon.AlertCircle, 14.dp, tokens.warning.color)
-                        CollabCardState.ANSWERED -> StatusIcon(Status.DONE)
+                    when {
+                        state == CollabCardState.ERROR -> StatusIcon(Status.FAILED)
+                        state == CollabCardState.STOPPED -> PpmIcon(ProductIcon.AlertCircle, 14.dp, tokens.warning.color)
+                        sent || interrupted -> PpmIcon(ProductIcon.CheckCircle2, 14.dp, tokens.text3.color)
+                        state == CollabCardState.ANSWERED -> StatusIcon(Status.DONE)
                         else -> StatusIcon(Status.RUNNING)
                     }
                     PpmIcon(if (expanded) ProductIcon.ChevronDown else ProductIcon.ChevronRight, 12.dp, tokens.text3.color)
@@ -302,8 +376,15 @@ internal fun SessionCollabToolCard(
             }
         }
         val note = Modifier.padding(start = 10.dp, end = 10.dp, bottom = 8.dp)
+        if (state == CollabCardState.WAITING) {
+            val own = chat?.sessionId?.takeIf { it.isNotEmpty() && project.isNotEmpty() }
+            // A create's new session is not known until it answers: Stop waiting then ends every wait of this chat.
+            val target = (call as? SessionCollabToolCall.Send)?.sessionId
+            CollabWaitingLine(onStop = if (own != null && stopper != null) ({ stopper.stop(project, own, target) }) else null)
+        }
+        if (sent && mobile) BasicText("Sent · awaiting reply. Its answer comes in as a message.", note.testTag("collab-sent"), xs.copy(color = tokens.text3.color))
         if (isError && rawText.isNotEmpty()) BasicText(rawText, note, xs.copy(color = tokens.error.color))
-        if (reply is CollabReply.None) BasicText(waitEndedText(reply.reason), note, xs.copy(color = tokens.text3.color))
+        if (reply != null) waitEndedText(reply)?.let { BasicText(it, note.testTag("collab-no-reply"), xs.copy(color = tokens.text3.color)) }
         if (stopped) BasicText(stoppedCallText(call), note, xs.copy(color = tokens.text3.color))
         if (reply is CollabReply.Replied) {
             CollabReplyBlock(reply.text, onOpen = if (targetId != null && opener != null) ({ open(targetId, providerId, title, reply.turnId) }) else null)

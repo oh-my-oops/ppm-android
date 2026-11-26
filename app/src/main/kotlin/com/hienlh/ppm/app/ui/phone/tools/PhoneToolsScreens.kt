@@ -1270,6 +1270,8 @@ internal fun PhoneSchedulesScreen(
     onImport: ((String, String, Boolean) -> Unit)? = null,
     /** A project's recent chats, for a new chat schedule's picker. */
     loadChats: (suspend (projectName: String) -> List<ScheduleChatOption>)? = null,
+    /** "Owned by chat" in the edit form of a script or prompt schedule; null leaves it out. */
+    ownerField: com.hienlh.ppm.app.ui.schedules.ScheduleOwnerSlot? = null,
 ) {
     val tokens = LocalPpmTokens.current
     var creating by remember { mutableStateOf(false) }
@@ -1507,6 +1509,7 @@ internal fun PhoneSchedulesScreen(
                 loadChats = loadChats,
                 editing = editing,
                 framed = false,
+                ownerField = ownerField,
                 onDismiss = close,
                 onSubmit = { body ->
                     close()

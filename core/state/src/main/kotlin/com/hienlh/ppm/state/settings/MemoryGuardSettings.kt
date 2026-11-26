@@ -1,0 +1,93 @@
+package com.hienlh.ppm.state.settings
+
+import com.hienlh.ppm.protocol.AiSettings
+import kotlin.math.floor
+
+/**
+ * Settings → AI Provider: the memory guard's three numbers (`src/shared/memory-guard.ts`,
+ * `memory-guard-settings.tsx`). Saved as a field loses the focus; an out-of-range number is brought
+ * into range, and a field holding no number shows the saved value again rather than looking saved.
+ */
+object MemoryGuardSettings {
+    const val DEFAULT_WARN_FREE_GB = 15.0
+    const val DEFAULT_BLOCK_FREE_GB = 10.0
+    const val DEFAULT_IDLE_CLI_RELEASE_MINUTES = 60
+    const val MAX_FREE_GB = 512.0
+    const val MAX_IDLE_CLI_RELEASE_MINUTES = 7 * 24 * 60
+
+    /** One field: what it is stored as, what it says, and how it rounds. */
+    data class Field(
+        val key: String,
+        val label: String,
+        val description: String,
+        val max: Double,
+        val step: Double,
+        val tag: String,
+    )
+
+    val warn = Field(
+        "memory_warn_free_gb",
+        "Warn when free memory falls under (GB, 0 = off)",
+        "Free commit is what Windows can still hand out (on Linux, available memory plus free swap). Under this, you get a Low memory notification naming the chat whose processes are growing fastest.",
+        MAX_FREE_GB, 0.5, "ai-memory-warn",
+    )
+    val block = Field(
+        "memory_block_free_gb",
+        "Hold heavy commands under (GB, 0 = off)",
+        "Under this, test runs, type checks, builds and e2e runs a chat starts are refused with a note to wait, quiet chats' subprocesses are released, and PPM waits for memory before restarting itself.",
+        MAX_FREE_GB, 0.5, "ai-memory-block",
+    )
+    val idleRelease = Field(
+        "idle_cli_release_minutes",
+        "Release a quiet chat's subprocess after (minutes, 0 = never)",
+        "Even with its tab open. The subprocess and its MCP servers take about 1 GB; the chat's next message starts a new one, which takes a few seconds.",
+        MAX_IDLE_CLI_RELEASE_MINUTES.toDouble(), 1.0, "ai-idle-cli-release",
+    )
+    val fields: List<Field> = listOf(warn, block, idleRelease)
+
+    /** `isValidFreeGB`: 0 (off) to 512 GB, halves allowed. */
+    fun isValidFreeGb(v: Double?): Boolean = v != null && v.isFinite() && v in 0.0..MAX_FREE_GB && Math.round(v * 2) * 1.0 == v * 2
+
+    /** `memoryGuardSettings`: the value in force for [field], a missing or invalid one falling back to its default. */
+    fun current(settings: AiSettings, field: Field): Double = when (field.key) {
+        warn.key -> settings.memoryWarnFreeGb?.takeIf(::isValidFreeGb) ?: DEFAULT_WARN_FREE_GB
+        block.key -> settings.memoryBlockFreeGb?.takeIf(::isValidFreeGb) ?: DEFAULT_BLOCK_FREE_GB
+        else -> (settings.idleCliReleaseMinutes?.takeIf { it in 0..MAX_IDLE_CLI_RELEASE_MINUTES } ?: DEFAULT_IDLE_CLI_RELEASE_MINUTES).toDouble()
+    }
+
+    /**
+     * What a blur saves: the typed number rounded to the field's step and brought into 0..max, or
+     * null for a field holding no number.
+     */
+    fun typed(text: String, field: Field): Double? {
+        val raw = text.trim().takeIf { it.isNotEmpty() }?.toDoubleOrNull()?.takeIf { it.isFinite() } ?: return null
+        // `Math.round` rounds a half up, toward +∞.
+        val rounded = floor(raw / field.step + 0.5) * field.step
+        return rounded.coerceIn(0.0, field.max)
+    }
+
+    /** `String(n)`: 15, 7.5. */
+    fun format(n: Double): String = if (n == floor(n)) n.toLong().toString() else n.toString()
+
+    /** The number as the server stores it: whole minutes, GB as given. */
+    fun wire(field: Field, n: Double): Number = if (field.key == idleRelease.key) n.toInt() else n
+
+    /** The settings with [field] set to [n], as a save shows it before the server answers. */
+    fun applied(settings: AiSettings, field: Field, n: Double): AiSettings = when (field.key) {
+        warn.key -> settings.copy(memoryWarnFreeGb = n)
+        block.key -> settings.copy(memoryBlockFreeGb = n)
+        else -> settings.copy(idleCliReleaseMinutes = n.toInt())
+    }
+}
+
+/** `resume_recovery !== false`: on until switched off. */
+fun AiSettings.recoversLostChats(): Boolean = resumeRecovery != false
+
+/** The switch's copy (`ai-settings-section.tsx`). */
+object ResumeRecoveryCopy {
+    const val LABEL = "Recover lost Claude chats"
+    const val DESCRIPTION =
+        "When Claude Code no longer has a chat (its folder was deleted, the chat is over 30 days old, or it " +
+            "moved to another machine), start a new Claude session in that chat with the messages and answers PPM " +
+            "kept. Off, the chat says the history is gone and the next message starts fresh."
+}

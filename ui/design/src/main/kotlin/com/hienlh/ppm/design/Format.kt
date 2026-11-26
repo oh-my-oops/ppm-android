@@ -157,6 +157,11 @@ object PpmFormat {
 
     /** `describeTurnStop` (src/shared/turn-stop.ts): the strip's title and detail. */
     fun turnStop(message: String, subtype: String?): Pair<String, String?> {
+        if (subtype == "error_session_missing") {
+            // The headline is the note's own; the lines after it are the detail.
+            val rest = message.split('\n').map { it.trim() }.filter { it.isNotEmpty() }.drop(1)
+            return "Claude Code no longer has this chat's history" to rest.joinToString(" ").ifEmpty { null }
+        }
         if (subtype == "error_max_turns") {
             val limit = maxTurns.find(message)?.groupValues?.get(1)
             return (limit?.let { "Stopped after $it steps (Max Turns)" } ?: "Stopped at the Max Turns limit") to

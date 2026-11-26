@@ -172,6 +172,11 @@ val PPM_TOOL_GROUPS: List<PpmToolGroup> = listOf(
                 label = "Propose script schedules",
                 note = "Proposes a script schedule for its project. Nothing is created until you allow a card in PPM showing the whole script, where it runs, when, and which chats it messages.",
             ),
+            PpmToolDef(
+                id = "session_schedule_claim",
+                label = "Claim schedules",
+                note = "Lists a script or prompt schedule of its project that no chat owns in its own footer chip. It never takes one another chat owns; Settings → Schedules can move it.",
+            ),
         ),
     ),
     PpmToolGroup(
@@ -296,7 +301,7 @@ val PPM_FEATURE_INTROS: List<PpmFeatureIntro> = listOf(
     ),
     PpmFeatureIntro(
         id = "session-schedules-2026-11",
-        tools = listOf("session_schedule_create", "session_schedule_list", "session_schedule_delete", "session_schedule_set_enabled"),
+        tools = listOf("session_schedule_create", "session_schedule_list", "session_schedule_delete", "session_schedule_set_enabled", "session_schedule_claim"),
     ),
     // A question of its own: turning prompts on never agreed to code that runs on this machine.
     PpmFeatureIntro(

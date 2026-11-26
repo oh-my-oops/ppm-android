@@ -55,6 +55,7 @@ internal class AssistantScreenTools(private val model: AppModel) {
             "switch_project" -> { -> switchProject(args) }
             "close_tab" -> { -> closeTab(args) }
             "reveal_path" -> { -> revealPath(args) }
+            "open_file_browser" -> { -> openFileBrowser(args) }
             "list_commands" -> { -> listAssistantCommands(assistantCommands(model), args, model.selectedProject) }
             "run_command" -> { -> runAssistantCommand(assistantCommands(model), args, model.selectedProject) }
             else -> null
@@ -106,6 +107,22 @@ internal class AssistantScreenTools(private val model: AppModel) {
     }
 
     private fun str(obj: JsonObject, key: String): String? = (obj[key] as? JsonPrimitive)?.takeIf { it.isString && it.content.isNotEmpty() }?.content
+
+    /**
+     * `open_file_browser` (`openAssistantFileBrowser`): the OS file browser at the folder the
+     * server resolved, with the file it resolved selected — a window on a tablet, the full-screen
+     * sheet on a phone. The server already held the path to its rules; this side only checks the shape.
+     */
+    private fun openFileBrowser(args: JsonObject): JsonElement {
+        val dir = str(args, "dir") ?: throw IllegalArgumentException("`dir` must be the folder the server resolved.")
+        val select = str(args, "select")
+        val id = model.openExplorer(dir, select) ?: throw IllegalStateException("The file browser could not open.")
+        return buildJsonObject {
+            put("dir", dir)
+            put("select", select?.let(::JsonPrimitive) ?: JsonNull)
+            put("surface", if (id == PHONE_EXPLORER_ID) "sheet" else "window")
+        }
+    }
 
     private suspend fun openTab(args: JsonObject, chat: ChatTab): JsonElement {
         val project = requireProject(args["project"])

@@ -1,5 +1,8 @@
 package com.hienlh.ppm.app.ui.osexplorer
 
+import com.hienlh.ppm.protocol.HostDirectory
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsNode
@@ -11,6 +14,8 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -318,9 +323,14 @@ class HostExplorerPhoneTest {
 
     @Test
     fun `the title bar is the folder's name and a round button to close`() {
-        compose.setContent { HostPhoneTopBar("Documents", onClose = { events += "close" }) }
-        compose.onNodeWithText("Documents").assertExists()
+        val session = explorerSessionOn(HostDirectory(emptyList(), "/Users/me/Documents", "/Users/me", listOf(HostPlace("Documents", "/Users/me/Documents")), "/", false))
+        compose.setContent {
+            val state by session.state.collectAsState()
+            HostPhoneTopBar(session, state, stat = null, onClose = { events += "close" })
+        }
+        compose.onNodeWithTag("explorer-path-title").assertTextEquals("Documents")
         compose.onNodeWithContentDescription("Close file explorer").assertIsEnabled().performClick()
         assertEquals(listOf("close"), events)
+        session.close()
     }
 }
