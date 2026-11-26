@@ -80,6 +80,9 @@ internal fun VoiceSection(model: AppModel) {
     val api = model.api
     var status by remember(api) { mutableStateOf<SpeechStatus?>(null) }
     var selectedModel by remember(api) { mutableStateOf<String?>(null) }
+    var pickedBuild by remember(api) { mutableStateOf<String?>(null) }
+    // With voice messages on, the mic records messages and the dictation engine choice does nothing.
+    var voiceMessagesOn by remember(api) { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
 
     // A status that cannot be read leaves the pane on "not installed", which is what the user can act on anyway.
@@ -98,10 +101,11 @@ internal fun VoiceSection(model: AppModel) {
     val current = status
     val job = current?.install
     val installing = job != null && !job.done
-    // Polled only while an install runs: 600 MB takes a while, and the phase and the byte count are
-    // the only sign that anything is happening.
-    LaunchedEffect(installing, api) {
-        if (!installing) return@LaunchedEffect
+    val probing = current?.gpu?.probing == true
+    // Polled only while an install or a GPU check runs: 600 MB takes a while, and the phase and the
+    // byte count are the only sign that anything is happening.
+    LaunchedEffect(installing, probing, api) {
+        if (!installing && !probing) return@LaunchedEffect
         while (true) {
             delay(700)
             load()
@@ -113,13 +117,16 @@ internal fun VoiceSection(model: AppModel) {
         if (current?.ready == false && model.voiceEngine == VoiceEngine.WHISPER) model.selectVoiceEngine(VoiceEngine.DEVICE)
     }
 
+    val build = current?.let { chosenBuild(it, pickedBuild) }
+
     fun install() {
         val id = selectedModel ?: return
         val client = api ?: return
         busy = true
         model.scope.launch {
             try {
-                client.installSpeech(id)
+                client.installSpeech(id, build)
+                pickedBuild = null
                 load()
             } catch (error: PpmError) {
                 model.toast(ErrorToastMessage("Could not start the install", error.message))
@@ -148,7 +155,9 @@ internal fun VoiceSection(model: AppModel) {
     // `sm:` is the viewport's width, not the pane's.
     val wide = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() } >= 640.dp
     Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        VoiceMessageSettings(model) { voiceMessagesOn = it }
+
+        if (!voiceMessagesOn) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             SectionHeading("Speech to text", "What the mic button in the chat box uses. This device only.")
             ColumnOrRow(wide) { grow, _ ->
                 EngineOption(
@@ -179,6 +188,9 @@ internal fun VoiceSection(model: AppModel) {
                     "Runs speech to text on the machine PPM is installed on. Nothing is sent to a cloud service."
                 },
             )
+
+            if (current != null) WhisperGpuPanel(model, current) { status = it }
+            if (current != null && !installing) WhisperTestPanel(model, current)
 
             if (current != null && !current.installable) {
                 val hint = current.installHint
@@ -217,16 +229,28 @@ internal fun VoiceSection(model: AppModel) {
                     }
                 }
 
+                val gpu = current.gpu
+                if (gpu != null && build != null) {
+                    WhisperBuildChoice(gpu, current.cpuBuildBytes, build, wide) { pickedBuild = it }
+                }
+
                 ColumnOrRow(wide) { grow, stretch ->
                     val installed = current.model
+                    val installedBuild = gpu?.installedBuild
+                    // Only a bundled build can be swapped; a host's own whisper-cli stays what it is.
+                    val buildChanges = build != null && (installedBuild == "cpu" || installedBuild == "cuda") && build != installedBuild
+                    val modelChanges = installed != null && installed.id != selectedModel
+                    val buildName = if (build == "cuda") "GPU build" else "CPU build"
                     PrimaryButton(
+                        // Off `ready`, not `model`: a model on disk with no binary beside it still needs the button.
                         when {
-                            installed == null -> "Install"
-                            installed.id == selectedModel -> "Installed"
-                            else -> "Switch to ${current.models.firstOrNull { it.id == selectedModel }?.label}"
+                            !current.ready -> "Install"
+                            modelChanges -> "Switch to ${current.models.firstOrNull { it.id == selectedModel }?.label}" + if (buildChanges) " ($buildName)" else ""
+                            buildChanges -> "Switch to the $buildName"
+                            else -> "Installed"
                         },
                         ProductIcon.Download,
-                        enabled = !busy && !installing && selectedModel != null && installed?.id != selectedModel,
+                        enabled = !busy && !installing && selectedModel != null && !(current.ready && !modelChanges && !buildChanges),
                         modifier = grow,
                         onClick = ::install,
                     )
@@ -245,7 +269,17 @@ private val PHASE_LABEL = mapOf(
     "model" to "Downloading the model",
     "vad" to "Downloading the voice detector",
     "verify" to "Checking it runs here",
+    "gpu" to "Checking the GPU",
 )
+
+/** The build the install button would put in place: the one shown as chosen, else the installed one (`chosenBuild`). */
+internal fun chosenBuild(status: SpeechStatus, picked: String?): String? {
+    val gpu = status.gpu ?: return null
+    if (gpu.installedBuild == "system") return null
+    if (picked != null) return picked
+    gpu.installedBuild?.let { return it }
+    return if (gpu.hasCudaBuild) "cuda" else "cpu"
+}
 
 /** A `<code className="rounded bg-muted px-1 py-0.5">` in running text, drawn as its monospace on the muted fill. */
 private fun AnnotatedString.Builder.code(text: String, fill: Color) {
@@ -267,7 +301,7 @@ private fun SectionHeading(title: String, note: String) {
  * what any other does ([stretch]), as the items stretch across the line either way.
  */
 @Composable
-private fun ColumnOrRow(wide: Boolean, content: @Composable (grow: Modifier, stretch: Modifier) -> Unit) {
+internal fun ColumnOrRow(wide: Boolean, content: @Composable (grow: Modifier, stretch: Modifier) -> Unit) {
     if (wide) {
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             content(Modifier.weight(1f).fillMaxHeight(), Modifier.fillMaxHeight())
@@ -299,7 +333,7 @@ private fun EngineOption(label: String, note: String, active: Boolean, modifier:
  * `cursor-pointer`, so a mouse keeps the arrow.
  */
 @Composable
-private fun OptionCard(active: Boolean, modifier: Modifier, onClick: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+internal fun OptionCard(active: Boolean, modifier: Modifier, onClick: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val tokens = LocalPpmTokens.current
     val shape = RoundedCornerShape(12.dp)
     val fill = tokens.panel.opacity(0.5).color
@@ -329,7 +363,9 @@ private fun InstallProgress(job: SpeechInstallJob) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PpmIcon(ProductIcon.Loader2, 14.dp, tokens.text2.color, spinning = true)
             BasicText(
-                PHASE_LABEL[job.phase].orEmpty() + if (percent == null) "…" else " — $percent%",
+                PHASE_LABEL[job.phase].orEmpty() +
+                    (if (job.phase == "binary" && job.build == "cuda") " (GPU build)" else "") +
+                    if (percent == null || job.phase == "gpu") "…" else " — $percent%",
                 style = ppmText(12f, lineHeight = 16f).copy(color = tokens.text2.color),
             )
         }
