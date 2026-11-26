@@ -1,5 +1,9 @@
 package com.hienlh.ppm.app.ui.osexplorer
 
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.testTag
+import com.hienlh.ppm.state.osexplorer.goTyped
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -65,6 +69,7 @@ private fun BarButton(icon: ProductIcon, label: String, enabled: Boolean = true,
 internal fun HostExplorerToolbar(session: ExplorerSession, state: ExplorerSessionState, preferences: ExplorerViewPreferences,
                                  canUpload: Boolean, commands: HostExplorerCommands? = null,
                                  onTogglePlaces: (() -> Unit)? = null, placesOpen: Boolean = false,
+                                 stat: (suspend (String) -> com.hienlh.ppm.client.FsStat)? = null,
                                  onUpload: (folder: Boolean) -> Unit) {
     val tokens = LocalPpmTokens.current
     val drops = rememberHostEntryDrops(commands, LocalPpmMobile.current, announce = false)
@@ -77,7 +82,28 @@ internal fun HostExplorerToolbar(session: ExplorerSession, state: ExplorerSessio
     LaunchedEffect(filter) { snapshotFlow { filter.text.toString() }.collect(session::setFilter) }
     var hadFocus by remember(editing) { mutableStateOf(false) }
     LaunchedEffect(editing) { if (editing) focus.requestFocus() }
-    fun go() { session.go(path.text.toString().trim()); editing = false }
+    // `useTypedPath`: a folder opens, a file opens its folder with the file selected, a link is
+    // followed, and anything else stays where it was and says why under the bar.
+    var pathError by remember { mutableStateOf<String?>(null) }
+    var pending by remember { mutableStateOf(false) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    fun closePathField() { editing = false; pathError = null }
+    LaunchedEffect(path) { snapshotFlow { path.text.toString() }.collect { pathError = null } }
+    fun go() {
+        val read = stat
+        if (read == null) { session.go(path.text.toString().trim()); closePathField(); return }
+        if (pending) return
+        pending = true
+        scope.launch {
+            try {
+                val error = session.goTyped(path.text.toString(), read)
+                if (error != null) pathError = error else closePathField()
+            } finally {
+                pending = false
+            }
+        }
+    }
+    androidx.compose.foundation.layout.Column(Modifier.fillMaxWidth()) {
     FlowRow(Modifier.fillMaxWidth().background(tokens.panel2.color).cssBorder(tokens.border.color, sides = CssSides.Bottom)
         .padding(horizontal = 6.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -94,12 +120,12 @@ internal fun HostExplorerToolbar(session: ExplorerSession, state: ExplorerSessio
         Row(Modifier.weight(1f).widthIn(min = 128.dp).height(30.dp).cssBorder(tokens.border.color, RoundedCornerShape(4.dp))
             .background(tokens.panel.color).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (editing) PpmTextField(path, "Path", Modifier.weight(1f).onPreviewKeyEvent {
-                if (it.type == KeyEventType.KeyDown && it.key == Key.Escape) { path.setTextAndPlaceCursorAtEnd(state.path); editing = false; true } else false
+                if (it.type == KeyEventType.KeyDown && it.key == Key.Escape) { path.setTextAndPlaceCursorAtEnd(state.path); closePathField(); true } else false
             }, desktopStyle = ppmText(12f, kind = FontKind.MONO), focusRequester = focus,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go), onKeyboardAction = { go() },
                 // `onBlur={() => setEditingPath(false)}`: the field goes when it loses focus. The report that it is not focused yet,
                 // before the request for focus above is answered, is not a loss.
-                onFocusChanged = { focused -> if (focused) hadFocus = true else if (hadFocus) editing = false })
+                onFocusChanged = { focused -> if (focused) hadFocus = true else if (hadFocus && !pending) closePathField() })
             else Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                 val crumbs = state.directory?.breadcrumbs.orEmpty()
                 if (crumbs.isEmpty()) BasicText(state.path, style = ppmText(12f).copy(color = tokens.text2.color), maxLines = 1)
@@ -109,7 +135,7 @@ internal fun HostExplorerToolbar(session: ExplorerSession, state: ExplorerSessio
                         style = ppmText(12f).copy(color = tokens.text2.color), maxLines = 1)
                 }
             }
-            BarButton(ProductIcon.PencilLine, if (editing) "Show breadcrumb" else "Edit path", iconSize = 14.dp) { editing = !editing }
+            BarButton(ProductIcon.PencilLine, if (editing) "Show breadcrumb" else "Edit path", iconSize = 14.dp) { if (editing) closePathField() else editing = true }
         }
         Row(Modifier.height(30.dp).cssBorder(tokens.border.color, RoundedCornerShape(4.dp)).background(tokens.panel.color)
             .padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -132,6 +158,16 @@ internal fun HostExplorerToolbar(session: ExplorerSession, state: ExplorerSessio
             if (preferences.showHidden) "Hide hidden files" else "Show hidden files", active = preferences.showHidden) {
             session.preferences.update(preferences.copy(showHidden = !preferences.showHidden))
         }
+    }
+    val error = pathError
+    if (editing && error != null) {
+        BasicText(
+            error,
+            Modifier.fillMaxWidth().background(tokens.error.opacity(0.1).color).cssBorder(tokens.border.color, sides = CssSides.Bottom)
+                .padding(horizontal = 8.dp, vertical = 4.dp).testTag("explorer-path-error"),
+            style = ppmText(12f, lineHeight = 16f).copy(color = tokens.error.color),
+        )
+    }
     }
 }
 

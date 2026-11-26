@@ -98,3 +98,55 @@ suspend fun resolveTypedPath(input: String, currentDir: String, stat: suspend (S
         TypedPathResult.Refused(typedPathError(raw, e))
     }
 }
+
+/**
+ * Labels for the places list (`place-labels.ts`): a place is labelled by its folder's name, and
+ * when two different folders share one (Quick Access pins both `D:\Projects` and
+ * `C:\Users\<you>\Projects`) each name is followed by where that folder sits (`Projects · D:`,
+ * `Projects · ~`). The same folder listed twice is one place, kept once at its first position.
+ */
+object HostPlaceLabels {
+    private val DRIVE_ROOT = Regex("""^([A-Za-z]:)[\\/]$""")
+
+    /** Where a folder sits, short: `~` for the home folder, `~\x` inside it, `D:` for a drive root. */
+    fun locationHint(path: String, home: String?): String {
+        val parent = HostPaths.parentOf(path) ?: return HostPaths.trimEnd(path)
+        if (home != null) {
+            val h = HostPaths.trimEnd(home)
+            if (HostPaths.same(parent, h)) return "~"
+            val sep = HostPaths.sepOf(parent)
+            val prefix = if (h.endsWith(sep)) h else h + sep
+            if (parent.length > prefix.length && HostPaths.same(parent.substring(0, prefix.length), prefix)) return "~" + sep + parent.substring(prefix.length)
+        }
+        return parent.replace(DRIVE_ROOT, "$1")
+    }
+
+    /** [places] once each, paired with its label. */
+    fun <T> label(places: List<T>, home: String?, name: (T) -> String, path: (T) -> String): List<Pair<T, String>> {
+        val unique = ArrayList<T>()
+        for (place in places) if (unique.none { HostPaths.same(path(it), path(place)) }) unique += place
+        val count = unique.groupingBy { name(it).lowercase() }.eachCount()
+        return unique.map { place ->
+            place to if ((count[name(place).lowercase()] ?: 0) > 1) name(place) + " · " + locationHint(path(place), home) else name(place)
+        }
+    }
+
+    /** Label by path for PPM's pins and the host's own pinned folders, judged as one list (`placeLabelMap`). */
+    fun byPath(pins: List<com.hienlh.ppm.protocol.HostPlace>, host: com.hienlh.ppm.protocol.HostFilesystem?): Map<String, String> =
+        label(pins + host?.pinned.orEmpty(), host?.home, { it.name }, { it.path }).associate { (place, text) -> place.path to text }
+}
+
+/**
+ * Goes where a typed path leads (`useTypedPath`'s submit): the folder, or a file's folder with the
+ * file selected once listed. Answers the words to show when it cannot, or null when it went.
+ */
+suspend fun ExplorerSession.goTyped(input: String, stat: suspend (String) -> FsStat): String? =
+    when (val result = resolveTypedPath(input, state.value.path, stat)) {
+        is TypedPathResult.Refused -> result.message
+        is TypedPathResult.Go -> {
+            go(result.dir)
+            // `go` clears the selection; set after, it stays, in the row's own spelling once listed.
+            result.select?.let(::selectWhenListed)
+            null
+        }
+    }

@@ -72,36 +72,6 @@ import com.hienlh.ppm.state.osexplorer.hostSortPillLabel
  */
 
 /**
- * `MobileExplorerTopBar`: the folder's name and nothing else, with a round button to close, since a sheet
- * that fills the screen has no backdrop to tap. A line under it, `px-3 py-2.5`.
- */
-@Composable
-internal fun HostPhoneTopBar(title: String, onClose: () -> Unit) {
-    val tokens = LocalPpmTokens.current
-    Row(
-        Modifier.fillMaxWidth().cssBorder(tokens.border.color, sides = CssSides.Bottom).padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        BasicText(
-            title,
-            Modifier.weight(1f),
-            style = ppmText(15f, FontWeight.SemiBold, lineHeight = 22.5f).copy(color = tokens.text.color),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Box(
-            Modifier
-                .size(44.dp)
-                .clip(CircleShape)
-                .semantics { contentDescription = "Close file explorer" }
-                .ppmClickable(pressedColor = tokens.panel2.color, shape = CircleShape, onClickLabel = "Close file explorer", onClick = onClose),
-            contentAlignment = Alignment.Center,
-        ) { PpmIcon(ProductIcon.X, 20.dp, tokens.text2.color) }
-    }
-}
-
-/**
  * `MobilePlacesStrip`: the places as chips in a strip that scrolls sideways, ending in "All places", which
  * opens [HostPlacesSheet] with the rest of them. [dropModifier] makes a chip a place files can be dropped on.
  */
@@ -119,7 +89,7 @@ internal fun HostPhonePlaces(session: ExplorerSession, host: HostFilesystem?, wi
     }
 }
 
-/** The strip itself: `gap-1.5 border-b px-2 py-1.5`, a chip `h-11` and round, the open one outlined and washed in the accent. */
+/** The strip itself: `gap-1.5 border-b px-2 py-1.5`, each chip the sheet's chip ([PhoneExplorerChip]), the open one outlined and washed in the accent. */
 @Composable
 internal fun HostPlacesStrip(
     chips: List<HostPlaceLink>,
@@ -146,23 +116,12 @@ internal fun HostPlacesStrip(
 @Composable
 private fun PlaceChip(chip: HostPlaceLink, active: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val tokens = LocalPpmTokens.current
-    Row(
-        modifier
-            .height(44.dp)
-            .clip(CircleShape)
-            .background(if (active) tokens.accentWash.color else Color.Transparent, CircleShape)
-            .ppmClickable(pressedColor = tokens.panel2.color, shape = CircleShape, onClick = onClick)
-            .cssBorder((if (active) tokens.accent else tokens.border).color, CircleShape)
-            .padding(horizontal = 12.dp)
-            .semantics { selected = active },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        PpmIcon(chip.icon.vector, 16.dp, tokens.text3.color)
+    PhoneExplorerChip(active, tokens.accent.color, modifier, onClick = onClick) {
+        PpmIcon(chip.icon.vector, 14.dp, tokens.text3.color)
         BasicText(
             chip.label,
-            Modifier.widthIn(max = 144.dp),
-            style = ppmText(13f, lineHeight = 19.5f).copy(color = (if (active) tokens.text else tokens.text2).color),
+            Modifier.widthIn(max = 160.dp),
+            style = ppmText(11.5f, lineHeight = 17.25f).copy(color = (if (active) tokens.text else tokens.text2).color),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -173,16 +132,9 @@ private fun PlaceChip(chip: HostPlaceLink, active: Boolean, modifier: Modifier, 
 @Composable
 private fun AllPlacesChip(onClick: () -> Unit) {
     val tokens = LocalPpmTokens.current
-    Box(
-        Modifier
-            .height(44.dp)
-            .clip(CircleShape)
-            .semantics { contentDescription = "All places" }
-            .ppmClickable(pressedColor = tokens.panel2.color, shape = CircleShape, onClickLabel = "All places", onClick = onClick)
-            .cssBorder(tokens.border.color, CircleShape)
-            .padding(horizontal = 12.dp),
-        contentAlignment = Alignment.Center,
-    ) { PpmIcon(ProductIcon.MoreHorizontal, 16.dp, tokens.text2.color) }
+    PhoneExplorerChip(false, tokens.accent.color, Modifier.semantics { contentDescription = "All places" }, label = "All places", onClick = onClick) {
+        PpmIcon(ProductIcon.MoreHorizontal, 14.dp, tokens.text2.color)
+    }
 }
 
 /** The sheet behind "All places" (`MobilePlacesSheet`): `p-1`, up to 70vh, and no title of its own. */
