@@ -271,6 +271,8 @@ private fun DecisionTabBody(model: AppModel, store: AssistantStore, card: Assist
         CardDraftView(draft)
         if (tiles.isNotEmpty()) BasicText("Bound to this draft (sha256 ${draft.sha256.take(8)}…)", style = ppmText(11f, kind = FontKind.MONO).copy(color = tokens.text3.color))
     }
+    CardReplacesLine(card)
+    CardTaskClosedLine(card)
     BasicText(if (tiles.isNotEmpty()) "CHOOSE ONE" else "YOUR ANSWER", style = ppmText(11f, FontWeight.Medium).copy(color = tokens.text3.color))
     tiles.forEachIndexed { i, tile ->
         val on = sameAnswer(pick, tile.answer)

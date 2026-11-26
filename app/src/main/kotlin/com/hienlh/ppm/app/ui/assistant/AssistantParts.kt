@@ -77,7 +77,13 @@ enum class CardButtonVariant { PRIMARY, DEFAULT, DANGER, GHOST }
  */
 val LocalCardButtonPhoneHeight = compositionLocalOf { 44.dp }
 
-/** A card's button (`CardButton`): [LocalCardButtonPhoneHeight] on a phone, 32 dp on a tablet. */
+/**
+ * On a card the app's button standard holds (design guidelines rule 3, `TEXT_BUTTON`): 28 dp, 26 on a
+ * phone, fully rounded, 11.5 sp text, 10 dp sides (5 on a phone). `CardShell` provides it.
+ */
+val LocalCardButtonStandard = compositionLocalOf { false }
+
+/** A card's button (`CardButton`): the standard on a card; elsewhere [LocalCardButtonPhoneHeight] on a phone, 32 dp on a tablet. */
 @Composable
 fun CardButton(
     label: String,
@@ -90,7 +96,8 @@ fun CardButton(
 ) {
     val tokens = LocalPpmTokens.current
     val mobile = LocalPpmMobile.current
-    val shape = RoundedCornerShape(if (mobile) 8.dp else 6.dp)
+    val standard = LocalCardButtonStandard.current
+    val shape = if (standard) RoundedCornerShape(999.dp) else RoundedCornerShape(if (mobile) 8.dp else 6.dp)
     val (fill, ink, border) = when (variant) {
         CardButtonVariant.PRIMARY -> Triple(tokens.accent, tokens.accentFg, null)
         CardButtonVariant.DEFAULT -> Triple(tokens.panel, tokens.text, tokens.border)
@@ -99,19 +106,19 @@ fun CardButton(
     }
     Row(
         modifier
-            .height(if (mobile) LocalCardButtonPhoneHeight.current else 32.dp)
+            .height(if (standard) (if (mobile) 26.dp else 28.dp) else if (mobile) LocalCardButtonPhoneHeight.current else 32.dp)
             .then(if (fill != null) Modifier.background(fill.color, shape) else Modifier)
             .then(if (border != null) Modifier.cssBorder(border.color, shape) else Modifier)
             .ppmClickable(enabled = enabled, shape = shape, onClick = onClick)
             .alpha(if (enabled) 1f else 0.5f)
-            .padding(horizontal = if (secondary && !mobile) 8.dp else 12.dp),
+            .padding(horizontal = if (standard) (if (mobile) 5.dp else 10.dp) else if (secondary && !mobile) 8.dp else 12.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) PpmIcon(icon, 14.dp, ink.color)
         BasicText(
             label,
-            style = ppmText(if (mobile) (if (secondary || LocalCardButtonPhoneHeight.current < 44.dp) 13f else 14f) else 12f, FontWeight.Medium).copy(color = ink.color),
+            style = ppmText(if (standard) 11.5f else if (mobile) (if (secondary || LocalCardButtonPhoneHeight.current < 44.dp) 13f else 14f) else 12f, FontWeight.Medium).copy(color = ink.color),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

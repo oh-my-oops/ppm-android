@@ -58,9 +58,21 @@ data class CardPress(val card: AssistantCard?, val to: String?, val projectName:
     }
 }
 
-/** Allow or deny on an approval card. */
-suspend fun ApiClient.answerAssistantCard(id: String, allow: Boolean): AssistantCard? =
-    AssistantCard.from(call("POST", "${cardPath(id)}/answer", body = buildJsonObject { put("decision", if (allow) "allow" else "deny") })["card"])
+/** Allow or deny on an approval card; [remember] also approves this kind by itself next time, in this project. */
+suspend fun ApiClient.answerAssistantCard(id: String, allow: Boolean, remember: Boolean = false): AssistantCard? =
+    AssistantCard.from(
+        call(
+            "POST",
+            "${cardPath(id)}/answer",
+            body = buildJsonObject {
+                put("decision", if (allow) "allow" else "deny")
+                if (remember) put("remember", true)
+            },
+        )["card"],
+    )
+
+/** Brings back a card its author withdrew: it waits on the user again. */
+suspend fun ApiClient.restoreAssistantCard(id: String): AssistantCard? = AssistantCard.from(call("POST", "${cardPath(id)}/restore")["card"])
 
 /** A question card's answers, by question id. */
 suspend fun ApiClient.answerAssistantQuestions(id: String, answersById: Map<String, List<String>>): AssistantCard? =

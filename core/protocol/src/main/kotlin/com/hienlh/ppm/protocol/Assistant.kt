@@ -40,6 +40,8 @@ data class CardAnswer(
     val ok: Boolean? = null,
     val choice: CardOption? = null,
     val delivery: String? = null,
+    /** Set when the card's author (a manager chat, or the Assistant) took it back. */
+    val withdrawn: CardWithdrawal? = null,
 ) {
     companion object {
         fun from(json: JsonElement?): CardAnswer? {
@@ -53,6 +55,22 @@ data class CardAnswer(
                 ok = json["ok"].bool,
                 choice = CardOption.from(json["choice"]),
                 delivery = json["delivery"].string,
+                withdrawn = CardWithdrawal.from(json["withdrawn"]),
+            )
+        }
+    }
+}
+
+/** How a card its author took back was taken back (`CardWithdrawal`). */
+data class CardWithdrawal(val sessionId: String, val reason: String, val supersededById: String?, val supersededByTitle: String?) {
+    companion object {
+        fun from(json: JsonElement?): CardWithdrawal? {
+            if (json?.obj == null) return null
+            return CardWithdrawal(
+                sessionId = json["sessionId"].string.orEmpty(),
+                reason = json["reason"].string.orEmpty(),
+                supersededById = json["supersededBy"]["id"].string,
+                supersededByTitle = json["supersededBy"]["title"].string,
             )
         }
     }
@@ -110,6 +128,8 @@ data class CardQuestion(
     val multiSelect: Boolean,
     val allowsFreeText: Boolean,
     val options: List<CardQuestionOption>,
+    /** Asks for a secret: typed in the chat, never on a card other screens show. */
+    val secret: Boolean = false,
 )
 
 data class RulesLine(val add: Boolean, val line: String)
@@ -119,6 +139,18 @@ data class DigestProject(val name: String, val answered: Boolean, val items: Lis
 data class CardTaskChange(val ref: String?, val summary: String)
 
 data class CardTask(val taskId: String, val sessionId: String, val ref: String, val title: String?)
+
+/** What "approve this kind next time" would remember, and whether the card suggests it. */
+data class CardRememberOffer(val label: String, val suggest: Boolean)
+
+/** A card this one replaces (`supersedes`). */
+data class CardRef(val id: String, val title: String)
+
+/** The PPM task a report is about (`aboutTask`). */
+data class CardAboutTask(val taskId: String, val ref: String, val title: String?)
+
+/** A waiting card's task closed since (`taskClosed`): `done`, `dropped` or null. */
+data class CardTaskClosed(val closedAs: String?, val at: Long)
 
 /** What a card carries beyond its title and body; every field is kind-specific. */
 data class CardPayload(
@@ -149,6 +181,20 @@ data class CardPayload(
     val tasks: List<CardTask> = emptyList(),
     val taskChanges: List<CardTaskChange> = emptyList(),
     val taskChangesMore: Int = 0,
+    /** Waits behind another card of the same chat: nothing to press until it reaches the front. */
+    val queued: Boolean = false,
+    /** Left unanswered long enough that its chat counts as stopped: since when. */
+    val waitingSince: Long? = null,
+    /** An overdue card of a turn a schedule started. */
+    val scheduledTurn: Boolean = false,
+    /** A Design chat's card: the design that opens it. */
+    val designSlug: String? = null,
+    /** An MCP sign-in card: the server that needs signing in to. */
+    val mcpServer: String? = null,
+    val remember: CardRememberOffer? = null,
+    val supersedes: List<CardRef> = emptyList(),
+    val aboutTask: CardAboutTask? = null,
+    val taskClosed: CardTaskClosed? = null,
 ) {
     companion object {
         private fun strings(json: JsonElement?) = json.array.orEmpty().mapNotNull { it.string }
@@ -206,6 +252,7 @@ data class CardPayload(
                         multiSelect = q["multiSelect"].bool ?: false,
                         allowsFreeText = q["allowsFreeText"].bool ?: false,
                         options = q["options"].array.orEmpty().map { CardQuestionOption(it["label"].string.orEmpty(), it["description"].string) },
+                        secret = q["secret"].bool ?: false,
                     )
                 },
                 added = strings(json["added"]),
@@ -227,6 +274,18 @@ data class CardPayload(
                     CardTaskChange(c["ref"].string, summary)
                 },
                 taskChangesMore = json["taskChangesMore"].int ?: 0,
+                queued = json["queued"].bool ?: false,
+                waitingSince = json["waitingSince"].long,
+                scheduledTurn = json["scheduledTurn"].bool ?: false,
+                designSlug = json["design"]["slug"].string?.takeIf { it.isNotEmpty() },
+                mcpServer = json["mcpServer"].string,
+                remember = json["remember"]["label"].string?.let { CardRememberOffer(it, json["remember"]["suggest"].bool ?: false) },
+                supersedes = json["supersedes"].array.orEmpty().mapNotNull { c ->
+                    val id = c["id"].string ?: return@mapNotNull null
+                    CardRef(id, c["title"].string.orEmpty())
+                },
+                aboutTask = json["aboutTask"]["taskId"].string?.let { CardAboutTask(it, json["aboutTask"]["ref"].string.orEmpty(), json["aboutTask"]["title"].string) },
+                taskClosed = json["taskClosed"].takeIf { it?.obj != null }?.let { CardTaskClosed(it["closedAs"].string, it["at"].long ?: 0) },
             )
         }
     }
@@ -250,7 +309,12 @@ data class AssistantCard(
     val okOffered: Boolean,
     val createdAt: Long,
     val updatedAt: Long,
+    /** Whether it went to Telegram: `sent`, `held`, `skipped`, `pending`; null from an older server. */
+    val outbound: String? = null,
 ) {
+    /** The withdrawal on a card its author took back; null for any other (`cardWithdrawal`). */
+    val withdrawal: CardWithdrawal? get() = if (status == "dismissed") answer?.withdrawn else null
+
     val isOpen: Boolean get() = status == "open"
 
     /** Open and of a kind that waits on the user (`isWaitingCard`). */
@@ -276,6 +340,7 @@ data class AssistantCard(
                 okOffered = json["okOffered"].bool ?: false,
                 createdAt = json["createdAt"].long ?: 0,
                 updatedAt = json["updatedAt"].long ?: 0,
+                outbound = json["outbound"].string,
             )
         }
 

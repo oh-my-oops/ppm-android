@@ -211,7 +211,16 @@ fun cardStatusLine(card: AssistantCard, now: Long = System.currentTimeMillis(), 
     val at = card.answer?.let { " · ${cardTime(it.at, now, zone)}" } ?: ""
     return when (card.status) {
         "open", "info" -> null
-        "dismissed" -> "Dismissed$at"
+        "dismissed" -> {
+            val withdrawn = card.withdrawal
+            when {
+                withdrawn?.supersededByTitle != null -> "Replaced by “" + withdrawn.supersededByTitle + "”" + at
+                withdrawn != null -> "Withdrawn by " + (if (card.answer?.by == "assistant") "the Assistant" else "the manager") + ": " + withdrawn.reason + at
+                // PPM's own reason (a closed task cleared its done card), else the user's Dismiss.
+                card.answer?.by == "ppm" && card.answer?.note != null -> card.answer!!.note + at
+                else -> "Dismissed$at"
+            }
+        }
         "gone" -> "No longer waiting"
         "resolved" -> "${card.answer?.note ?: "Resolved"}$at"
         "answered" -> when {

@@ -18,6 +18,7 @@ import com.hienlh.ppm.client.dismissAssistantCard
 import com.hienlh.ppm.client.managerChats
 import com.hienlh.ppm.client.okAssistantCard
 import com.hienlh.ppm.client.replyToAssistantCard
+import com.hienlh.ppm.client.restoreAssistantCard
 import com.hienlh.ppm.client.setAssistantMainSession
 import com.hienlh.ppm.client.setTelegramQuiet
 import com.hienlh.ppm.protocol.ASSISTANT_PERMISSION_MODE_EVENT
@@ -225,7 +226,12 @@ class AssistantStore(
     /** One `assistant:*` frame of `/ws/global`. */
     fun handleEvent(type: String, frame: JsonElement) {
         when (type) {
-            "assistant:card" -> AssistantCard.from(frame["card"])?.let(::take)
+            "assistant:card" -> AssistantCard.from(frame["card"])?.let { card ->
+                // A card shown as waiting that its author just withdrew: said once, with Undo.
+                val wasWaiting = _view.value.open.orEmpty().any { it.id == card.id }
+                take(card)
+                if (wasWaiting && card.withdrawal != null && withdrawalsSaid.add(card.id)) onWithdrawn?.invoke(card)
+            }
             "assistant:waiting_changed" -> {
                 val counts = AssistantWaiting.from(frame)
                 _view.update { it.copy(waiting = counts) }
@@ -257,7 +263,14 @@ class AssistantStore(
 
     // Answers. Each returns null when it went, else the server's sentence.
 
-    suspend fun answer(card: AssistantCard, allow: Boolean): String? = act { api.answerAssistantCard(card.id, allow) }
+    suspend fun answer(card: AssistantCard, allow: Boolean, remember: Boolean = false): String? = act { api.answerAssistantCard(card.id, allow, remember) }
+
+    /** Brings back a card its author withdrew (Restore, the toast's Undo). */
+    suspend fun restore(cardId: String): String? = act { api.restoreAssistantCard(cardId) }
+
+    /** Told once per card when a card shown as waiting is withdrawn by its author (`announceWithdrawal`). */
+    var onWithdrawn: ((AssistantCard) -> Unit)? = null
+    private val withdrawalsSaid = java.util.Collections.synchronizedSet(HashSet<String>())
 
     suspend fun answerQuestions(card: AssistantCard, answers: Map<String, List<String>>): String? =
         act { api.answerAssistantQuestions(card.id, answers) }

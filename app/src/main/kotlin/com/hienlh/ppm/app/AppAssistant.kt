@@ -4,6 +4,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.hienlh.ppm.app.ui.assistant.announceWithdrawal
 import com.hienlh.ppm.client.ApiClient
 import com.hienlh.ppm.client.assistantBasics
 import com.hienlh.ppm.client.assistantProviders
@@ -96,6 +97,7 @@ class AppAssistant internal constructor(private val model: AppModel) {
         sessions = null
         sessionsSynced = false
         promoting = null
+        next.onWithdrawn = { card -> model.announceWithdrawal(next, card) }
         next.start()
         var first = true
         unsubscribe = listOf(

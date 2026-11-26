@@ -335,6 +335,10 @@ internal fun QuestionCard(
     autoFocus: Boolean = true,
     /** Each question's option previews ([ChatQuestions.optionPreviews]); none for a Codex question. */
     previews: List<List<String?>> = emptyList(),
+    /** Which questions take a typed answer ("Other"); null for all of them, as a chat's own do. */
+    freeText: List<Boolean>? = null,
+    /** Answers as lists by key, several choices apart (a mirrored question's `answersById`); replaces [onSubmit]. */
+    onSubmitLists: ((Map<String, List<String>>) -> Unit)? = null,
 ) {
     val tokens = LocalPpmTokens.current
     var active by remember { mutableIntStateOf(0) }
@@ -360,6 +364,15 @@ internal fun QuestionCard(
 
     fun submit() {
         if (!allAnswered) return
+        if (onSubmitLists != null) {
+            onSubmitLists(
+                questions.indices.associate { index ->
+                    val typed = custom[index].orEmpty().trim()
+                    questions[index].key to if (typed.isNotEmpty()) listOf(typed) else picked[index].orEmpty()
+                },
+            )
+            return
+        }
         val answers = questions.indices.associate { index ->
             val typed = custom[index].orEmpty().trim()
             questions[index].key to typed.ifEmpty { picked[index].orEmpty().joinToString(", ") }
@@ -372,6 +385,7 @@ internal fun QuestionCard(
     var focused by remember { mutableIntStateOf(0) }
     LaunchedEffect(active) { focused = 0 }
     val other = current.options.size
+    val hasOther = freeText?.getOrNull(active.coerceAtMost(questions.lastIndex)) != false
     val card = remember { FocusRequester() }
     val otherField = remember { FocusRequester() }
     val otherSource = remember { MutableInteractionSource() }
@@ -381,7 +395,7 @@ internal fun QuestionCard(
     LaunchedEffect(Unit) { if (autoFocus) runCatching { card.requestFocus() } }
 
     fun pick(index: Int) {
-        if (index < other) select(current.options[index]) else if (index == other) otherField.requestFocus()
+        if (index < other) select(current.options[index]) else if (index == other && hasOther) otherField.requestFocus()
     }
 
     fun next() {
@@ -405,7 +419,7 @@ internal fun QuestionCard(
                 focused = digit - 1
                 pick(digit - 1)
             }
-            !typing && (key == Key.O || digit == 0) -> {
+            !typing && hasOther && (key == Key.O || digit == 0) -> {
                 otherField.requestFocus()
                 focused = other
             }
@@ -413,7 +427,7 @@ internal fun QuestionCard(
             !typing && key == Key.DirectionLeft -> previous()
             !typing && key == Key.DirectionRight -> next()
             !typing && key == Key.DirectionUp -> focused = (focused - 1).coerceAtLeast(0)
-            !typing && key == Key.DirectionDown -> focused = (focused + 1).coerceAtMost(other)
+            !typing && key == Key.DirectionDown -> focused = (focused + 1).coerceAtMost(if (hasOther) other else (other - 1).coerceAtLeast(0))
             !typing && key == Key.Spacebar -> pick(focused)
             key == Key.Enter || key == Key.NumPadEnter -> onEnter()
             key == Key.Escape && typing -> card.requestFocus()
@@ -560,7 +574,7 @@ internal fun QuestionCard(
                         }
                     }
                 }
-                OtherRow(
+                if (hasOther) OtherRow(
                     ringed = focused == other,
                     filled = custom[active].orEmpty().isNotEmpty(),
                     source = otherSource,
