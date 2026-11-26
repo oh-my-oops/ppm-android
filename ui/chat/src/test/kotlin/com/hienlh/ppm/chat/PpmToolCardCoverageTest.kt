@@ -30,7 +30,9 @@ class PpmToolCardCoverageTest {
         ),
         Server(
             "ppm-tabs", "ppm_tabs",
-            listOf("open_file", "open_preview", "open_url", "open_branch_review", "read_terminal", "run_in_terminal", "search_sessions", "list_session_turns", "read_session_turns"),
+            listOf("open_file", "open_preview", "open_url", "open_branch_review", "read_terminal", "run_in_terminal", "search_sessions", "list_session_turns", "read_session_turns",
+                "browser_open", "browser_snapshot", "browser_screenshot", "browser_click", "browser_type",
+                "browser_press", "browser_scroll", "browser_back", "browser_wait"),
         ),
         Server("ppm-db", "ppm_db", listOf("db_query", "open_query", "db_execute")),
         Server("ppm-design", "ppm_design", listOf("design_check")),
