@@ -68,7 +68,14 @@ data class ProjectInfo(
  * One file `POST /api/project/:p/chat/upload` saved: the name it was sent under and where it
  * now lives on the server.
  */
-data class UploadedFile(val name: String, val path: String, val type: String, val size: Long) {
+data class UploadedFile(
+    val name: String,
+    val path: String,
+    val type: String,
+    val size: Long,
+    /** For a recording (`voice-…`): the proof a card reply from this screen shows that its words were spoken. */
+    val voiceReceipt: String? = null,
+) {
     companion object {
         fun from(json: JsonElement): UploadedFile? {
             val path = json["path"].string ?: return null
@@ -77,6 +84,7 @@ data class UploadedFile(val name: String, val path: String, val type: String, va
                 path = path,
                 type = json["type"].string ?: "",
                 size = json["size"].long ?: 0,
+                voiceReceipt = json["voiceReceipt"].string?.takeIf { it.isNotEmpty() },
             )
         }
     }

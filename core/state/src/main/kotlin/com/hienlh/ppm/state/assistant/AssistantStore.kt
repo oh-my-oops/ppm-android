@@ -26,6 +26,7 @@ import com.hienlh.ppm.protocol.AssistantCard
 import com.hienlh.ppm.protocol.assistantPermissionMode
 import com.hienlh.ppm.protocol.AssistantTelegram
 import com.hienlh.ppm.protocol.AssistantWaiting
+import com.hienlh.ppm.protocol.CardVoiceRoute
 import com.hienlh.ppm.protocol.InlineImage
 import com.hienlh.ppm.protocol.MainSessionRef
 import com.hienlh.ppm.protocol.ManagerChatSummary
@@ -313,6 +314,9 @@ class AssistantStore(
         override suspend fun choose(cardId: String, optionId: String) = api.chooseAssistantCardOption(cardId, optionId).card
         override suspend fun reply(cardId: String, text: String, confirmAge: Boolean, images: List<InlineImage>) =
             api.replyToAssistantCard(cardId, text, images = images, confirmAge = confirmAge).card
+
+        override suspend fun replySpoken(cardId: String, text: String, confirmAge: Boolean, voice: CardVoiceRoute) =
+            api.replyToAssistantCard(cardId, text, confirmAge = confirmAge, voice = voice).card
     }
 
     // The reply bar
@@ -320,15 +324,18 @@ class AssistantStore(
     fun replyTo(card: AssistantCard?) = _view.update { it.copy(replyTarget = card) }
 
     /** The reply bar's send: [force] once the user confirmed the server's question. */
-    suspend fun sendReply(text: String, force: Boolean, images: List<InlineImage> = emptyList()): SendOutcome {
+    suspend fun sendReply(text: String, force: Boolean, images: List<InlineImage> = emptyList(), voice: CardVoiceRoute? = null): SendOutcome {
         val card = _view.value.replyTarget ?: return SendOutcome.Failed("No card to reply to.", null)
-        return sendReplyTo(card, text, force, images)
+        return sendReplyTo(card, text, force, images, voice)
     }
 
-    /** A reply to [card] from a bar of its own (a manager chat's, under the card). */
-    suspend fun sendReplyTo(card: AssistantCard, text: String, force: Boolean, images: List<InlineImage> = emptyList()): SendOutcome {
+    /**
+     * A reply to [card] from a bar of its own (a manager chat's, under the card). With [voice] the
+     * reply was spoken: [text] is its transcript, and nothing typed goes beside it.
+     */
+    suspend fun sendReplyTo(card: AssistantCard, text: String, force: Boolean, images: List<InlineImage> = emptyList(), voice: CardVoiceRoute? = null): SendOutcome {
         return try {
-            val press = api.replyToAssistantCard(card.id, text, force = force, images = images)
+            val press = api.replyToAssistantCard(card.id, text, force = force, images = if (voice != null) emptyList() else images, voice = voice)
             press.card?.let(::take)
             _view.update { if (it.replyTarget?.id == card.id) it.copy(replyTarget = null) else it }
             SendOutcome.Sent(press.card)

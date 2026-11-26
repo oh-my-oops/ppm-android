@@ -5,6 +5,7 @@ import com.hienlh.ppm.protocol.AssistantCard
 import com.hienlh.ppm.protocol.AssistantCardsPage
 import com.hienlh.ppm.protocol.AssistantTelegram
 import com.hienlh.ppm.protocol.AssistantWaiting
+import com.hienlh.ppm.protocol.CardVoiceRoute
 import com.hienlh.ppm.protocol.InlineImage
 import com.hienlh.ppm.protocol.MainSessionRef
 import com.hienlh.ppm.protocol.ManagerAssignCheck
@@ -114,7 +115,8 @@ suspend fun ApiClient.chooseAssistantCardOption(id: String, optionId: String): C
 
 /**
  * The user's own words to a card; [force] after the user confirmed a stale card, [confirmAge] to
- * confirm only its age. Pictures go as their bytes.
+ * confirm only its age. Pictures go as their bytes. A spoken reply names its recording with the
+ * upload route's receipt ([voice]); [text] is then the transcript.
  */
 suspend fun ApiClient.replyToAssistantCard(
     id: String,
@@ -122,6 +124,7 @@ suspend fun ApiClient.replyToAssistantCard(
     force: Boolean = false,
     images: List<InlineImage> = emptyList(),
     confirmAge: Boolean = false,
+    voice: CardVoiceRoute? = null,
 ): CardPress = CardPress.from(
     call(
         "POST",
@@ -142,6 +145,16 @@ suspend fun ApiClient.replyToAssistantCard(
                             }
                         },
                     ),
+                )
+            }
+            if (voice != null) {
+                put(
+                    "voice",
+                    buildJsonObject {
+                        put("path", voice.path)
+                        put("durationSec", voice.durationSec)
+                        put("receipt", voice.receipt)
+                    },
                 )
             }
         },

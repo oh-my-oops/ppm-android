@@ -2,6 +2,8 @@ package com.hienlh.ppm.state.assistant
 
 import com.hienlh.ppm.client.CardRefusal
 import com.hienlh.ppm.protocol.AssistantCard
+import com.hienlh.ppm.protocol.CardVoiceRoute
+import com.hienlh.ppm.protocol.HeldVoice
 import com.hienlh.ppm.protocol.InlineImage
 import kotlinx.coroutines.CancellationException
 
@@ -24,7 +26,8 @@ data class ReplyImage(val id: String, val name: String, val image: InlineImage)
 sealed interface DecisionAnswer {
     data class Ok(val draftSha256: String?) : DecisionAnswer
     data class Choose(val optionId: String) : DecisionAnswer
-    data class Reply(val text: String, val images: List<ReplyImage> = emptyList()) : DecisionAnswer
+    /** [voice]: the words were spoken (`ReplyValue.voice`); a reply with one carries no pictures. */
+    data class Reply(val text: String, val images: List<ReplyImage> = emptyList(), val voice: HeldVoice? = null) : DecisionAnswer
 }
 
 data class DecisionPick(val answer: DecisionAnswer, val version: String)
@@ -198,6 +201,10 @@ interface DecisionSendApi {
     suspend fun ok(cardId: String, draftSha256: String?): AssistantCard?
     suspend fun choose(cardId: String, optionId: String): AssistantCard?
     suspend fun reply(cardId: String, text: String, confirmAge: Boolean, images: List<InlineImage>): AssistantCard?
+
+    /** A spoken reply: [text] is the transcript as the user left it, [voice] its recording. */
+    suspend fun replySpoken(cardId: String, text: String, confirmAge: Boolean, voice: CardVoiceRoute): AssistantCard? =
+        throw UnsupportedOperationException("This answer was spoken, and nothing here can send a voice reply.")
 }
 
 sealed interface SendOutcome {
@@ -225,7 +232,8 @@ suspend fun sendDecision(
         when (answer) {
             is DecisionAnswer.Ok -> api.ok(card.id, answer.draftSha256)
             is DecisionAnswer.Choose -> api.choose(card.id, answer.optionId)
-            is DecisionAnswer.Reply -> api.reply(card.id, answer.text, confirmAge, answer.images.map { it.image })
+            is DecisionAnswer.Reply -> answer.voice?.let { api.replySpoken(card.id, answer.text, confirmAge, it.route()) }
+                ?: api.reply(card.id, answer.text, confirmAge, answer.images.map { it.image })
         },
     )
 } catch (e: CancellationException) {

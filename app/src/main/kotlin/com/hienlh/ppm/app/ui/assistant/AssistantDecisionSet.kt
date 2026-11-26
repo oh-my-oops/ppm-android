@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -36,6 +37,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.hienlh.ppm.chat.CardVoiceMic
+import com.hienlh.ppm.chat.CardVoiceTarget
+import com.hienlh.ppm.chat.HeldVoiceChip
+import com.hienlh.ppm.chat.rememberCardVoice
 import com.hienlh.ppm.app.AppModel
 import com.hienlh.ppm.app.assistant
 import com.hienlh.ppm.app.ui.PpmTextField
@@ -321,7 +326,12 @@ private fun DecisionTabBody(model: AppModel, store: AssistantStore, card: Assist
     }
 }
 
-/** "Other" / "Your answer": words, and up to five pictures, for the manager chat word for word. */
+/**
+ * "Other" / "Your answer": words, and up to five pictures, for the manager chat word for word. The
+ * mic (when the app has a voice recorder) puts a spoken answer's transcript in the field to be read
+ * and edited, and the reply goes as a voice message; with "Read the transcript before sending" off,
+ * a tidied transcript sends this card at once.
+ */
 @Composable
 private fun OtherAnswerField(store: AssistantStore, card: AssistantCard, pick: DecisionAnswer?, hasTiles: Boolean) {
     val tokens = LocalPpmTokens.current
@@ -337,7 +347,8 @@ private fun OtherAnswerField(store: AssistantStore, card: AssistantCard, pick: D
             if (text.isBlank() && pics.isEmpty()) {
                 if (now != null) store.pick(card, null)
             } else if (now?.text != text) {
-                store.pick(card, DecisionAnswer.Reply(text, pics))
+                // Edited words keep their recording: reading and correcting the transcript is the review.
+                store.pick(card, DecisionAnswer.Reply(text, pics, now?.voice))
             }
         }
     }
@@ -351,6 +362,18 @@ private fun OtherAnswerField(store: AssistantStore, card: AssistantCard, pick: D
         },
         onTooMany = { tooMany = true },
     )
+    val voice = rememberCardVoice(remember(card.id) { CardVoiceTarget(card.projectName, card.sessionId, card.payload.chatProvider ?: "claude") })
+    val ready = voice?.ready
+    LaunchedEffect(ready) {
+        if (ready == null) return@LaunchedEffect
+        // A spoken answer replaces what was typed and any pictures: a reply is typed or spoken.
+        val next = DecisionAnswer.Reply(ready.shown, emptyList(), ready)
+        state.setTextAndPlaceCursorAtEnd(ready.shown)
+        store.pick(card, next)
+        val autoSend = voice?.autoSend == true
+        voice?.sent()
+        if (autoSend) store.sendOne(card)
+    }
     val shape = RoundedCornerShape(8.dp)
     Column(
         Modifier
@@ -360,6 +383,9 @@ private fun OtherAnswerField(store: AssistantStore, card: AssistantCard, pick: D
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        reply?.voice?.let { held ->
+            HeldVoiceChip(held, onDrop = { store.pick(card, DecisionAnswer.Reply(state.text.toString(), reply.images)) })
+        }
         PpmTextField(
             state,
             if (hasTiles) "Other — your own words go to the manager chat as written…" else "Your answer, to the manager chat word for word…",
@@ -372,8 +398,10 @@ private fun OtherAnswerField(store: AssistantStore, card: AssistantCard, pick: D
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             HeadIconButton(ProductIcon.Paperclip, "Attach a picture", attach, tag = "assistant-decision-attach")
+            CardVoiceMic(voice, state.text.toString(), hasImages = images.isNotEmpty(), tag = "assistant-decision-mic")
             if (tooMany) BasicText(TOO_MANY_PICTURES, style = ppmText(12f).copy(color = tokens.warning.color))
         }
+        voice?.Area(onSubmit = {})
     }
 }
 

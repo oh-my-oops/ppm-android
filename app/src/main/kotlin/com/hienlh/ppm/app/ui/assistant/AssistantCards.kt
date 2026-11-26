@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import com.hienlh.ppm.app.AppModel
 import com.hienlh.ppm.app.assistant
 import com.hienlh.ppm.app.ui.contextMenuGesture
+import com.hienlh.ppm.chat.CardVoiceTarget
 import com.hienlh.ppm.chat.MarkdownView
 import com.hienlh.ppm.chat.MirroredQuestionForm
 import com.hienlh.ppm.chat.RememberApprovalControl
@@ -676,6 +677,7 @@ fun QuestionMirrorCardView(model: AppModel, card: AssistantCard) {
                     freeText = questions.map { it.allowsFreeText },
                     onSubmit = { answers -> if (!action.busy) action.run { store?.answerQuestions(card, answers) } },
                     onSkip = { if (!action.busy) action.run { store?.answer(card, false) } },
+                    voice = remember(card.id) { card.sessionId?.let { CardVoiceTarget(card.projectName, it, card.payload.chatProvider ?: "claude") } },
                 )
             }
         } else {

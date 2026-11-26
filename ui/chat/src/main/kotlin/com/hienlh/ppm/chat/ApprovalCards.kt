@@ -354,6 +354,11 @@ internal fun QuestionCard(
     freeText: List<Boolean>? = null,
     /** Answers as lists by key, several choices apart (a mirrored question's `answersById`); replaces [onSubmit]. */
     onSubmitLists: ((Map<String, List<String>>) -> Unit)? = null,
+    /**
+     * More around the typed answer (a card mirroring the question adds a mic), drawn under "Other":
+     * what is typed, how to replace it, and how to answer with it at once (`otherField`).
+     */
+    otherExtra: (@Composable (typed: String, setTyped: (String) -> Unit, submitWith: (String) -> Unit) -> Unit)? = null,
 ) {
     val tokens = LocalPpmTokens.current
     var active by remember { mutableIntStateOf(0) }
@@ -378,7 +383,7 @@ internal fun QuestionCard(
     }
 
     fun submit() {
-        if (!allAnswered) return
+        if (!questions.indices.all(::hasAnswer)) return
         if (onSubmitLists != null) {
             onSubmitLists(
                 questions.indices.associate { index ->
@@ -601,6 +606,17 @@ internal fun QuestionCard(
                     },
                     onDone = ::onEnter,
                 )
+                if (hasOther && otherExtra != null) {
+                    val setTyped = { value: String ->
+                        custom[active] = value
+                        if (value.isNotEmpty()) picked[active] = emptyList()
+                    }
+                    // Puts the words in the field and submits, when every other question has its answer.
+                    otherExtra(custom[active].orEmpty(), setTyped) { value ->
+                        setTyped(value)
+                        submit()
+                    }
+                }
             } }
             // The preview Claude attached to the options, for the focused one: beside them on a
             // wide card (`@2xl`, the card's own width) and below them on a narrow one.

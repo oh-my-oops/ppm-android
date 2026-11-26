@@ -45,7 +45,10 @@ import com.hienlh.ppm.app.ErrorToastMessage
 import com.hienlh.ppm.app.assistant
 import com.hienlh.ppm.app.ui.ChatPane
 import com.hienlh.ppm.app.ui.PpmTextField
+import com.hienlh.ppm.chat.CardVoiceMic
+import com.hienlh.ppm.chat.CardVoiceTarget
 import com.hienlh.ppm.chat.ChatTimeline
+import com.hienlh.ppm.chat.rememberCardVoice
 import com.hienlh.ppm.chat.ChatTimelineBuild
 import com.hienlh.ppm.chat.ChatTimelineItem
 import com.hienlh.ppm.design.LocalPpmMobile
@@ -455,7 +458,9 @@ private fun ChipStep(icon: ProductIcon, label: String, onClick: () -> Unit) {
 
 /**
  * The reply bar (`CardReplyBar`): what the user writes goes to the card's manager chat word for
- * word, with up to five pictures; the server may ask first ("Send anyway").
+ * word, with up to five pictures; the server may ask first ("Send anyway"). The mic answers by
+ * voice when the app has a voice recorder ([rememberCardVoice]): the recording is then the whole
+ * reply, its transcript sent as a voice message.
  */
 @Composable
 fun CardReplyBar(model: AppModel, card: AssistantCard, onClose: () -> Unit) {
@@ -468,6 +473,7 @@ fun CardReplyBar(model: AppModel, card: AssistantCard, onClose: () -> Unit) {
     var error by remember(card.id) { mutableStateOf<String?>(null) }
     var tooMany by remember(card.id) { mutableStateOf(false) }
     var sending by remember(card.id) { mutableStateOf(false) }
+    val voice = rememberCardVoice(remember(card.id) { CardVoiceTarget(card.projectName, card.sessionId, card.payload.chatProvider ?: "claude") })
     val attach = rememberReplyImagePicker(
         have = { images.size },
         onPicked = { added ->
@@ -477,13 +483,17 @@ fun CardReplyBar(model: AppModel, card: AssistantCard, onClose: () -> Unit) {
         onTooMany = { tooMany = true },
     )
     fun send(force: Boolean) {
-        val text = state.text.toString()
-        if ((text.isBlank() && images.isEmpty()) || sending) return
+        if (sending) return
+        // A recording is the whole reply: its transcript, sent as a voice message.
+        val spoken = if (voice?.hasDraft == true) voice.ready ?: return else null
+        val text = spoken?.shown ?: state.text.toString()
+        if (spoken == null && text.isBlank() && images.isEmpty()) return
         sending = true
         error = null
         scope.launch {
-            when (val outcome = store.sendReplyTo(card, text, force, images.map { it.image })) {
+            when (val outcome = store.sendReplyTo(card, text, force, images.map { it.image }, spoken?.route())) {
                 is SendOutcome.Sent -> {
+                    if (spoken != null) voice?.sent()
                     state.clearText()
                     images = emptyList()
                     question = null
@@ -497,6 +507,16 @@ fun CardReplyBar(model: AppModel, card: AssistantCard, onClose: () -> Unit) {
             sending = false
         }
     }
+    // With review off, a tidied transcript sends the reply by itself, once per recording.
+    var autoSent by remember(card.id) { mutableStateOf<String?>(null) }
+    val ready = voice?.ready
+    LaunchedEffect(ready, voice?.autoSend) {
+        if (ready != null && voice?.autoSend == true && autoSent != ready.path && question == null) {
+            autoSent = ready.path
+            send(force = false)
+        }
+    }
+    val voiceBusy = voice != null && (voice.recording || voice.hasDraft)
     val shape = RoundedCornerShape(12.dp)
     Column(
         Modifier
@@ -516,18 +536,23 @@ fun CardReplyBar(model: AppModel, card: AssistantCard, onClose: () -> Unit) {
             }
             HeadIconButton(ProductIcon.X, "Stop replying to this card", onClose, tag = "assistant-reply-close")
         }
-        PpmTextField(
-            state,
-            "Your words go to the manager chat word for word…",
-            Modifier.fillMaxWidth().heightIn(min = 44.dp).testTag("assistant-reply-input"),
-            lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 1, maxHeightInLines = 6),
-        )
+        if (voiceBusy) {
+            voice?.Area(onSubmit = { send(force = false) })
+        } else {
+            PpmTextField(
+                state,
+                "Your words go to the manager chat word for word…",
+                Modifier.fillMaxWidth().heightIn(min = 44.dp).testTag("assistant-reply-input"),
+                lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 1, maxHeightInLines = 6),
+            )
+        }
         ReplyImageStrip(images) { gone -> images = images - gone }
         question?.let { BasicText(it, style = ppmText(12f).copy(color = tokens.warning.color)) }
         error?.let { BasicText(it, style = ppmText(12f).copy(color = tokens.error.color)) }
         if (tooMany) BasicText(TOO_MANY_PICTURES, style = ppmText(12f).copy(color = tokens.warning.color))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             HeadIconButton(ProductIcon.Paperclip, "Attach a picture", attach, tag = "assistant-reply-attach")
+            CardVoiceMic(voice, state.text.toString(), hasImages = images.isNotEmpty(), enabled = !sending, tag = "assistant-reply-mic")
             Spacer(Modifier.weight(1f))
             if (question != null) {
                 CardButton("Send anyway", { send(force = true) }, variant = CardButtonVariant.PRIMARY, enabled = !sending)
@@ -537,7 +562,7 @@ fun CardReplyBar(model: AppModel, card: AssistantCard, onClose: () -> Unit) {
                     { send(force = false) },
                     icon = ProductIcon.Send,
                     variant = CardButtonVariant.PRIMARY,
-                    enabled = !sending && (state.text.isNotBlank() || images.isNotEmpty()),
+                    enabled = !sending && (if (voiceBusy) voice?.ready != null else state.text.isNotBlank() || images.isNotEmpty()),
                     modifier = Modifier.testTag("assistant-reply-send"),
                 )
             }

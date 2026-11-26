@@ -140,4 +140,29 @@ class DecisionSetTest {
         // A single send asks instead.
         assertEquals("It is a day old. Send anyway?", (sendDecision(card("b"), DecisionAnswer.Reply("x"), api) as SendOutcome.Confirm).question)
     }
+
+    @Test
+    fun `a spoken answer goes as a voice reply, and nothing that cannot send one sends it as typed`() = runBlocking {
+        val held = com.hienlh.ppm.protocol.HeldVoice("/u/voice-a.webm", 3.5, "rc", shown = "said")
+        val spoken = object : DecisionSendApi {
+            val calls = mutableListOf<String>()
+            override suspend fun ok(cardId: String, draftSha256: String?): AssistantCard? = null
+            override suspend fun choose(cardId: String, optionId: String): AssistantCard? = null
+            override suspend fun reply(cardId: String, text: String, confirmAge: Boolean, images: List<InlineImage>): AssistantCard? {
+                calls += "typed:$text"
+                return null
+            }
+
+            override suspend fun replySpoken(cardId: String, text: String, confirmAge: Boolean, voice: com.hienlh.ppm.protocol.CardVoiceRoute): AssistantCard? {
+                calls += "spoken:$text:" + voice.receipt
+                return card(cardId, status = "answered")
+            }
+        }
+        assertTrue(sendDecision(card("a"), DecisionAnswer.Reply("said, edited", voice = held), spoken) is SendOutcome.Sent)
+        assertEquals(listOf("spoken:said, edited:rc"), spoken.calls)
+        // Without the voice route the answer fails rather than going out as typed words.
+        val typedOnly = FakeApi()
+        assertTrue(sendDecision(card("a"), DecisionAnswer.Reply("said", voice = held), typedOnly) is SendOutcome.Failed)
+        assertEquals(emptyList<String>(), typedOnly.calls)
+    }
 }
