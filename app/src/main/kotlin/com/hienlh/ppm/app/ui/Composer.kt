@@ -300,9 +300,15 @@ fun ChatComposer(
 
     // The mic, for the engine Settings → Voice picked; asked for the microphone the first time.
     val engine = model.voiceEngine
-    val micShown = model.voice.supported(engine)
-    val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> model.voice.permitted(granted) }
-    val toggleMic = { model.voice.toggle(tab, engine) { askMic.launch(Manifest.permission.RECORD_AUDIO) } }
+    // With voice messages on, the same mic records one instead (`voiceMsg.enabled`).
+    val voiceMessages = tab.voiceMessage.enabled
+    val micShown = voiceMessages || model.voice.supported(engine)
+    val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (tab.voiceMessage.asking) tab.voiceMessage.permitted(granted) else model.voice.permitted(granted)
+    }
+    val toggleMic = {
+        if (tab.voiceMessage.enabled) tab.voiceMessage.toggle { askMic.launch(Manifest.permission.RECORD_AUDIO) } else model.voice.toggle(tab, engine) { askMic.launch(Manifest.permission.RECORD_AUDIO) }
+    }
     // Mod+Shift+V and the palette reach the chat in front, which answers only with a mic to show.
     val shortcutMic by rememberUpdatedState(if (micShown) toggleMic else null)
     LaunchedEffect(tab) { model.voiceToggles.filter { it == tab.tabId }.collect { shortcutMic?.invoke() } }
@@ -380,9 +386,10 @@ fun ChatComposer(
     }
     // Send asks no connection, as on the web: a new chat's first message makes the session, and
     // what is sent while a chat reconnects goes out once it is back.
-    val canSend = hasContent && !tab.firstSendPending && com.hienlh.ppm.state.ComposerTurnChips.blockedReason(turnChips) == null
+    val canSend = hasContent && !tab.firstSendPending && com.hienlh.ppm.state.ComposerTurnChips.blockedReason(turnChips) == null && !tab.voiceHolds
     // `disabled` while the first message goes: the text, the paperclip and the mic at half strength.
     val locked = tab.firstSendPending
+    VoiceMessageEffects(tab, mobile, blocked = locked || com.hienlh.ppm.state.ComposerTurnChips.blockedReason(turnChips) != null) { model.openSettings("voice") }
 
     val shape = RoundedCornerShape(18.dp)
     val borderColor by animateColorAsState(
@@ -420,7 +427,10 @@ fun ChatComposer(
                 tab.requestFocus()
             }
         }
-        AttachmentChips(tab.attachments, inset, onRemove = { id -> model.removeAttachment(tab, id) }, onTextTap = { tab.requestFocus() })
+        AttachmentChips(
+            tab.attachments, inset, onRemove = { id -> model.removeAttachment(tab, id) }, onTextTap = { tab.requestFocus() },
+            extra = if (tab.voiceMessage.draft != null) ({ ComposerVoiceChip(tab) }) else null,
+        )
         ComposerTurnChipRow(tab, Modifier.padding(start = inset, end = inset, top = 8.dp))
 
         val placeholder = offeredSuggestion ?: composerPlaceholder(running, offline)
@@ -455,9 +465,16 @@ fun ChatComposer(
             )
         }
 
+        // The voice message's transcript: its own block under what was typed, never merged into it.
+        ComposerVoiceTranscript(tab, enabled = !locked, Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 4.dp))
+
         val mode = tab.permissionMode ?: PermissionMode.FALLBACK
         val name = modelName(model, chat, state)
         val compactBar = narrow || mobile
+        val recorder = tab.voiceMessage.activeRecorder
+        if (recorder != null) {
+            VoiceRecordingBar(recorder, onCancel = tab.voiceMessage::cancelRecording, onStop = tab.voiceMessage::stopRecording, mobile = mobile)
+        } else {
         val barGap = if (compactBar) 2.dp else 4.dp
         val barPx = if (compactBar) 6.dp else 8.dp
         val barPt = if (mobile) 0.dp else 4.dp
@@ -512,7 +529,9 @@ fun ChatComposer(
                 }
             }
             PromptCacheChip(state.promptCache, narrow = narrow)
-            if (micShown) {
+            if (voiceMessages) {
+                VoiceMessageMicButton(tab.voiceMessage.micBlockedReason, mobile = mobile, enabled = !locked, onClick = toggleMic)
+            } else if (micShown) {
                 MicButton(tab, mobile = mobile, enabled = !locked, onClick = toggleMic)
             }
             if (showsStop(running, hasContent)) {
@@ -520,6 +539,7 @@ fun ChatComposer(
             } else {
                 SendButton(tab, mobile = mobile, enabled = canSend, onClick = ::send)
             }
+        }
         }
     }
     if (mobile && modelOpen && !running) {

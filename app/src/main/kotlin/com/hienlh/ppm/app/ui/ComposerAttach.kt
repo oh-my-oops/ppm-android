@@ -242,8 +242,15 @@ fun AttachButton(mobile: Boolean, enabled: Boolean, onClick: () -> Unit) {
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun AttachmentChips(attachments: List<ComposerAttachment>, inset: Dp, onRemove: (String) -> Unit, onTextTap: () -> Unit = {}) {
-    if (attachments.isEmpty()) return
+fun AttachmentChips(
+    attachments: List<ComposerAttachment>,
+    inset: Dp,
+    onRemove: (String) -> Unit,
+    onTextTap: () -> Unit = {},
+    /** After the files: the voice message's chip (`extra`). */
+    extra: (@Composable () -> Unit)? = null,
+) {
+    if (attachments.isEmpty() && extra == null) return
     var expandedId by remember { mutableStateOf<String?>(null) }
     val viewer = LocalImageViewer.current
     fun preview(attachment: ComposerAttachment) {
@@ -290,6 +297,7 @@ fun AttachmentChips(attachments: List<ComposerAttachment>, inset: Dp, onRemove: 
                     },
                 )
             }
+            extra?.invoke()
         }
         opened?.let { TextAttachmentPreview(stripCodeFence(it), onTextTap) }
     }

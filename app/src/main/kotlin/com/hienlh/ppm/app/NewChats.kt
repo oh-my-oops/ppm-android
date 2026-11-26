@@ -513,8 +513,8 @@ internal class NewChats(private val model: AppModel) {
 
     /** `restoreUnsentMessage`: the message back in the box, saved as its draft again, and said out loud. */
     private fun restore(chat: ChatTab, reason: String) {
-        chat.restoreFirst(reason)
-        model.toast(ErrorToastMessage("Message not sent", "$reason Your text is back in the input."))
+        val content = chat.restoreFirst(reason).orEmpty()
+        model.toast(ErrorToastMessage("Message not sent", "$reason Your text is back in the input${ChatVoiceMessage.backNote(content)}."))
     }
 
     /** [call], or a failure once [millis] pass: never a cancellation, which would cancel whoever waits on it. */

@@ -85,6 +85,7 @@ private fun AppModel.settingsChanged(section: String) {
         "keybindings" -> reloadKeybindings()
         // A chat opened next must not start from the AI settings cached before the change.
         "ai" -> newChats.preparationCache.clear()
+        "voice" -> voiceMessages.changed()
     }
     liveSync.bump(section)
 }

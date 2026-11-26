@@ -67,6 +67,8 @@ import com.hienlh.ppm.design.ViewerImage
 import com.hienlh.ppm.state.files.FileDocumentClassifier
 import com.hienlh.ppm.state.files.FileDocumentViewer
 import com.hienlh.ppm.protocol.ChatDraft
+import com.hienlh.ppm.protocol.VoiceMessage
+import com.hienlh.ppm.state.VoiceCompose
 import com.hienlh.ppm.protocol.ChatEvent
 import com.hienlh.ppm.protocol.ChatReply
 import com.hienlh.ppm.protocol.ChatSearchHit
@@ -1392,6 +1394,10 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
     /** The chat mic, one for every message box. */
     val voice = VoiceInput(context, scope, api = { api }, toast = ::toast)
 
+    /** Whether each project's mic records voice messages (`useVoiceMessageSettings`), shared by its boxes. */
+    val voiceMessages = VoiceMessages(scope, api = { api })
+    private val voiceMessageHost = ChatVoiceMessage.Host(context, voiceMessages, ::toast) { openSettings("voice") }
+
     /** What the mic listens with, kept on this device (`voiceEngine`): Settings → Voice picks it. */
     var voiceEngine by mutableStateOf(VoiceEngine.of(prefs.get("voiceEngine")))
         private set
@@ -1958,6 +1964,7 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
         wireLiveSync(events)
         // The tour's answer about an editor setting is saved by the server into `ui_prefs`, here or on another device.
         events.onFeatureIntrosChanged { change, _ -> if (change == "answer" || change == "settings") reloadGutterChangesPref() }
+        events.onFeatureIntrosChanged { _, _ -> voiceMessages.changed() }
         events.onLogsIssuesChanged {
             if (openLogsWindowCount == 0) {
                 refreshLogsIssuesSummary()
@@ -3445,6 +3452,7 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
                 }
                 chat.clientCommand = { text -> runClientCommand(chat, text) }
                 chat.closeMic = { voice.closeFor(chat) }
+                chat.voiceMessage.host = voiceMessageHost
                 chat.firstSend = { message -> newChats.sendFirst(chat, message) }
                 chat.editSend = { message -> edits.send(chat, message) }
                 chat.prewarmTouch = {
@@ -5157,7 +5165,10 @@ class ChatTab(val tabId: String, session: SessionInfo?, val project: String, pro
 
     /** Whether Send has anything to send (`hasContent`): text, a file that did not fail, or an agent. */
     val hasContent: Boolean
-        get() = draft.text.isNotBlank() || attachments.any { it.status != ComposerAttachment.Status.ERROR } || agent != null
+        get() = draft.text.isNotBlank() || attachments.any { it.status != ComposerAttachment.Status.ERROR } || agent != null || voiceMessage.draft != null
+
+    /** The voice message in this box (`useVoiceMessageComposer`), its host set by the model. */
+    val voiceMessage = ChatVoiceMessage(this)
 
     /**
      * Every file its session has changed (`useSessionFileChanges`), which the changes bar and each
@@ -5379,7 +5390,7 @@ class ChatTab(val tabId: String, session: SessionInfo?, val project: String, pro
 
     private fun saveDraft(text: CharSequence = draft.text) {
         val files = attachments.mapNotNull { file -> file.serverPath?.let { DraftAttachment(file.name, it) } }
-        drafts?.save(ChatDraft(text.toString(), files, replyTo))
+        drafts?.save(ChatDraft(text.toString(), files, replyTo, voice = voiceMessage.stored()))
     }
 
     /** The app is leaving the screen: a save still waiting goes now. */
@@ -5404,6 +5415,7 @@ class ChatTab(val tabId: String, session: SessionInfo?, val project: String, pro
         val reply = loaded.replyTo
         val session = session
         if (replyTo == null && session != null && reply?.sessionId == session.id && reply.providerId == session.providerId) replyTo = reply
+        loaded.voice?.let(voiceMessage::restore)
     }
 
     /**
@@ -5433,6 +5445,7 @@ class ChatTab(val tabId: String, session: SessionInfo?, val project: String, pro
     /** Send pressed (`handleSend`): the message now, or once the files still uploading are up; nothing while a first one goes. */
     fun submit() {
         if (firstSendPending) return
+        if (!voiceMessage.allowsSend()) return
         if (attachments.any { it.status == ComposerAttachment.Status.UPLOADING }) {
             if (draft.text.isNotBlank() || attachments.any { it.status != ComposerAttachment.Status.ERROR }) pendingSend = true
             return
@@ -5442,7 +5455,7 @@ class ChatTab(val tabId: String, session: SessionInfo?, val project: String, pro
 
     /** A send waiting on uploads goes as soon as none is left. */
     fun sendIfQueued() {
-        if (pendingSend && attachments.none { it.status == ComposerAttachment.Status.UPLOADING }) sendNow()
+        if (pendingSend && attachments.none { it.status == ComposerAttachment.Status.UPLOADING } && voiceMessage.queuedMayGo()) sendNow()
     }
 
     /**
@@ -5457,18 +5470,21 @@ class ChatTab(val tabId: String, session: SessionInfo?, val project: String, pro
         val ready = attachments.filter { it.status == ComposerAttachment.Status.READY }
         val first = session == null
         val turnRefs = turnLinks.refs
+        // Only a voice whose upload landed and whose transcript is in the box; the send gate waits for that.
+        val voicePart = voiceMessage.voicePart()
         // A chip still loading or one whose turn is gone holds the send back (`turnChipsBlockedReason`).
-        if (chat == null || (typed.isEmpty() && ready.isEmpty() && agent == null && turnRefs.isEmpty()) || firstSendPending || turnLinks.blockedReason != null) {
+        if (chat == null || (typed.isEmpty() && ready.isEmpty() && agent == null && turnRefs.isEmpty() && voicePart == null) || firstSendPending || turnLinks.blockedReason != null) {
             pendingSend = false
             return
         }
         // The agent goes in as words the model delegates on; the bubble turns them back into its chip.
-        val text = if (agent != null) "Use the $agent agent to $typed".trimEnd() else typed
+        // The voice part goes last, after everything typed.
+        val text = VoiceCompose.content(if (agent != null) "Use the $agent agent to $typed".trimEnd() else typed, voicePart)
         closePickers()
         // Sending closes the mic, whatever becomes of the message: what it would still write
         // would land in the box the message just left.
         if (voiceListening) closeMic?.invoke()
-        when (clientCommand?.invoke(text)) {
+        when (if (voicePart == null) clientCommand?.invoke(text) else null) {
             false -> {
                 pendingSend = false
                 return
@@ -5488,6 +5504,7 @@ class ChatTab(val tabId: String, session: SessionInfo?, val project: String, pro
             drafts?.cancelPendingSave()
             val message = EditMessage(messageWithAttachments(text, ready, emptyList()), edit.anchor, replyTo, permissionMode?.value, turnRefs)
             editFork = null
+            if (voicePart != null) voiceMessage.sent()
             emptyBox()
             editSend?.invoke(message)
             return
@@ -5501,6 +5518,7 @@ class ChatTab(val tabId: String, session: SessionInfo?, val project: String, pro
             saveDraft()
             drafts?.cancelPendingSave()
             val message = FirstMessage(text, content, images, imagePaths, replyTo, turnRefs)
+            if (voicePart != null) voiceMessage.sent()
             emptyBox()
             firstSend?.invoke(message)
             return
@@ -5514,6 +5532,7 @@ class ChatTab(val tabId: String, session: SessionInfo?, val project: String, pro
             turnRefs = turnRefs,
         )
         // Only now: the message is on the session's socket.
+        if (voicePart != null) voiceMessage.sent()
         drafts?.clear()
         emptyBox()
     }
@@ -5560,10 +5579,11 @@ class ChatTab(val tabId: String, session: SessionInfo?, val project: String, pro
     }
 
     /** The first message back in the box after what is typed there, saved as the draft again, [reason] said beside it. */
-    internal fun restoreFirst(reason: String) {
+    internal fun restoreFirst(reason: String): String? {
         val message = firstMessage
         endFirstSend()
         message?.let { restore(RejectedSend(it.content, it.replyTo, reason, it.turnRefs)) }
+        return message?.content
     }
 
     private fun endFirstSend() {
@@ -5588,7 +5608,9 @@ class ChatTab(val tabId: String, session: SessionInfo?, val project: String, pro
     /** A refused message back in the box (`restoreUnsentMessage`): after what is typed there, with the reply it carried. */
     fun restore(rejected: RejectedSend) {
         val typed = draft.text.toString()
-        draft.setTextAndPlaceCursorAtEnd(if (typed.isNotBlank()) "$typed\n\n${rejected.content}" else rejected.content)
+        // A voice message comes back as its words: its marker in the box would be sent as typed text.
+        val content = VoiceMessage.plainText(rejected.content)
+        draft.setTextAndPlaceCursorAtEnd(if (typed.isNotBlank()) "$typed\n\n$content" else content)
         replyTo = rejected.replyTo
         turnLinks.merge(rejected.turnRefs)
         edited()
@@ -5625,6 +5647,7 @@ class ChatTab(val tabId: String, session: SessionInfo?, val project: String, pro
 
     /** The box emptied for the chat (`clearSignal`): its text, files and agent, the draft left as it is. */
     private fun clearBox() {
+        voiceMessage.detach()
         for (attachment in attachments) attachment.file?.parentFile?.deleteRecursively()
         draft.clearText()
         attachments.clear()
@@ -5723,6 +5746,7 @@ class ChatTab(val tabId: String, session: SessionInfo?, val project: String, pro
         }
         this.controller = controller
         turnsJob = turns?.let { publishTurns(controller, it, scope) }
+        voiceMessage.attach(api, scope) { saveDraft() }
         changesApi = api
         changesScope = scope
         watchChanges()
@@ -5758,6 +5782,7 @@ class ChatTab(val tabId: String, session: SessionInfo?, val project: String, pro
         firstSendJob?.cancel()
         editJob?.cancel()
         closeMic?.invoke()
+        voiceMessage.close()
         draftLoad?.cancel()
         drafts?.flush()
         controller?.stop()

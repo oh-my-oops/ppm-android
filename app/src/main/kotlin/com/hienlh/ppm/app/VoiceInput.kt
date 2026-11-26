@@ -303,38 +303,7 @@ class VoiceInput(
             }
         }
 
-        // Asked for only once the permission is held.
-        @SuppressLint("MissingPermission")
-        private fun openMicrophone(): AudioRecord? {
-            val minimum = AudioRecord.getMinBufferSize(VoiceWav.SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-            if (minimum <= 0) return null
-            val record = try {
-                AudioRecord(
-                    MediaRecorder.AudioSource.VOICE_RECOGNITION,
-                    VoiceWav.SAMPLE_RATE,
-                    AudioFormat.CHANNEL_IN_MONO,
-                    AudioFormat.ENCODING_PCM_16BIT,
-                    maxOf(minimum, VoiceWav.SAMPLE_RATE * 2),
-                )
-            } catch (_: Exception) {
-                return null
-            }
-            if (record.state != AudioRecord.STATE_INITIALIZED) {
-                record.release()
-                return null
-            }
-            try {
-                record.startRecording()
-            } catch (_: IllegalStateException) {
-                record.release()
-                return null
-            }
-            if (record.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
-                record.release()
-                return null
-            }
-            return record
-        }
+        private fun openMicrophone(): AudioRecord? = openPcmMicrophone()
     }
 
     private companion object {
@@ -366,4 +335,37 @@ class VoiceInput(
             return ComponentName(service.packageName, service.name)
         }
     }
+}
+
+/** The microphone as 16 kHz mono 16-bit PCM, recording; null when it cannot be opened. Asked for only once the permission is held. */
+@SuppressLint("MissingPermission")
+internal fun openPcmMicrophone(): AudioRecord? {
+    val minimum = AudioRecord.getMinBufferSize(VoiceWav.SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+    if (minimum <= 0) return null
+    val record = try {
+        AudioRecord(
+            MediaRecorder.AudioSource.VOICE_RECOGNITION,
+            VoiceWav.SAMPLE_RATE,
+            AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT,
+            maxOf(minimum, VoiceWav.SAMPLE_RATE * 2),
+        )
+    } catch (_: Exception) {
+        return null
+    }
+    if (record.state != AudioRecord.STATE_INITIALIZED) {
+        record.release()
+        return null
+    }
+    try {
+        record.startRecording()
+    } catch (_: IllegalStateException) {
+        record.release()
+        return null
+    }
+    if (record.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+        record.release()
+        return null
+    }
+    return record
 }

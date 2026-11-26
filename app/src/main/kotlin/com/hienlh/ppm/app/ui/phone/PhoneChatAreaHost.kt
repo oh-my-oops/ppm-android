@@ -41,6 +41,8 @@ import com.hienlh.ppm.app.startSpec
 import com.hienlh.ppm.app.removeAttachment
 import com.hienlh.ppm.app.ui.ChatSideQuestion
 import com.hienlh.ppm.app.ui.ComposerPickerList
+import com.hienlh.ppm.app.ui.VoiceMessageEffects
+import com.hienlh.ppm.app.ui.voiceHolds
 import com.hienlh.ppm.app.ui.ChatSessionSchedulesChip
 import com.hienlh.ppm.app.ui.ConnectionChip
 import com.hienlh.ppm.app.ui.PickerVariant
@@ -229,12 +231,17 @@ internal fun PhoneChatContent(
 
     // Voice input, for the engine Settings → Voice picked; asked for the microphone the first time.
     val engine = model.voiceEngine
-    val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> model.voice.permitted(granted) }
-    val toggleMic: (() -> Unit)? = if (chatTab != null && model.voice.supported(engine)) {
-        { model.voice.toggle(chatTab, engine) { askMic.launch(Manifest.permission.RECORD_AUDIO) } }
-    } else {
-        null
+    val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (chatTab?.voiceMessage?.asking == true) chatTab.voiceMessage.permitted(granted) else model.voice.permitted(granted)
     }
+    // With voice messages on, the same mic records one instead.
+    val voiceMessages = chatTab?.voiceMessage?.takeIf { it.enabled }
+    val toggleMic: (() -> Unit)? = when {
+        voiceMessages != null -> ({ voiceMessages.toggle { askMic.launch(Manifest.permission.RECORD_AUDIO) } })
+        chatTab != null && model.voice.supported(engine) -> ({ model.voice.toggle(chatTab, engine) { askMic.launch(Manifest.permission.RECORD_AUDIO) } })
+        else -> null
+    }
+    val voiceRecorder = chatTab?.voiceMessage?.activeRecorder
     val listening = chatTab?.voiceListening == true
     var listeningSince by remember { mutableStateOf<Instant?>(null) }
     var voiceNow by remember { mutableStateOf(Instant.now()) }
@@ -288,6 +295,11 @@ internal fun PhoneChatContent(
         }
     }
 
+    // The voice message's Whisper dialog and its auto-send, as the tablet's composer has them.
+    if (chatTab != null) {
+        VoiceMessageEffects(chatTab, mobile = true, blocked = startingConversation || ComposerTurnChips.blockedReason(turnChips) != null) { model.openSettings("voice") }
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         // The task(s) this chat works on sit above it, as at the top of the tablet's chat.
         androidx.compose.foundation.layout.Column(Modifier.fillMaxSize()) {
@@ -295,7 +307,10 @@ internal fun PhoneChatContent(
             PhoneChatScreen(
                 composerState = composerState,
                 onSendMessage = { text ->
-                    if (chatTab != null) {
+                    if (chatTab != null && chatTab.pendingSend) {
+                        // A send queued behind an upload or a transcript: pressing again cancels it.
+                        chatTab.pendingSend = false
+                    } else if (chatTab != null) {
                         // Sent while the AI works, it joins the server's queue (ChatTranscript.send).
                         if (chatTab.draft.text.toString() != text) {
                             chatTab.draft.setTextAndPlaceCursorAtEnd(text)
@@ -375,9 +390,21 @@ internal fun PhoneChatContent(
                 attachments = phoneDraftAttachments(chatTab?.attachments.orEmpty()),
                 onRemoveAttachment = { id -> chatTab?.let { model.removeAttachment(it, id) } },
                 onOpenAttachSheet = if (chatTab != null) ({ showAttachSheet = true }) else null,
-                voiceRecording = listening,
+                voiceRecording = listening || voiceRecorder != null,
                 voiceElapsedLabel = listeningSince?.let { phoneElapsedLabel(it, voiceNow) } ?: "0:00",
                 onToggleVoiceRecording = toggleMic,
+                voiceRecordingBar = voiceRecorder?.let { recorder ->
+                    { com.hienlh.ppm.app.ui.VoiceRecordingBar(recorder, onCancel = { chatTab?.voiceMessage?.cancelRecording() }, onStop = null, mobile = true) }
+                },
+                voiceMessageContent = chatTab?.takeIf { it.voiceMessage.draft != null }?.let { tab ->
+                    {
+                        androidx.compose.foundation.layout.Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
+                            com.hienlh.ppm.app.ui.ComposerVoiceChip(tab)
+                            com.hienlh.ppm.app.ui.ComposerVoiceTranscript(tab, enabled = !startingConversation)
+                        }
+                    }
+                },
+                voiceMicLabel = voiceMessages?.let { it.micBlockedReason ?: com.hienlh.ppm.app.ChatVoiceMessage.RECORD_LABEL },
                 onOpenModelEffortSheet = { showModelSheet = true },
                 onOpenAccountSwitcher = if (chatTab != null && hasAccounts) ({ showAccountSheet = true }) else null,
                 onOpenSessionChangesSheet = {
@@ -385,7 +412,7 @@ internal fun PhoneChatContent(
                     showChangesSheet = true
                 },
                 onOpenSessionInfoSheet = { showSessionInfoSheet = true },
-                sendEnabled = !startingConversation && ComposerTurnChips.blockedReason(turnChips) == null,
+                sendEnabled = !startingConversation && ComposerTurnChips.blockedReason(turnChips) == null && chatTab?.voiceHolds != true,
                 hasTurnChips = turnChips.isNotEmpty(),
                 turnChips = if (chatTab != null && turnChips.isNotEmpty()) ({ ComposerTurnChipRow(chatTab) }) else null,
                 composerInputTransformation = composerTransformation,
