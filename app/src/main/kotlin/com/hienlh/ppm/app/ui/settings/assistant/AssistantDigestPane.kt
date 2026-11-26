@@ -70,7 +70,9 @@ internal fun AssistantDigestPane(model: AppModel, api: ApiClient) {
     var saved by remember(api) { mutableStateOf<AssistantSettingsView?>(null) }
     var error by remember(api) { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
-    LaunchedEffect(api) {
+    // Read again when the Assistant's settings change elsewhere (its settings tools, another device).
+    val reloads = model.liveSync.revision(listOf("assistant"))
+    LaunchedEffect(api, reloads) {
         try {
             saved = api.assistantSettings().settings
         } catch (e: CancellationException) {

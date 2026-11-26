@@ -1,0 +1,27 @@
+package com.hienlh.ppm.state.workspace
+
+/*
+ * `/?openSettings=<category>` (`settings-deep-link.ts`): the address the PPM Assistant gives for a
+ * setting it may not change (a token, a password) and that its Telegram cards open. It lands on that
+ * Settings pane, nothing more. `assistant:<sub-tab>` also picks the PPM Assistant pane's sub-tab
+ * (`assistant:changes` for the settings the Assistant changed). The value is untrusted, so it is
+ * only ever narrowed to a known pane by whoever opens it; anything else opens nothing.
+ */
+
+const val SETTINGS_LINK_PARAM = "openSettings"
+
+data class SettingsDeepLink(
+    val category: String,
+    /** For the PPM Assistant pane: which sub-tab. */
+    val assistantTab: String?,
+)
+
+private val SETTINGS_LINK_VALUE = Regex("""^[a-z][a-z-]{0,39}(?::[a-z][a-z-]{0,39})?$""")
+
+/** `settingsLinkFromSearch` for one value: null when it is not a category's shape. */
+fun settingsDeepLinkOf(raw: String): SettingsDeepLink? {
+    if (!SETTINGS_LINK_VALUE.matches(raw)) return null
+    val category = raw.substringBefore(':')
+    val tab = raw.substringAfter(':', "").takeIf { it.isNotEmpty() }
+    return SettingsDeepLink(category, if (category == "assistant") tab else null)
+}

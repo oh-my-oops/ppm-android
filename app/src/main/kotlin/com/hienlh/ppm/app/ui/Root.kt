@@ -193,6 +193,7 @@ fun PpmRoot(model: AppModel, beforeIme: (android.view.KeyEvent) -> Unit = {}) {
             // PPM's own approvals are answered over HTTP, and a from-session bubble or turn chip opens its session.
             LocalPpmApprovals provides model.api?.let(::ServerPpmApprovals),
             com.hienlh.ppm.chat.LocalOpenSettings provides remember(model) { { category: String -> model.openSettings(category) } },
+            com.hienlh.ppm.chat.LocalSettingsToolActions provides model.api?.let { com.hienlh.ppm.chat.ServerSettingsToolActions(it) },
             // An endpoint approval card is headed with the Assistant's own name.
             com.hienlh.ppm.chat.LocalAssistantName provides assistantDisplayName(model),
             // Normal, Thinking or Verbose (Ctrl+O, and View in the chat's ··· menu).

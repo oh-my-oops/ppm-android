@@ -24,6 +24,8 @@ data class UrlState(
     val openTask: String? = null,
     /** `/assistant?session=<provider>/<id>`: the PPM Assistant, on that session when one is named. */
     val assistant: com.hienlh.ppm.state.assistant.AssistantDeepLink? = null,
+    /** `?openSettings=<category>[:<sub-tab>]`: a Settings pane to open; null when not one's shape. */
+    val openSettings: SettingsDeepLink? = null,
 )
 
 /** The tab types an address can name (`VALID_TAB_TYPES`). */
@@ -152,7 +154,9 @@ fun parsePpmLink(link: String): PpmLink? {
         ?.substringAfter('=', "")?.let { decodeQueryValue(it) }?.takeIf { it.isNotEmpty() }
     val openTask = query.split('&').firstOrNull { it.substringBefore('=') == "openTask" }
         ?.substringAfter('=', "")?.let { decodeQueryValue(it) }?.takeIf { SESSION_UUID.matches(it) }
-    val state = parseUrlState(path, openChat).let { it.copy(tabIdentifier = it.tabIdentifier?.let(::decodePathSegment), openTask = openTask) }
+    val openSettings = query.split('&').firstOrNull { it.substringBefore('=') == SETTINGS_LINK_PARAM }
+        ?.substringAfter('=', "")?.let { decodeQueryValue(it) }?.let(::settingsDeepLinkOf)
+    val state = parseUrlState(path, openChat).let { it.copy(tabIdentifier = it.tabIdentifier?.let(::decodePathSegment), openTask = openTask, openSettings = openSettings) }
         .let { s -> if (path.trimEnd('/') != "/assistant") s else s.copy(assistant = assistantLinkOf(query)) }
     return PpmLink(host.lowercase(), port.toIntOrNull(), state)
 }

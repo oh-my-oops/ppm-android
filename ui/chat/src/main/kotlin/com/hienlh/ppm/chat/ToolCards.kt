@@ -160,6 +160,12 @@ fun ToolCardView(tool: ToolBlock, completed: Boolean, modifier: Modifier = Modif
         VaultToolCard(vaultCall, tool.toolUseId, result?.output, isError, isDone, modifier)
         return
     }
+    // The PPM Assistant's settings tools: before → after per setting, how it was allowed, and Undo.
+    val settingsCall = if (tool.requestId == null) remember(tool.name, tool.input) { settingsToolCall(tool.name, tool.input) } else null
+    if (settingsCall != null) {
+        SettingsToolCard(settingsCall, tool.toolUseId, result?.output, isError, isDone, modifier)
+        return
+    }
     if (tool.isAgent && variant == ToolCardVariant.Chat) {
         val opener = LocalAgentSessionOpener.current
         AgentRow(tool, if (isError || bgFailed) Status.FAILED else if (isDone) Status.DONE else Status.RUNNING, bgRunning, modifier) {
