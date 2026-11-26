@@ -293,6 +293,12 @@ internal fun ScheduleDetail(
                 if (s.kind == "session") DefRow("Sends to", s.targetTitle ?: "its chat")
             }
         }
+        if (s.kind != "session") {
+            DetailCard("Owned by chat") {
+                ScheduleOwnerField(model, s.id, s.projectName, s.createdBySessionId, s.ownerTitle, compact = true)
+                T("Its footer lists this schedule. Nothing else changes.", 11f, tokens.text3.color)
+            }
+        }
         if (s.kind != "script") {
             DetailCard("Prompt") {
                 val shape = RoundedCornerShape(6.dp)

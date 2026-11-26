@@ -899,6 +899,10 @@ data class ScheduleRowState(
     val pausedReason: String? = null,
     /** Its pending fire is held because the user stopped a turn in its chat. */
     val heldAfterStop: Boolean = false,
+    /** The chat whose footer lists this script or prompt schedule (`created_by_session_id`); null when none. */
+    val createdBySessionId: String? = null,
+    /** That chat's title as the user knows it (`owner_title`). */
+    val ownerTitle: String? = null,
 ) {
     val isSession: Boolean get() = kind == "session"
 }
@@ -997,6 +1001,8 @@ fun parseSchedulesList(element: JsonElement?): List<ScheduleRowState> {
             pendingSince = obj["pending_since"].string,
             pausedReason = obj["paused_reason"].string,
             heldAfterStop = obj["held_after_stop"]?.bool ?: false,
+            createdBySessionId = obj["created_by_session_id"].string,
+            ownerTitle = obj["owner_title"].string,
         )
     }
 }

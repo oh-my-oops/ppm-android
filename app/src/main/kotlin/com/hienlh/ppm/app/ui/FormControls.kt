@@ -194,6 +194,10 @@ fun SelectField(
     enabled: Boolean = true,
     placeholder: String? = null,
     label: LabelTarget? = null,
+    /** The field's height and text (`h-9 text-[11px]` unless a caller sizes it as a text control). */
+    height: Dp = 36.dp,
+    textSize: Float = 11f,
+    horizontalPadding: Dp = 12.dp,
 ) {
     val tokens = LocalPpmTokens.current
     // `dark:` is the device's dark mode on the web, not PPM's theme.
@@ -205,7 +209,7 @@ fun SelectField(
     // `dark:bg-input/30 dark:hover:bg-input/50`, not among the colours it transitions.
     val hover = rememberHover(enabled = enabled, instant = true)
     val chosen = options.firstOrNull { it.value == value }
-    Box(modifier.cssHeight(36.dp).onGloballyPositioned { bounds[0] = it.boundsInWindow() }) {
+    Box(modifier.cssHeight(height).onGloballyPositioned { bounds[0] = it.boundsInWindow() }) {
         Row(
             Modifier
                 .fillMaxSize()
@@ -216,13 +220,13 @@ fun SelectField(
                 .cssBorder(tokens.border.color, shape)
                 .opensOnMousePress(enabled) { open = true }
                 .ppmClickable(enabled = enabled, pressedColor = Color.Transparent, source = hover.source) { open = true }
-                .padding(horizontal = 12.dp),
+                .padding(horizontal = horizontalPadding),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             BasicText(
                 chosen?.label ?: if (value == null) placeholder.orEmpty() else "",
                 Modifier.weight(1f).padding(end = 8.dp),
-                style = ppmText(11f, lineHeight = 16.5f).copy(color = (if (chosen == null) tokens.text2 else tokens.text).color),
+                style = ppmText(textSize, lineHeight = textSize * 1.5f).copy(color = (if (chosen == null) tokens.text2 else tokens.text).color),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

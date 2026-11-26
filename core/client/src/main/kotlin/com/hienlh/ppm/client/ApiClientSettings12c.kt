@@ -443,6 +443,13 @@ suspend fun ApiClient.schedulesCreate(body: JsonObject): JsonElement =
 suspend fun ApiClient.schedulesUpdate(id: Int, body: JsonObject): JsonElement =
     call("PATCH", "/api/schedules/$id", body = body)
 
+/**
+ * `PATCH /api/schedules/:id/owner`: the chat whose footer lists a script or prompt schedule, or
+ * none ([sessionId] null). The server refuses a chat of another project and a session schedule.
+ */
+suspend fun ApiClient.schedulesSetOwner(id: Int, sessionId: String?): JsonElement =
+    call("PATCH", "/api/schedules/$id/owner", body = buildJsonObject { if (sessionId == null) put("sessionId", JsonNull) else put("sessionId", sessionId) })
+
 suspend fun ApiClient.schedulesDelete(id: Int): JsonElement =
     call("DELETE", "/api/schedules/$id")
 

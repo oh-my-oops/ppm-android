@@ -69,6 +69,10 @@ data class ScheduleOverview(
     val effectivePermissionMode: String = "default",
     val nextFires: List<String> = emptyList(),
     val task: ScheduleTaskLink? = null,
+    /** The chat whose footer lists this script or prompt schedule (`created_by_session_id`); null when none. */
+    val createdBySessionId: String? = null,
+    /** That chat's title as the user knows it (`owner_title`). */
+    val ownerTitle: String? = null,
 )
 
 /** SQLite's 0/1 or a JSON boolean. */
@@ -121,6 +125,8 @@ fun parseScheduleOverview(e: JsonElement?): ScheduleOverview? {
         effectivePermissionMode = o["effective_permission_mode"].string ?: o["permission_mode"].string ?: "default",
         nextFires = o["next_fires"].array.orEmpty().mapNotNull { it.string },
         task = task,
+        createdBySessionId = o["created_by_session_id"].string,
+        ownerTitle = o["owner_title"].string,
     )
 }
 

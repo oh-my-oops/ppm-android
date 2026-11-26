@@ -212,6 +212,7 @@ internal fun PhoneSchedulesAreaHost(
                 api.schedulesImport(template = parsed.rawJson, projectName = projectName, trust = trust)
             }
         },
+        ownerField = com.hienlh.ppm.app.ui.schedules.scheduleOwnerSlot(model),
         loadChats = { projectName ->
             val api = model.api
             if (api == null) {

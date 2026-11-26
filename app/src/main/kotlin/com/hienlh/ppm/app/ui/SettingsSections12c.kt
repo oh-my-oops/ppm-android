@@ -3220,6 +3220,7 @@ internal fun SchedulesSettingsSection(model: AppModel) {
             val client = api ?: return@loadChats emptyList()
             client.sessions(projectName, limit = 50, offset = 0).sessions.map { ScheduleChatOption(it.id, it.title.trim().ifEmpty { "Untitled chat" }) }
         },
+        ownerField = com.hienlh.ppm.app.ui.schedules.scheduleOwnerSlot(model),
     )
 }
 
@@ -3250,6 +3251,8 @@ internal fun SchedulesSettingsContent(
     onOpenChat: ((ScheduleRowState) -> Unit)? = null,
     /** The recent chats of a project, for a new chat schedule's picker. */
     loadChats: (suspend (projectName: String) -> List<ScheduleChatOption>)? = null,
+    /** "Owned by chat" in the edit form of a script or prompt schedule; null leaves it out. */
+    ownerField: com.hienlh.ppm.app.ui.schedules.ScheduleOwnerSlot? = null,
 ) {
     val tokens = LocalPpmTokens.current
     var showCreateDialog by remember { mutableStateOf(false) }
@@ -3403,6 +3406,7 @@ internal fun SchedulesSettingsContent(
             projects = projects,
             loadChats = loadChats,
             editing = editing,
+            ownerField = ownerField,
             onDismiss = { editingRow = null },
             onSubmit = { body ->
                 editingRow = null
@@ -3438,6 +3442,7 @@ private fun ScheduleCreateDialog(
     onDismiss: () -> Unit,
     onSubmit: (kotlinx.serialization.json.JsonObject) -> Unit,
     editing: ScheduleRowState? = null,
+    ownerField: com.hienlh.ppm.app.ui.schedules.ScheduleOwnerSlot? = null,
 ) {
     Dialog(onDismissRequest = onDismiss) {
         ScheduleCreateFormContent(
@@ -3446,6 +3451,7 @@ private fun ScheduleCreateDialog(
             onDismiss = onDismiss,
             onSubmit = onSubmit,
             editing = editing,
+            ownerField = ownerField,
         )
     }
 }
@@ -3466,6 +3472,11 @@ internal fun ScheduleCreateFormContent(
     editing: ScheduleRowState? = null,
     /** False inside a sheet, which draws its own surface and title: the form drops its card and heading. */
     framed: Boolean = true,
+    /**
+     * "Owned by chat" for a script or prompt schedule being edited (`ScheduleOwnerField`), saved
+     * at once rather than with the form; null leaves it out.
+     */
+    ownerField: com.hienlh.ppm.app.ui.schedules.ScheduleOwnerSlot? = null,
 ) {
     val tokens = LocalPpmTokens.current
     var name by remember { mutableStateOf(editing?.name.orEmpty()) }
@@ -3600,6 +3611,7 @@ internal fun ScheduleCreateFormContent(
                 )
             }
         }
+        if (editing != null && !isSession) ownerField?.invoke(editing, projectName)
         if (isSession) {
             BasicText(
                 "Sends the prompt into an existing chat, on that chat's own model and permissions, once it is idle.",
