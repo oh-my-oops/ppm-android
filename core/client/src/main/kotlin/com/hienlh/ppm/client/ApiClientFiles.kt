@@ -7,6 +7,7 @@ import com.hienlh.ppm.protocol.get
 import com.hienlh.ppm.protocol.string
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.Request
 import java.io.IOException
 
@@ -148,3 +149,18 @@ suspend fun ApiClient.xlsxSheet(project: String?, path: String, sheet: Int): Xls
         truncatedColumns = data["truncatedColumns"].bool == true,
     )
 }
+
+/**
+ * `POST /api/fs/locate`: where the OS file browser opens for each of [paths] (a folder, or a
+ * file's folder with the file selected), relative ones read from [project]'s folder; at most
+ * [com.hienlh.ppm.protocol.LocatedPath.MAX_PATHS] a request, so a longer list is sent in parts.
+ * One answer per path, in order; a malformed one is left out.
+ */
+suspend fun ApiClient.fsLocate(paths: List<String>, project: String? = null): List<com.hienlh.ppm.protocol.LocatedPath> =
+    paths.chunked(com.hienlh.ppm.protocol.LocatedPath.MAX_PATHS).flatMap { chunk ->
+        val body = kotlinx.serialization.json.buildJsonObject {
+            put("paths", kotlinx.serialization.json.JsonArray(chunk.map(::JsonPrimitive)))
+            if (project != null) put("project", JsonPrimitive(project))
+        }
+        call("POST", "/api/fs/locate", body = body)["results"].array.orEmpty().mapNotNull(com.hienlh.ppm.protocol.LocatedPath::from)
+    }

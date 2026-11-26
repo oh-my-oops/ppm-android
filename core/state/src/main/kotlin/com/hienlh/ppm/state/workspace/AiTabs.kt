@@ -25,6 +25,8 @@ data class AiTabTarget(
     val projectName: String?,
     /** 1-based; the file opens as code at this line. */
     val line: Int? = null,
+    /** `open_file` named a folder: [filePath] is that folder, absolute, and it opens in the OS file browser, not a tab. */
+    val folder: Boolean = false,
 )
 
 sealed interface AiTabPlacement {
@@ -284,7 +286,11 @@ suspend fun resolveToolCallTarget(
     val absolute = HOST_PATH.containsMatchIn(raw)
     if (!absolute && root == null) throw IllegalStateException("this chat has no project folder")
     val entry = stat(if (absolute) raw else absoluteProjectPath(root!!, raw))
-    if (entry.isDirectory) throw IllegalStateException("$raw is a folder")
+    if (entry.isDirectory) {
+        // `open_file` opened a folder in the file browser; its card opens it there again.
+        if (tool == OPEN_FILE_TOOL) return AiTabTarget(tool, entry.path, null, folder = true)
+        throw IllegalStateException("$raw is a folder")
+    }
     val relative = root?.let { relativeProjectPath(it, entry.path) }
     return if (!relative.isNullOrEmpty() && projectName != null) {
         AiTabTarget(tool, relative, projectName, line)

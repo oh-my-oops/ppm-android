@@ -33,6 +33,11 @@ sealed interface TabOpenRequest {
         /** The 1-based line to show; the file opens as code. */
         val line: Int? = null,
         val check: TabOpenCheck? = null,
+        /**
+         * `open_file` named a folder: [filePath] is that folder, absolute, and the device opens it in
+         * the OS file browser (the Explorer window, a phone's full-screen sheet) instead of a tab.
+         */
+        val folder: Boolean = false,
     ) : TabOpenRequest
 
     /** `open_query`: a Query tab holding a script (`DbQueryTabOpen`), which the user runs. */
@@ -88,6 +93,7 @@ sealed interface TabOpenRequest {
                     projectName = json["projectName"].string,
                     line = json["line"].int?.takeIf { it >= 1 },
                     check = json["check"]?.takeIf { it is JsonObject }?.let { TabOpenCheck(it["screenshot"].bool == true) },
+                    folder = tool == "open_file" && json["folder"].bool == true,
                 )
                 OPEN_QUERY_TOOL -> (json["query"] as? JsonObject)?.let { Query(id, it) } ?: other
                 OPEN_URL_TOOL -> Url(

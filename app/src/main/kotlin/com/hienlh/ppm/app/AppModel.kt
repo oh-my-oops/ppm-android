@@ -437,7 +437,13 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
         return com.hienlh.ppm.state.osexplorer.ExplorerSession(client, preferences, scope, path) { next ->
             if (id == "phone-explorer") explorerSheetPath = next
             else windows?.setPayload(id, buildJsonObject { put("path", next) })
-        }.also { hostExplorers[id] = it }
+        }.also { session ->
+            hostExplorers[id] = session
+            pendingExplorerSelect?.takeIf { it.first == id }?.let {
+                pendingExplorerSelect = null
+                session.selectWhenListed(it.second)
+            }
+        }
     }
 
     fun closeExplorerSheet() {
@@ -2541,6 +2547,10 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
                 toast(ErrorToastMessage(title, describe(error)))
                 return@launch
             }
+            if (target.folder) {
+                openExplorer(target.filePath)
+                return@launch
+            }
             openProject(project) { store ->
                 try {
                     store.openAiTab(target, sessionId)
@@ -2651,6 +2661,8 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
                     store.openAiBranchReviewTab(review, sessionId)
                 }
             },
+            // `open_file` on a folder: the OS file browser, which the server already held to its rules.
+            openFolder = { folder -> openExplorer(folder) ?: throw IllegalStateException("the file browser could not open") },
             frame = { if (wide) "Desktop" else "Phone" },
         )
     }
@@ -2703,18 +2715,35 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
         }
     }
 
-    /** Independent tablet windows; one reusable full-screen sheet on a phone. */
-    fun openExplorer(path: String = hostFilesystem?.state?.value?.host?.home ?: "~") {
+    /**
+     * Independent tablet windows; one reusable full-screen sheet on a phone. [select] is a file in
+     * [path] to select once the folder is listed (`openExplorer`'s `select`). Answers where it
+     * opened: the window's id, [PHONE_EXPLORER_ID], or null when no window slot was free.
+     */
+    fun openExplorer(path: String = hostFilesystem?.state?.value?.host?.home ?: "~", select: String? = null): String? {
         val windows = windows
-        when {
+        val id = when {
             !wide || windows == null -> {
                 explorerSheetPath = path
-                hostExplorers["phone-explorer"]?.go(path)
+                hostExplorers[PHONE_EXPLORER_ID]?.go(path)
+                PHONE_EXPLORER_ID
             }
-            windows.state.value.windows.size >= MAX_WINDOWS -> actionError(TOO_MANY_WINDOWS)
+            windows.state.value.windows.size >= MAX_WINDOWS -> {
+                actionError(TOO_MANY_WINDOWS)
+                return null
+            }
             else -> windows.open(WindowKind.Explorer, buildJsonObject { put("path", path) })
         }
+        if (select != null) {
+            // A session not made yet takes it when its body makes it ([hostExplorer]).
+            val session = hostExplorers[id]
+            if (session != null) session.selectWhenListed(select) else pendingExplorerSelect = id to select
+        }
+        return id
     }
+
+    /** A selection [openExplorer] asked for before the explorer's session existed: its id and the file. */
+    private var pendingExplorerSelect: Pair<String, String>? = null
 
     /**
      * `openSessionReview`: the session's Review tab, on [selectPath] when one was picked. Asked
@@ -4967,6 +4996,9 @@ private val PROJECT_SORT_MODES = setOf("recent", "priority", "name")
 
 /** The web's toast when every window slot is taken. */
 private const val TOO_MANY_WINDOWS = "Too many windows open — close one first"
+
+/** The phone's one full-screen explorer sheet, as [AppModel.openExplorer] answers it (`MOBILE_EXPLORER_WINDOW_ID`). */
+internal const val PHONE_EXPLORER_ID = "phone-explorer"
 
 const val SIDEBAR_MIN_WIDTH = 200
 const val SIDEBAR_DEFAULT_WIDTH = 280

@@ -216,6 +216,16 @@ class PpmToolSummariesTest {
     }
 
     @Test
+    fun `the Assistant's file browser names the file it selected, else the folder, else the path asked`() {
+        assertEquals(
+            PpmToolSummary("Opened file browser", "/home/u/clips/a.mp4"),
+            ok("mcp__ppm-assistant__ui_open_file_browser", """{"path":"~/clips/a.mp4"}""", """{"dir":"/home/u/clips","select":"/home/u/clips/a.mp4","surface":"sheet"}"""),
+        )
+        assertEquals(PpmToolSummary("Opened file browser", "/home/u/clips"), ok("mcp__ppm-assistant__ui_open_file_browser", """{"path":"~/clips"}""", """{"dir":"/home/u/clips","select":null}"""))
+        assertEquals(PpmToolSummary("Open file browser", "~/.ssh"), failed("mcp__ppm-assistant__ui_open_file_browser", """{"path":"~/.ssh"}""", "PPM does not open ~/.ssh."))
+    }
+
+    @Test
     fun `other PPM tools get a readable name and the argument that says what they are about`() {
         assertEquals("UI open tab", humanizeToolName("ui_open_tab"))
         assertEquals("Database list connections", humanizeToolName("db_list_connections"))

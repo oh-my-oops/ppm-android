@@ -58,6 +58,9 @@ class ExplorerSession(
     private var shown = false
     private var closed = false
 
+    /** A file asked to be selected once its folder is listed, in the row's own spelling ([selectWhenListed]). */
+    private var pendingSelect: String? = null
+
     init {
         owner.launch {
             preferences.state.map { it.showHidden }.distinctUntilChanged().collect { refresh() }
@@ -79,6 +82,7 @@ class ExplorerSession(
         current.history.getOrNull(index)?.let { navigate(it, current.history, index) }
     }
     private fun navigate(path: String, history: List<String>, index: Int) {
+        pendingSelect = null
         mutable.value = ExplorerSessionState(path, history, index)
         onPath(path)
         refresh()
@@ -94,8 +98,30 @@ class ExplorerSession(
     fun selectAll() = apply(visibleEntries().map { it.path }, HostSelectionEvent.SelectAll)
     fun clearSelection() = apply(emptyList(), HostSelectionEvent.Clear)
     private fun apply(order: List<String>, event: HostSelectionEvent) {
+        pendingSelect = null
         val next = applyHostSelection(HostSelection(current.selection, current.anchor), order, event)
         mutable.value = current.copy(selection = next.selection, anchor = next.anchor)
+    }
+
+    /**
+     * Selects [file] (`selectWhenListed`): at once, then corrected against the listing, since on a
+     * disk that ignores case the path asked for may differ from the row's own spelling. Call it
+     * after [go], which clears the selection.
+     */
+    fun selectWhenListed(file: String) {
+        if (closed || file.isEmpty()) return
+        pendingSelect = file
+        mutable.value = current.copy(selection = setOf(file), anchor = file)
+        if (!current.loading && !current.stale) settleSelect(current.directory?.entries.orEmpty())
+    }
+
+    private fun settleSelect(entries: List<HostFileEntry>) {
+        val file = pendingSelect ?: return
+        // Moved on, or the user picked something else: nothing left to correct.
+        if (current.anchor != file) { pendingSelect = null; return }
+        pendingSelect = null
+        val row = entries.firstOrNull { HostPaths.same(it.path, file) } ?: return
+        if (row.path != file) mutable.value = current.copy(selection = setOf(row.path), anchor = row.path)
     }
 
     fun directoryChanged(path: String) { if (path == current.path || path == current.directory?.current) refresh() }
@@ -112,7 +138,9 @@ class ExplorerSession(
             try {
                 val directory = reader.read(path, hidden)
                 if (version == epoch && !closed && shown) mutable.value = current.copy(directory = directory,
-                    loading = false, stale = false, error = null, selection = current.selection.intersect(directory.entries.map { it.path }.toSet()))
+                    loading = false, stale = false, error = null,
+                    selection = if (pendingSelect != null) current.selection else current.selection.intersect(directory.entries.map { it.path }.toSet()))
+                if (version == epoch && !closed && shown) settleSelect(directory.entries)
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) {
                 if (version == epoch && !closed && shown) mutable.value = current.copy(directory = null, loading = false, stale = true,

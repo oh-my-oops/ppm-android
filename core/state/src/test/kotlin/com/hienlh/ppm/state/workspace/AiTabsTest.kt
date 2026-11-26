@@ -226,8 +226,13 @@ class AiTabsTest {
 
     @Test
     fun `a folder, or a relative path with no project folder, is refused with the reason`() = runTest {
+        // `open_file` on a folder opened the file browser, and its card opens it there again (79884a1e8).
+        assertEquals(
+            AiTabTarget(OPEN_FILE_TOOL, "/home/u/app/src", null, folder = true),
+            resolveToolCallTarget(OPEN_FILE_TOOL, "src", null, "app", "/home/u/app", stat(kind = "directory") { "/home/u/app/src" }),
+        )
         try {
-            resolveToolCallTarget(OPEN_FILE_TOOL, "src", null, "app", "/home/u/app", stat(kind = "directory"))
+            resolveToolCallTarget(OPEN_PREVIEW_TOOL, "src", null, "app", "/home/u/app", stat(kind = "directory"))
             fail()
         } catch (e: IllegalStateException) {
             assertEquals("src is a folder", e.message)
