@@ -235,6 +235,7 @@ enum class SettingsCategory(
     AiResources("ai-resources", "AI Resources", "Skills, agents, commands & MCP configs", ProductIcon.Layers, SettingsGroup.Ai, minimalSafe = false),
     Assistant("assistant", "PPM Assistant", "Its own model, instructions, MCP servers, Telegram", ProductIcon.Sparkles, SettingsGroup.Ai, minimalSafe = false),
     Vault("vault", "Vault", "Personal details the AI may read, behind passwords", ProductIcon.Lock, SettingsGroup.Ai, minimalSafe = false),
+    Approvals("approvals", "Approvals", "Kinds of request approved without a card", ProductIcon.ShieldCheck, SettingsGroup.Ai, minimalSafe = false),
     Design("design", "Design", "Design Canvas apps, instructions & skills", ProductIcon.LayoutGrid, SettingsGroup.Ai, minimalSafe = false),
 
     // Integrations
@@ -616,6 +617,7 @@ private fun SettingsPane(model: AppModel, category: SettingsCategory, split: Boo
                     SettingsCategory.AiResources -> AiResourcesSettingsSection(model)
                     SettingsCategory.Assistant -> com.hienlh.ppm.app.ui.settings.assistant.AssistantSettingsSection(model)
                     SettingsCategory.Vault -> com.hienlh.ppm.app.ui.settings.vault.VaultSettingsSection(model)
+                    SettingsCategory.Approvals -> com.hienlh.ppm.app.ui.settings.approvals.RememberedApprovalsSection(model)
                     SettingsCategory.Design -> DesignSettingsSection(model)
                     SettingsCategory.Notifications -> NotificationsSettingsSection(model)
                     SettingsCategory.RemoteAccess -> RemoteAccessSettingsSection(model)

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -61,6 +62,7 @@ import com.hienlh.ppm.design.cssScrollY
 import com.hienlh.ppm.design.ppmClickable
 import com.hienlh.ppm.design.ppmText
 import com.hienlh.ppm.design.rememberHover
+import com.hienlh.ppm.protocol.ApprovalRemember
 import com.hienlh.ppm.protocol.SessionCollabAnswer
 import com.hienlh.ppm.protocol.SessionCollabApprovalInput
 import com.hienlh.ppm.protocol.VaultCardResult
@@ -87,6 +89,9 @@ import java.util.Locale
 interface PpmApprovals {
     suspend fun answerCollab(requestId: String, answer: SessionCollabAnswer)
 
+    /** "Allow & remember" on a session tool's card: allows once and remembers its kind in this project. */
+    suspend fun answerCollabRemembering(requestId: String, answer: SessionCollabAnswer) = answerCollab(requestId, answer)
+
     suspend fun answerDb(requestId: String, approved: Boolean, password: String?)
 
     /** A vault card's answer (`VaultCardAnswers`); a sealed value shown to the user comes back only here. */
@@ -99,6 +104,8 @@ interface PpmApprovals {
 /** [PpmApprovals] on the open server. Equal for the same client, so providing it again recomposes nothing. */
 data class ServerPpmApprovals(private val api: ApiClient) : PpmApprovals {
     override suspend fun answerCollab(requestId: String, answer: SessionCollabAnswer) = api.answerCollabApproval(requestId, answer)
+
+    override suspend fun answerCollabRemembering(requestId: String, answer: SessionCollabAnswer) = api.answerCollabApproval(requestId, answer, remember = true)
 
     override suspend fun answerDb(requestId: String, approved: Boolean, password: String?) = api.answerDbApproval(requestId, approved, password)
 
@@ -231,24 +238,27 @@ private fun AnswerButton(
     stroke: Rgba? = null,
     hoverFill: Rgba,
     enabled: Boolean,
+    /** The app's button standard (`APPROVAL_BUTTON`): 28 dp, 26 on a phone, fully rounded, 11.5 sp. */
+    standard: Boolean = false,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(4.dp)
+    val shape = if (standard) RoundedCornerShape(999.dp) else RoundedCornerShape(4.dp)
     val hover = rememberHover()
     val base = fill ?: Rgba(0.0, 0.0, 0.0, 0.0)
-    val height = if (LocalPpmMobile.current) 44.dp else 32.dp
+    val mobile = LocalPpmMobile.current
+    val height = if (standard) (if (mobile) 26.dp else 28.dp) else if (mobile) 44.dp else 32.dp
     Box(
         modifier
-            .heightIn(min = height)
+            .then(if (standard) Modifier.height(height) else Modifier.heightIn(min = height))
             .alpha(if (enabled) 1f else 0.5f)
             .clip(shape)
             .background(hoverFill.mix(base, hover.lit.toDouble()).color)
             .ppmClickable(enabled = enabled, pressedColor = hoverFill.color, source = hover.source, onClick = onClick)
             .then(if (stroke != null) Modifier.cssBorder(stroke.color, shape) else Modifier)
             .semantics { contentDescription = label }
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = if (!standard) 16.dp else if (mobile) 5.dp else 10.dp),
         contentAlignment = Alignment.Center,
-    ) { BasicText(label, style = xsMedium.copy(color = foreground.color), maxLines = 1) }
+    ) { BasicText(label, style = (if (standard) ppmText(11.5f, FontWeight.Medium) else xsMedium).copy(color = foreground.color), maxLines = 1) }
 }
 
 /** The answer's label (`answerLabel`). */
@@ -294,19 +304,19 @@ internal fun providerLabel(providerId: String?): String = when (providerId) {
  * AI, so all of it is text.
  */
 @Composable
-fun CollabApprovalCard(requestId: String, input: SessionCollabApprovalInput, modifier: Modifier = Modifier) {
+fun CollabApprovalCard(requestId: String, input: SessionCollabApprovalInput, modifier: Modifier = Modifier, remember: ApprovalRemember? = null) {
     val tokens = LocalPpmTokens.current
     val approvals = LocalPpmApprovals.current
     val scope = rememberCoroutineScope()
     var busy by remember(requestId) { mutableStateOf(false) }
     var error by remember(requestId) { mutableStateOf<String?>(null) }
-    fun answer(choice: SessionCollabAnswer) {
+    fun answer(choice: SessionCollabAnswer, rememberIt: Boolean = false) {
         val target = approvals ?: return
         busy = true
         error = null
         scope.launch {
             try {
-                target.answerCollab(requestId, choice)
+                if (rememberIt) target.answerCollabRemembering(requestId, choice) else target.answerCollab(requestId, choice)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -323,11 +333,11 @@ fun CollabApprovalCard(requestId: String, input: SessionCollabApprovalInput, mod
                 val label = collabAnswerLabel(input, choice)
                 when (choice) {
                     SessionCollabAnswer.DENY ->
-                        AnswerButton(label, tokens.text, each, stroke = tokens.border, hoverFill = tokens.panel2, enabled = !busy) { answer(choice) }
+                        AnswerButton(label, tokens.text, each, stroke = tokens.border, hoverFill = tokens.panel2, enabled = !busy, standard = true) { answer(choice) }
                     SessionCollabAnswer.ALLOW_ONCE ->
-                        AnswerButton(label, WHITE, each, fill = tokens.warning, hoverFill = tokens.warning.opacity(0.8), enabled = !busy) { answer(choice) }
+                        AnswerButton(label, WHITE, each, fill = tokens.warning, hoverFill = tokens.warning.opacity(0.8), enabled = !busy, standard = true) { answer(choice) }
                     SessionCollabAnswer.ALLOW_SESSION ->
-                        AnswerButton(label, tokens.warning, each, stroke = tokens.warning.opacity(0.5), hoverFill = tokens.warning.opacity(0.1), enabled = !busy) { answer(choice) }
+                        AnswerButton(label, tokens.warning, each, stroke = tokens.warning.opacity(0.5), hoverFill = tokens.warning.opacity(0.1), enabled = !busy, standard = true) { answer(choice) }
                 }
             }
             if (LocalPpmMobile.current) {
@@ -339,6 +349,9 @@ fun CollabApprovalCard(requestId: String, input: SessionCollabApprovalInput, mod
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (choice in input.answers) button(choice, Modifier)
                 }
+            }
+            if (remember != null) {
+                RememberApprovalControl(remember.label, remember.suggest, enabled = !busy, onRemember = { answer(SessionCollabAnswer.ALLOW_ONCE, rememberIt = true) })
             }
         }
         error?.let { BasicText(it, style = xs.copy(color = tokens.error.color)) }

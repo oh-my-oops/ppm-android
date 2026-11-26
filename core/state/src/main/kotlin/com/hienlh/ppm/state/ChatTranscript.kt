@@ -340,6 +340,7 @@ class ChatTranscript(var providerId: String? = null) {
 
     fun respond(request: ApprovalRequest, approved: Boolean, data: JsonElement? = null): ChatClientMessage.ApprovalResponse {
         if (pendingApproval?.requestId == request.requestId) pendingApproval = null
+        if (data === ChatClientMessage.ApprovalResponse.REMEMBER) return ChatClientMessage.ApprovalResponse(request.requestId, approved, null, remember = true)
         if (approved && data != null) live?.addAnswers(data, request.requestId)
         return ChatClientMessage.ApprovalResponse(request.requestId, approved, data)
     }
@@ -569,7 +570,7 @@ class ChatTranscript(var providerId: String? = null) {
     private fun apply(event: ChatEvent, replaying: Boolean, effects: MutableList<ChatEffect>, now: Long) {
         if (event is ChatEvent.ToolResult) event.toolUseId?.let { if (it in bashOutput) bashOutput = bashOutput - it }
         when (event) {
-            is ChatEvent.Text, is ChatEvent.Thinking, is ChatEvent.ToolUse, is ChatEvent.ToolResult, is ChatEvent.AccountRetry -> {
+            is ChatEvent.Text, is ChatEvent.Thinking, is ChatEvent.ToolUse, is ChatEvent.ToolResult, is ChatEvent.AccountRetry, is ChatEvent.AutoApproved -> {
                 val parent = parentOf(event)
                 if (parent == null) addToLive(event, now) else routeChild(parent, event)
             }

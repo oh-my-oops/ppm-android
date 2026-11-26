@@ -41,6 +41,9 @@ sealed interface ChatBlock {
 
     /** The turn going on with another account (`account_retry`), which the web quotes into the answer. */
     data class Retry(val reason: String, val accountLabel: String) : ChatBlock
+
+    /** A remembered rule approved a request in place of a card: one line saying what ran. */
+    data class AutoApproved(val label: String, val ruleId: String) : ChatBlock
 }
 
 /** One message as the chat shows it. */
@@ -185,6 +188,7 @@ class TurnBuilder(
                 )
             }
             is ChatEvent.AccountRetry -> list += ChatBlock.Retry(event.reason ?: "Auth failed", event.accountLabel ?: "another account")
+            is ChatEvent.AutoApproved -> list += ChatBlock.AutoApproved(event.label, event.ruleId)
             is ChatEvent.SubagentStatus -> setBgStatus(event.toolUseId, event.status)
             is ChatEvent.Done, is ChatEvent.SessionMigrated, is ChatEvent.StatusUpdate, is ChatEvent.AccountInfo, is ChatEvent.BashOutput,
             is ChatEvent.TeamDetected, is ChatEvent.TeamInbox, is ChatEvent.Other -> Unit

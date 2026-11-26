@@ -75,6 +75,7 @@ internal fun PhoneHostedSectionContent(model: AppModel, category: SettingsCatego
         SettingsCategory.AiResources -> AiResourcesSettingsSection(model)
         SettingsCategory.Assistant -> AssistantSettingsSection(model)
         SettingsCategory.Vault -> VaultSettingsSection(model)
+        SettingsCategory.Approvals -> com.hienlh.ppm.app.ui.settings.approvals.RememberedApprovalsSection(model)
         SettingsCategory.Design -> DesignSettingsSection(model)
         SettingsCategory.Voice -> VoiceSection(model)
         SettingsCategory.Shortcuts -> KeyboardShortcutsSection(model)

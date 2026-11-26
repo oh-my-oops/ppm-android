@@ -274,6 +274,7 @@ fun AssistantBlocks(blocks: List<ChatBlock>, live: Boolean, actions: MessageActi
                     }
                     is ChatBlock.Error -> InlineError(block.message)
                     // The web quotes it into the answer as markdown of its own.
+                    is ChatBlock.AutoApproved -> AutoApprovedNotice(block.label, block.ruleId)
                     is ChatBlock.Retry -> CssColumn {
                         val quote = "> ↻ ${block.reason} — retrying with **${block.accountLabel}**..."
                         WithoutOnCopy(MARKDOWN_MARKS) { SelectableMarkdown(quote, streaming = false) }

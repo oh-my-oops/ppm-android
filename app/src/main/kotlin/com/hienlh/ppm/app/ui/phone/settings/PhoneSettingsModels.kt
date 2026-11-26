@@ -104,6 +104,14 @@ enum class PhoneSettingsSection(
         group = PhoneSettingsGroup.AI,
         category = SettingsCategory.Vault,
     ),
+    Approvals(
+        id = SettingsCategory.Approvals.id,
+        title = SettingsCategory.Approvals.label,
+        subtitle = SettingsCategory.Approvals.subtitle,
+        icon = SettingsCategory.Approvals.icon,
+        group = PhoneSettingsGroup.AI,
+        category = SettingsCategory.Approvals,
+    ),
     Design(
         id = SettingsCategory.Design.id,
         title = SettingsCategory.Design.label,
