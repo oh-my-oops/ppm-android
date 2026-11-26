@@ -107,8 +107,9 @@ class AssistantCardVoiceTest {
 
     private fun card(): CardVoiceMessage = CardVoiceMessage(target, model.voiceMessageHost).also { it.attach(model.api!!, scope) }
 
+    // Real requests to the stand-in server: 5 s timed out once in a full parallel suite (11-26).
     private fun waitFor(what: String, condition: () -> Boolean) {
-        val until = System.currentTimeMillis() + 5_000
+        val until = System.currentTimeMillis() + 20_000
         while (!condition()) {
             check(System.currentTimeMillis() < until) { "timed out waiting for $what" }
             Thread.sleep(10)
