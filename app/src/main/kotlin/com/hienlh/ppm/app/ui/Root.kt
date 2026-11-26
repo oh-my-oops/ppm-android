@@ -1,5 +1,6 @@
 package com.hienlh.ppm.app.ui
 
+import com.hienlh.ppm.client.stopCollabWait
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -207,6 +208,12 @@ fun PpmRoot(model: AppModel, beforeIme: (android.view.KeyEvent) -> Unit = {}) {
             com.hienlh.ppm.chat.LocalTaskRefOpener provides remember(model) { com.hienlh.ppm.app.ui.tasks.taskRefOpener(model) },
             // A PPM tool card's task button shows the task its code names.
             com.hienlh.ppm.chat.LocalTaskCodeOpener provides remember(model) { com.hienlh.ppm.app.ui.tasks.taskCodeOpener(model) },
+            // A waiting session tool card's Stop waiting.
+            com.hienlh.ppm.chat.LocalCollabWaitStopper provides remember(model) {
+                com.hienlh.ppm.chat.CollabWaitStopper { project, sessionId, target ->
+                    (model.api ?: error("Not connected")).stopCollabWait(project, sessionId, target)
+                }
+            },
         ) {
             PpmThemeProvider(theme, mobile) {
                 // Chrome's own word on a download, which the web leaves to the browser.

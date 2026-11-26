@@ -95,6 +95,19 @@ suspend fun ApiClient.providerModels(project: String, providerId: String): List<
 suspend fun ApiClient.sessionLinks(project: String, sessionId: String): List<SessionLink> =
     SessionLink.parseList(call("GET", "${chatPath(project)}/sessions/${ApiClient.escape(sessionId)}/links"))
 
+/**
+ * A session tool card's Stop waiting (`stopWaiting`, `POST …/sessions/:id/stop-waiting`): the
+ * `wait: true` call of [sessionId] on [target] (every wait of the session when null, as for a
+ * create whose new session the card cannot name yet) returns now and the turn goes on. Answers how
+ * many waits ended, 0 when there was none to end yet.
+ */
+suspend fun ApiClient.stopCollabWait(project: String, sessionId: String, target: String?): Int =
+    call(
+        "POST",
+        "${chatPath(project)}/sessions/${ApiClient.escape(sessionId)}/stop-waiting",
+        body = if (target == null) JsonObject(emptyMap()) else JsonObject(mapOf("target" to kotlinx.serialization.json.JsonPrimitive(target))),
+    )["stopped"].int ?: 0
+
 /** Stops every running direct child session created by [sessionId] (`stopChildSessions`). */
 suspend fun ApiClient.stopChildSessions(project: String, sessionId: String) {
     call("POST", "${chatPath(project)}/sessions/${ApiClient.escape(sessionId)}/stop-children", body = JsonObject(emptyMap()))
