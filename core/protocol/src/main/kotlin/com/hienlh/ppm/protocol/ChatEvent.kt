@@ -161,6 +161,13 @@ sealed interface ChatEvent {
     /** Messages that just landed in the inbox of [agent], a member of [teamName]. Live only. */
     data class TeamInbox(val teamName: String, val agent: String, val messages: List<TeamMessage>) : ChatEvent
 
+    /**
+     * Claude Code no longer had this conversation, so PPM started a new Claude session under the
+     * same id and sent along the history it kept (`session_recovered`, `resume-handoff.ts`):
+     * [turns] earlier turns, each as [entries] lists it behind "What was sent", oldest first.
+     */
+    data class SessionRecovered(val turns: Int, val omittedTurns: Int, val entries: List<ResumeHandoffEntry>) : ChatEvent
+
     /** Anything else (`team_updated`, …): nothing the chat shows. */
     data class Other(val type: String) : ChatEvent
 
@@ -200,8 +207,35 @@ sealed interface ChatEvent {
                 "team_inbox" -> json["messages"].array
                     ?.let { TeamInbox(json["teamName"].string.orEmpty(), json["agent"].string.orEmpty(), it.mapNotNull(TeamMessage::from)) }
                     ?: Other(type)
+                "session_recovered" -> SessionRecovered(
+                    turns = json["turns"].int?.coerceAtLeast(0) ?: 0,
+                    omittedTurns = json["omittedTurns"].int?.coerceAtLeast(0) ?: 0,
+                    entries = json["entries"].array.orEmpty().mapNotNull(ResumeHandoffEntry::from),
+                )
                 else -> Other(type)
             }
+        }
+    }
+}
+
+/** One earlier turn a recovered chat sent to its new Claude session, as "What was sent" lists it (`ResumeHandoffEntry`). */
+data class ResumeHandoffEntry(
+    /** The turn's place in the conversation, 1 for the first. */
+    val n: Int,
+    val user: String,
+    val answer: String,
+    /** "Edit ×3, Bash", when tools ran. */
+    val tools: String? = null,
+) {
+    companion object {
+        fun from(json: JsonElement?): ResumeHandoffEntry? {
+            if (json !is JsonObject) return null
+            return ResumeHandoffEntry(
+                n = json["n"].int ?: return null,
+                user = json["user"].string ?: "",
+                answer = json["answer"].string ?: "",
+                tools = json["tools"].string?.takeIf { it.isNotEmpty() },
+            )
         }
     }
 }

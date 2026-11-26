@@ -37,6 +37,7 @@ val NOTIFICATION_EVENT_DEFS: List<NotificationEventDef> = listOf(
     NotificationEventDef("schedule_created", "AI scheduled a prompt", "A chat's AI set up a schedule that sends a prompt into that chat."),
     NotificationEventDef("jira", "Jira watcher", "When a Jira watcher pulls or debugs an issue"),
     NotificationEventDef("design_review", "Design review", "When a Design Canvas review needs input"),
+    NotificationEventDef("memory", "Low memory", "The machine is running out of memory (which chat is growing fastest), or PPM went down and could not be brought back."),
 )
 
 val NOTIFICATION_DELAY_OPTIONS: List<Pair<Int, String>> = listOf(

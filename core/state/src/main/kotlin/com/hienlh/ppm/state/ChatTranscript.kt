@@ -22,6 +22,7 @@ import com.hienlh.ppm.protocol.TeamMessage
 import com.hienlh.ppm.protocol.TurnOptions
 import com.hienlh.ppm.protocol.TurnSnapshot
 import com.hienlh.ppm.protocol.TurnStop
+import com.hienlh.ppm.protocol.TurnStops
 import com.hienlh.ppm.protocol.TurnUsage
 import com.hienlh.ppm.protocol.VersionGroup
 import com.hienlh.ppm.protocol.generated.TurnReference
@@ -584,6 +585,8 @@ class ChatTranscript(var providerId: String? = null) {
     private fun apply(event: ChatEvent, replaying: Boolean, effects: MutableList<ChatEffect>, now: Long) {
         if (event is ChatEvent.ToolResult) event.toolUseId?.let { if (it in bashOutput) bashOutput = bashOutput - it }
         when (event) {
+            // One line at the head of the answer: the turn goes on in a new Claude session.
+            is ChatEvent.SessionRecovered -> addToLive(event, now)
             is ChatEvent.Text, is ChatEvent.Thinking, is ChatEvent.ToolUse, is ChatEvent.ToolResult, is ChatEvent.AccountRetry -> {
                 val parent = parentOf(event)
                 if (parent == null) addToLive(event, now) else routeChild(parent, event)
@@ -599,6 +602,9 @@ class ChatTranscript(var providerId: String? = null) {
             is ChatEvent.Error -> {
                 val parent = event.parent
                 when {
+                    // Claude Code lost this chat: the turn-stop note at the end of the conversation
+                    // says so and offers the way out, so no error line repeats it.
+                    parent == null && TurnStops.isSessionMissingMessage(event.message) -> Unit
                     // A subagent's error is its card's, never a line of the turn.
                     parent != null -> routeChild(parent, event)
                     live != null || phase.isRunning -> addToLive(event, now)

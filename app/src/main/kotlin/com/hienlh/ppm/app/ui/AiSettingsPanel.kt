@@ -32,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -77,6 +78,9 @@ import com.hienlh.ppm.design.rememberHover
 import com.hienlh.ppm.protocol.AiProviderSettings
 import com.hienlh.ppm.protocol.AiSettings
 import com.hienlh.ppm.protocol.AiSettingsPatch
+import com.hienlh.ppm.state.settings.MemoryGuardSettings
+import com.hienlh.ppm.state.settings.ResumeRecoveryCopy
+import com.hienlh.ppm.state.settings.recoversLostChats
 import com.hienlh.ppm.protocol.McpServerState
 import com.hienlh.ppm.protocol.ModelOption
 import com.hienlh.ppm.protocol.ProviderProbeStatus
@@ -370,6 +374,29 @@ internal fun AiSettingsSection(model: AppModel) {
             )
         }
         ShareContextBox(settings.shareProviderContext ?: true, enabled = !state.saving) { state.save(AiSettingsPatch.shareProviderContext(it)) }
+        ShareContextBox(
+            settings.recoversLostChats(),
+            enabled = !state.saving,
+            label = ResumeRecoveryCopy.LABEL,
+            help = ResumeRecoveryCopy.DESCRIPTION,
+            tag = "ai-resume-recovery",
+        ) { state.save(AiSettingsPatch.resumeRecovery(it)) }
+        MemoryGuardSettings.fields.forEach { field ->
+            val current = MemoryGuardSettings.current(settings, field)
+            val text = rememberFieldText(state.revision, MemoryGuardSettings.format(current))
+            TextSetting(
+                field.label,
+                text,
+                "",
+                if (field.step < 1) InputKind.Decimal else InputKind.Integer,
+                help = field.description,
+                tag = field.tag,
+            ) { typed ->
+                val n = MemoryGuardSettings.typed(typed, field)
+                text.state.setTextAndPlaceCursorAtEnd(MemoryGuardSettings.format(n ?: current))
+                if (n != null && n != current) state.save(AiSettingsPatch.memoryGuard(field.key, MemoryGuardSettings.wire(field, n)))
+            }
+        }
         if (providerTabs.size > 1) ProviderTabs(providerTabs, activeTab) { state.activeTab = it }
         // Each provider's fields are its own: read again from its settings when its tab opens.
         key(activeTab) {
@@ -612,6 +639,7 @@ private fun TextSetting(
     kind: InputKind,
     help: String? = null,
     below: (@Composable () -> Unit)? = null,
+    tag: String? = null,
     onBlur: (String) -> Unit,
 ) {
     val target = rememberLabelTarget()
@@ -619,6 +647,7 @@ private fun TextSetting(
         FormInput(
             field.state,
             placeholder,
+            modifier = if (tag != null) Modifier.testTag(tag) else Modifier,
             kind = kind,
             label = target,
             onFocusChanged = { now ->
@@ -668,7 +697,15 @@ private fun SwitchRow(label: String, help: String, checked: Boolean, onChange: (
 
 /** `flex items-start justify-between gap-3 rounded-md border border-border p-3`: sharing rules and memory between providers. */
 @Composable
-private fun ShareContextBox(checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+private fun ShareContextBox(
+    checked: Boolean,
+    enabled: Boolean,
+    label: String = "Share rules and memory between providers",
+    help: String = "Share project rules and memory, plus global instruction files, across providers. " +
+        "Applies from the next project-chat message. Turning off keeps context already sent.",
+    tag: String? = null,
+    onChange: (Boolean) -> Unit,
+) {
     val tokens = LocalPpmTokens.current
     val target = rememberLabelTarget()
     val shape = RoundedCornerShape(8.dp)
@@ -679,13 +716,12 @@ private fun ShareContextBox(checked: Boolean, enabled: Boolean, onChange: (Boole
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         CssColumn(Modifier.weight(1f, fill = false).padding(end = 12.dp), gap = 4.dp, top = 12.dp, bottom = 12.dp, exact = exact) {
-            FieldLabel("Share rules and memory between providers", target = target)
-            HelpText(
-                "Share project rules and memory, plus global instruction files, across providers. " +
-                    "Applies from the next project-chat message. Turning off keeps context already sent.",
-            )
+            FieldLabel(label, target = target)
+            HelpText(help)
         }
-        Box(Modifier.padding(top = 12.dp)) { PpmSwitch(checked, onChange, enabled = enabled, label = target) }
+        Box(Modifier.padding(top = 12.dp).then(if (tag != null) Modifier.testTag(tag) else Modifier)) {
+            PpmSwitch(checked, onChange, enabled = enabled, label = target)
+        }
     }
 }
 

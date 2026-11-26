@@ -29,11 +29,16 @@ enum class SessionPhase(val wire: String) {
  * How the last turn ended, when an error ended it. No transcript records it, so it is kept
  * apart from the messages and survives a history reload.
  */
-data class TurnStop(val message: String, val subtype: String? = null) {
+data class TurnStop(
+    val message: String,
+    val subtype: String? = null,
+    /** When the turn ended (epoch ms): a note put away is put away for this stop only. */
+    val at: Long? = null,
+) {
     companion object {
         fun from(json: JsonElement?): TurnStop? {
             val message = json["message"].string ?: return null
-            return TurnStop(message, json["subtype"].string)
+            return TurnStop(message, json["subtype"].string, json["at"].long)
         }
     }
 }

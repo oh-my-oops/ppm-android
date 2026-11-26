@@ -320,6 +320,9 @@ fun PhoneAiProviderPage(
             onSaveLeftoverIdleMinutes = { minutes ->
                 savePatch(AiSettingsPatch.leftoverIdleMinutes(minutes)) { it.copy(leftoverProcessesIdleMinutes = minutes) }
             },
+            moreSettings = settings?.let { loaded ->
+                { PhoneRecoveryAndMemoryCards(loaded) { patch, local -> savePatch(patch, local) } }
+            },
         )
     }
 }
@@ -371,6 +374,8 @@ fun PhoneAiProviderContent(
     /** `leftover_processes_idle_minutes`, for every provider; null hides the field. */
     leftoverIdleMinutes: Int? = null,
     onSaveLeftoverIdleMinutes: (Int) -> Unit = {},
+    /** The cards after it: lost-chat recovery and the memory guard ([PhoneRecoveryAndMemoryCards]). */
+    moreSettings: (@Composable () -> Unit)? = null,
     /** Opens the provider's other settings (keys, budgets, MCP, teams, instructions); null leaves the row out. */
     onOpenAllSettings: (() -> Unit)? = null,
 ) {
@@ -605,6 +610,8 @@ fun PhoneAiProviderContent(
                 }
             }
         }
+
+        moreSettings?.invoke()
 
         // The provider's other settings, one level down.
         if (onOpenAllSettings != null) {

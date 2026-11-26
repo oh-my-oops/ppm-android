@@ -735,7 +735,13 @@ private fun PhoneChatBanners(
         }
     }
     if (stop != null) {
-        TurnStopBar(stop, onContinue = { chat.send(CONTINUE_AFTER_STOP, TurnOptions(permissionMode = tab.permissionMode?.value)) })
+        TurnStopBar(
+                            stop,
+                            onContinue = { chat.send(CONTINUE_AFTER_STOP, TurnOptions(permissionMode = tab.permissionMode?.value)) },
+                            onNewChat = { model.newChat(providerId = tab.providerId) },
+                            onOpenAccounts = { model.openSettings("accounts") },
+                            onOpenRecoverySettings = { model.openSettings("ai") },
+                        )
     }
     if (mcpNeedsAuth.any { it !in model.mcpSignInDismissed }) {
         McpSignInBar(

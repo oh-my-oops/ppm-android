@@ -87,6 +87,7 @@ import com.hienlh.ppm.design.webTitle
 import com.hienlh.ppm.protocol.ChatQuestions
 import com.hienlh.ppm.protocol.Question
 import com.hienlh.ppm.protocol.TurnStop
+import com.hienlh.ppm.protocol.TurnStops
 import com.hienlh.ppm.protocol.array
 import com.hienlh.ppm.protocol.get
 import com.hienlh.ppm.protocol.TurnUsage
@@ -274,6 +275,7 @@ fun AssistantBlocks(blocks: List<ChatBlock>, live: Boolean, actions: MessageActi
                     }
                     is ChatBlock.Error -> InlineError(block.message)
                     // The web quotes it into the answer as markdown of its own.
+                    is ChatBlock.Recovered -> SessionRecoveredNotice(block.event)
                     is ChatBlock.Retry -> CssColumn {
                         val quote = "> ↻ ${block.reason} — retrying with **${block.accountLabel}**..."
                         WithoutOnCopy(MARKDOWN_MARKS) { SelectableMarkdown(quote, streaming = false) }
@@ -507,14 +509,63 @@ fun ThinkingIndicator(label: String, elapsed: Int, waiting: Boolean, connecting:
 /** What Continue sends — the wording PPM's own retry uses for a turn cut short. */
 const val CONTINUE_AFTER_STOP = "Continue from where you left off."
 
-/** Why the last turn ended, when an error ended it, with a way to go on (`TurnStopBar`). */
+/**
+ * Why the last turn ended, when an error ended it, with a way to go on (`TurnStopBar`). Two stops
+ * get their own way out: when Claude Code no longer has the conversation, Continue would only fail
+ * again, so it is a note offering a fresh start or a new chat ([SessionMissingNote]); when the
+ * Claude CLI is signed out, Accounts sits beside Continue, which works again once someone signs in.
+ */
 @Composable
-fun TurnStopBar(stop: TurnStop, onContinue: () -> Unit, modifier: Modifier = Modifier) {
+fun TurnStopBar(
+    stop: TurnStop,
+    onContinue: () -> Unit,
+    modifier: Modifier = Modifier,
+    /** Opens a new chat tab: offered when Claude Code no longer has this conversation. */
+    onNewChat: (() -> Unit)? = null,
+    /** Opens Settings → Accounts: offered when the Claude CLI is signed out. */
+    onOpenAccounts: (() -> Unit)? = null,
+    /** Opens Settings → AI Provider: offered when recovery was off and would have kept this chat. */
+    onOpenRecoverySettings: (() -> Unit)? = null,
+) {
+    // "Start fresh here" only puts the note away: the server already reset the session, so the
+    // next message starts a new one. Keyed by the stop, so a later stop shows again.
+    var dismissed by remember { mutableStateOf<TurnStop?>(null) }
+    if (dismissed == stop) return
+    if (TurnStops.isSessionMissing(stop)) {
+        SessionMissingNote(stop, onStartFresh = { dismissed = stop }, onNewChat = onNewChat, onOpenRecoverySettings = onOpenRecoverySettings, modifier = modifier)
+        return
+    }
     val tokens = LocalPpmTokens.current
     val mobile = LocalPpmMobile.current
     // `text-xs max-md:text-sm leading-snug`.
     val size = if (mobile) 14f else 12f
     val (title, detail) = PpmFormat.turnStop(stop.message, stop.subtype)
+    val signedOut = TurnStops.isCliSignedOut(stop) && onOpenAccounts != null
+    @Composable
+    fun StopButton(label: String, icon: ProductIcon, tag: String, buttonModifier: Modifier, onClick: () -> Unit) {
+        val shape = RoundedCornerShape(4.dp)
+        Row(
+            buttonModifier
+                .heightIn(min = if (mobile) 44.dp else 0.dp)
+                .clip(shape)
+                .background(tokens.bgSolid.color)
+                .ppmClickable(pressedColor = tokens.panel.color, hoverColor = tokens.panel.color, onClick = onClick)
+                .cssBorder(tokens.border.color, shape)
+                .padding(horizontal = if (mobile) 16.dp else 10.dp, vertical = 6.dp)
+                .testTag(tag),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        ) {
+            PpmIcon(icon, 14.dp, tokens.text.color)
+            // Outside the `leading-snug` block: the bar's own line, `text-xs` 16, `text-sm` 20.
+            BasicText(label, style = ppmText(size, FontWeight.Medium, lineHeight = if (mobile) 20f else 16f).copy(color = tokens.text.color))
+        }
+    }
+    @Composable
+    fun Buttons(each: Modifier) {
+        if (signedOut) StopButton("Accounts", ProductIcon.KeyRound, "turn-stop-accounts", each) { onOpenAccounts?.invoke() }
+        StopButton("Continue", ProductIcon.Play, "turn-stop-continue", each, onContinue)
+    }
     Column(modifier.fillMaxWidth().background(tokens.error.opacity(0.1).color).cssBorder(tokens.error.opacity(0.2).color, sides = CssSides.Top)) {
         Row(
             Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
@@ -532,21 +583,12 @@ fun TurnStopBar(stop: TurnStop, onContinue: () -> Unit, modifier: Modifier = Mod
                     )
                 }
             }
-            val shape = RoundedCornerShape(4.dp)
-            Row(
-                Modifier
-                    .heightIn(min = if (mobile) 44.dp else 0.dp)
-                    .clip(shape)
-                    .background(tokens.bgSolid.color)
-                    .ppmClickable(pressedColor = tokens.panel.color, hoverColor = tokens.panel.color, onClick = onContinue)
-                    .cssBorder(tokens.border.color, shape)
-                    .padding(horizontal = if (mobile) 16.dp else 10.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                PpmIcon(ProductIcon.Play, 14.dp, tokens.text.color)
-                // Outside the `leading-snug` block: the bar's own line, `text-xs` 16, `text-sm` 20.
-                BasicText("Continue", style = ppmText(size, FontWeight.Medium, lineHeight = if (mobile) 20f else 16f).copy(color = tokens.text.color))
+            // A phone with two buttons gives them a row of their own (`max-md:w-full`, each `flex-1`).
+            if (!(mobile && signedOut)) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { Buttons(Modifier) }
+        }
+        if (mobile && signedOut) {
+            Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Buttons(Modifier.weight(1f))
             }
         }
     }

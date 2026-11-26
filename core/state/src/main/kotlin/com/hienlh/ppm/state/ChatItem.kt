@@ -41,6 +41,12 @@ sealed interface ChatBlock {
 
     /** The turn going on with another account (`account_retry`), which the web quotes into the answer. */
     data class Retry(val reason: String, val accountLabel: String) : ChatBlock
+
+    /**
+     * Claude Code no longer had the chat, so PPM started a new Claude session in it with what it kept
+     * (`session_recovered`): a quiet note at the head of the answer.
+     */
+    data class Recovered(val event: ChatEvent.SessionRecovered) : ChatBlock
 }
 
 /** One message as the chat shows it. */
@@ -185,6 +191,7 @@ class TurnBuilder(
                 )
             }
             is ChatEvent.AccountRetry -> list += ChatBlock.Retry(event.reason ?: "Auth failed", event.accountLabel ?: "another account")
+            is ChatEvent.SessionRecovered -> list += ChatBlock.Recovered(event)
             is ChatEvent.SubagentStatus -> setBgStatus(event.toolUseId, event.status)
             is ChatEvent.Done, is ChatEvent.SessionMigrated, is ChatEvent.StatusUpdate, is ChatEvent.AccountInfo, is ChatEvent.BashOutput,
             is ChatEvent.TeamDetected, is ChatEvent.TeamInbox, is ChatEvent.Other -> Unit
