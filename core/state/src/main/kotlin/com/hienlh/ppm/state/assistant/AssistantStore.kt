@@ -8,6 +8,8 @@ import com.hienlh.ppm.client.assistantBasics
 import com.hienlh.ppm.client.assistantCards
 import com.hienlh.ppm.client.assistantMainSession
 import com.hienlh.ppm.client.assistantOpenCards
+import com.hienlh.ppm.client.assistantSettings
+import com.hienlh.ppm.client.patchAssistantSettings
 import com.hienlh.ppm.client.assistantTelegram
 import com.hienlh.ppm.client.assistantWaiting
 import com.hienlh.ppm.client.chooseAssistantCardOption
@@ -16,16 +18,21 @@ import com.hienlh.ppm.client.dismissAssistantCard
 import com.hienlh.ppm.client.managerChats
 import com.hienlh.ppm.client.okAssistantCard
 import com.hienlh.ppm.client.replyToAssistantCard
+import com.hienlh.ppm.client.restoreAssistantCard
 import com.hienlh.ppm.client.setAssistantMainSession
 import com.hienlh.ppm.client.setTelegramQuiet
+import com.hienlh.ppm.protocol.ASSISTANT_PERMISSION_MODE_EVENT
 import com.hienlh.ppm.protocol.AssistantCard
+import com.hienlh.ppm.protocol.assistantPermissionMode
 import com.hienlh.ppm.protocol.AssistantTelegram
 import com.hienlh.ppm.protocol.AssistantWaiting
+import com.hienlh.ppm.protocol.CardVoiceRoute
 import com.hienlh.ppm.protocol.InlineImage
 import com.hienlh.ppm.protocol.MainSessionRef
 import com.hienlh.ppm.protocol.ManagerChatSummary
 import com.hienlh.ppm.protocol.bool
 import com.hienlh.ppm.protocol.get
+import com.hienlh.ppm.protocol.string
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -35,6 +42,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /**
  * What the user picked on each waiting decision, and how each send went (`decision-set-store.ts`).
@@ -79,6 +88,11 @@ data class AssistantView(
     /** A card the Waiting chip, a count or a stub asked to be shown; [jumpNonce] moves each time. */
     val jumpCardId: String? = null,
     val jumpNonce: Int = 0,
+    /**
+     * The Assistant's permission mode (`useAssistantPermissionMode`): `full`, `ask`, `unset` while
+     * the user has not chosen (the server asks then), null while it is read.
+     */
+    val permissionMode: String? = null,
 ) {
     /** The name in the window's head: the persona's, else "Assistant". */
     val shortName: String get() = name ?: "Assistant"
@@ -130,7 +144,35 @@ class AssistantStore(
         }.invokeOnCompletion { if (!_view.value.mainLoaded) _view.update { it.copy(mainLoaded = true) } }
         launchQuiet { val telegram = api.assistantTelegram(); _view.update { it.copy(telegram = telegram) } }
         launchQuiet { val name = api.assistantBasics().name; _view.update { it.copy(name = name) } }
+        refreshPermissionMode()
     }
+
+    /** Reads Full or Ask again: after a reconnect, or once the "new features" question was answered. */
+    fun refreshPermissionMode() = launchQuiet {
+        try {
+            val mode = api.assistantSettings().settings.permissionMode
+            _view.update { it.copy(permissionMode = mode) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _view.update { it.copy(permissionMode = it.permissionMode ?: "unset") }
+            throw e
+        }
+    }
+
+    /** Switches Full or Ask; null when it went, else the server's sentence. */
+    suspend fun setPermissionMode(mode: String): String? = try {
+        val saved = api.patchAssistantSettings(buildJsonObject { put("permission_mode", mode) }).settings.permissionMode
+        _view.update { it.copy(permissionMode = saved) }
+        null
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        e.message ?: e.toString()
+    }
+
+    /** What Settings just saved (its own mode buttons). */
+    fun notePermissionMode(mode: String) = _view.update { it.copy(permissionMode = mode) }
 
     fun refreshManagers() = launchQuiet { val managers = api.managerChats(); _view.update { it.copy(managers = managers) } }
 
@@ -185,7 +227,12 @@ class AssistantStore(
     /** One `assistant:*` frame of `/ws/global`. */
     fun handleEvent(type: String, frame: JsonElement) {
         when (type) {
-            "assistant:card" -> AssistantCard.from(frame["card"])?.let(::take)
+            "assistant:card" -> AssistantCard.from(frame["card"])?.let { card ->
+                // A card shown as waiting that its author just withdrew: said once, with Undo.
+                val wasWaiting = _view.value.open.orEmpty().any { it.id == card.id }
+                take(card)
+                if (wasWaiting && card.withdrawal != null && withdrawalsSaid.add(card.id)) onWithdrawn?.invoke(card)
+            }
             "assistant:waiting_changed" -> {
                 val counts = AssistantWaiting.from(frame)
                 _view.update { it.copy(waiting = counts) }
@@ -197,6 +244,7 @@ class AssistantStore(
             "assistant:telegram_quiet_changed" -> frame["on"].bool?.let { on ->
                 _view.update { v -> v.copy(telegram = (v.telegram ?: AssistantTelegram(false, false, false)).copy(quietWhileInPpm = on)) }
             }
+            ASSISTANT_PERMISSION_MODE_EVENT -> _view.update { it.copy(permissionMode = assistantPermissionMode(frame["mode"].string)) }
             "assistant:telegram_binding_changed" -> launchQuiet { val telegram = api.assistantTelegram(); _view.update { it.copy(telegram = telegram) } }
         }
     }
@@ -216,7 +264,14 @@ class AssistantStore(
 
     // Answers. Each returns null when it went, else the server's sentence.
 
-    suspend fun answer(card: AssistantCard, allow: Boolean): String? = act { api.answerAssistantCard(card.id, allow) }
+    suspend fun answer(card: AssistantCard, allow: Boolean, remember: Boolean = false): String? = act { api.answerAssistantCard(card.id, allow, remember) }
+
+    /** Brings back a card its author withdrew (Restore, the toast's Undo). */
+    suspend fun restore(cardId: String): String? = act { api.restoreAssistantCard(cardId) }
+
+    /** Told once per card when a card shown as waiting is withdrawn by its author (`announceWithdrawal`). */
+    var onWithdrawn: ((AssistantCard) -> Unit)? = null
+    private val withdrawalsSaid = java.util.Collections.synchronizedSet(HashSet<String>())
 
     suspend fun answerQuestions(card: AssistantCard, answers: Map<String, List<String>>): String? =
         act { api.answerAssistantQuestions(card.id, answers) }
@@ -259,6 +314,9 @@ class AssistantStore(
         override suspend fun choose(cardId: String, optionId: String) = api.chooseAssistantCardOption(cardId, optionId).card
         override suspend fun reply(cardId: String, text: String, confirmAge: Boolean, images: List<InlineImage>) =
             api.replyToAssistantCard(cardId, text, images = images, confirmAge = confirmAge).card
+
+        override suspend fun replySpoken(cardId: String, text: String, confirmAge: Boolean, voice: CardVoiceRoute) =
+            api.replyToAssistantCard(cardId, text, confirmAge = confirmAge, voice = voice).card
     }
 
     // The reply bar
@@ -266,15 +324,18 @@ class AssistantStore(
     fun replyTo(card: AssistantCard?) = _view.update { it.copy(replyTarget = card) }
 
     /** The reply bar's send: [force] once the user confirmed the server's question. */
-    suspend fun sendReply(text: String, force: Boolean, images: List<InlineImage> = emptyList()): SendOutcome {
+    suspend fun sendReply(text: String, force: Boolean, images: List<InlineImage> = emptyList(), voice: CardVoiceRoute? = null): SendOutcome {
         val card = _view.value.replyTarget ?: return SendOutcome.Failed("No card to reply to.", null)
-        return sendReplyTo(card, text, force, images)
+        return sendReplyTo(card, text, force, images, voice)
     }
 
-    /** A reply to [card] from a bar of its own (a manager chat's, under the card). */
-    suspend fun sendReplyTo(card: AssistantCard, text: String, force: Boolean, images: List<InlineImage> = emptyList()): SendOutcome {
+    /**
+     * A reply to [card] from a bar of its own (a manager chat's, under the card). With [voice] the
+     * reply was spoken: [text] is its transcript, and nothing typed goes beside it.
+     */
+    suspend fun sendReplyTo(card: AssistantCard, text: String, force: Boolean, images: List<InlineImage> = emptyList(), voice: CardVoiceRoute? = null): SendOutcome {
         return try {
-            val press = api.replyToAssistantCard(card.id, text, force = force, images = images)
+            val press = api.replyToAssistantCard(card.id, text, force = force, images = if (voice != null) emptyList() else images, voice = voice)
             press.card?.let(::take)
             _view.update { if (it.replyTarget?.id == card.id) it.copy(replyTarget = null) else it }
             SendOutcome.Sent(press.card)

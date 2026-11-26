@@ -83,6 +83,15 @@ class AssistantApiTest {
     }
 
     @Test
+    fun `a spoken reply names its recording with the upload receipt`() = withServer(ok("""{"card":$card,"to":"manager"}""")) { server, api ->
+        api.replyToAssistantCard("c1", "said words", voice = com.hienlh.ppm.protocol.CardVoiceRoute("/u/voice-a.webm", 3.5, "rc"))
+        val body = WireJson.parse(server.takeRequest().body!!.utf8())
+        assertEquals("said words", body["text"].string)
+        assertEquals(WireJson.parse("""{"path":"/u/voice-a.webm","durationSec":3.5,"receipt":"rc"}"""), body["voice"])
+        assertNull(body["images"])
+    }
+
+    @Test
     fun `a refused reply carries the question and the card as it is now`() = withServer(
         MockResponse.Builder().code(409).body("""{"ok":false,"error":"Stale","data":{"question":"Send anyway?","card":$card}}""").build(),
     ) { _, api ->

@@ -15,8 +15,16 @@ import kotlinx.serialization.json.put
  * /api/sessions-collab/approvals/:requestId` (`answerCollabApproval`). A 404 once the card no
  * longer waits, a 400 for an answer its kind does not offer.
  */
-suspend fun ApiClient.answerCollabApproval(requestId: String, answer: SessionCollabAnswer) {
-    call("POST", "/api/sessions-collab/approvals/${ApiClient.escape(requestId)}", body = buildJsonObject { put("answer", answer.wire) })
+suspend fun ApiClient.answerCollabApproval(requestId: String, answer: SessionCollabAnswer, remember: Boolean = false) {
+    call(
+        "POST",
+        "/api/sessions-collab/approvals/${ApiClient.escape(requestId)}",
+        body = buildJsonObject {
+            put("answer", answer.wire)
+            // "Allow & remember": also approve this kind by itself next time, in this project.
+            if (remember) put("remember", true)
+        },
+    )
 }
 
 /**

@@ -35,6 +35,8 @@ data class ApprovalRequest(
     val summary: ApprovalSummary? = null,
     /** A Claude tool card: what "Allow for this chat / Always in this project" would allow. */
     val rule: ApprovalRule? = null,
+    /** What "Allow & remember" would remember, worked out by the server; null when it offers nothing. */
+    val remember: ApprovalRemember? = null,
 ) {
     /** The questions of an `AskUserQuestion` request. */
     val questions: List<Question>
@@ -46,6 +48,7 @@ data class ApprovalRequest(
             return ApprovalRequest(
                 requestId, json["tool"].string ?: "unknown", json["input"] ?: JsonNull, json["approved"].bool,
                 ApprovalSummary.from(json["summary"]), ApprovalRule.from(json["rule"]),
+                ApprovalRemember.from(json["remember"]),
             )
         }
     }
@@ -61,6 +64,16 @@ data class ApprovalRule(val label: String, val project: Boolean) {
         fun from(json: JsonElement?): ApprovalRule? {
             val label = json["label"].string ?: return null
             return ApprovalRule(label, json["project"].bool == true)
+        }
+    }
+}
+
+/** What "Allow & remember" on a card would remember (`CardRememberOffer`), and whether the card suggests it. */
+data class ApprovalRemember(val label: String, val suggest: Boolean) {
+    companion object {
+        fun from(json: JsonElement?): ApprovalRemember? {
+            val label = json["label"].string?.takeIf { it.isNotEmpty() } ?: return null
+            return ApprovalRemember(label, json["suggest"].bool == true)
         }
     }
 }
@@ -168,6 +181,9 @@ sealed interface ChatEvent {
      */
     data class SessionRecovered(val turns: Int, val omittedTurns: Int, val entries: List<ResumeHandoffEntry>) : ChatEvent
 
+    /** A rule the user made approved a request in place of a card (`remembered-approvals/`). */
+    data class AutoApproved(val requestId: String, val tool: String, val ruleId: String, val label: String) : ChatEvent
+
     /** Anything else (`team_updated`, …): nothing the chat shows. */
     data class Other(val type: String) : ChatEvent
 
@@ -191,6 +207,9 @@ sealed interface ChatEvent {
                 "approval_request" -> ApprovalRequest.from(json)?.let(::Approval) ?: Other(type)
                 "error" -> Error(json["message"].string ?: "Unknown error", parent)
                 "done" -> Done(json["lastMessageUuid"].string, TurnUsage.from(json["usage"]), parent, json["contextWindowPct"].double?.let { Math.round(it).toInt() })
+                "auto_approved" -> json["label"].string?.takeIf { it.isNotEmpty() }
+                    ?.let { AutoApproved(json["requestId"].string.orEmpty(), json["tool"].string.orEmpty(), json["ruleId"].string.orEmpty(), it) }
+                    ?: Other(type)
                 "account_retry" -> AccountRetry(json["reason"].string, json["accountLabel"].string, json["accountId"].string)
                 "status_update" -> StatusUpdate(json["message"].string ?: "", json["accountLabel"].string)
                 "account_info" -> AccountInfo(json["accountId"].string, json["accountLabel"].string)

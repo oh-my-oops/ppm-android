@@ -1,6 +1,10 @@
 package com.hienlh.ppm.app.ui.settings.vault
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,6 +47,10 @@ import com.hienlh.ppm.chat.VaultCheckRow
 import com.hienlh.ppm.chat.copySensitive
 import com.hienlh.ppm.chat.rememberNow
 import com.hienlh.ppm.client.ApiClient
+import com.hienlh.ppm.client.VaultFileContent
+import com.hienlh.ppm.client.vaultDeleteFile
+import com.hienlh.ppm.client.vaultOpenFile
+import com.hienlh.ppm.client.vaultRenameFile
 import com.hienlh.ppm.client.VaultFailure
 import com.hienlh.ppm.client.vaultCountdown
 import com.hienlh.ppm.client.vaultDeleteItem
@@ -58,9 +66,13 @@ import com.hienlh.ppm.design.LocalPpmTokens
 import com.hienlh.ppm.design.PpmIcon
 import com.hienlh.ppm.design.ProductIcon
 import com.hienlh.ppm.design.cssBorder
+import com.hienlh.ppm.design.cssScrollY
 import com.hienlh.ppm.design.ppmClickable
 import com.hienlh.ppm.design.ppmText
+import com.hienlh.ppm.protocol.VAULT_DELETE_TIER_BACKUP_NOTE
+import com.hienlh.ppm.protocol.VAULT_FILE_PREVIEW_MS
 import com.hienlh.ppm.protocol.VAULT_HISTORY_LIMIT
+import com.hienlh.ppm.protocol.VaultAttachmentMeta
 import com.hienlh.ppm.protocol.VAULT_REVEAL_MS
 import com.hienlh.ppm.protocol.VaultItemMeta
 import com.hienlh.ppm.protocol.VaultKinds
@@ -70,7 +82,9 @@ import com.hienlh.ppm.protocol.VaultTiers
 import com.hienlh.ppm.state.vault.vaultAsksFirst
 import com.hienlh.ppm.state.vault.vaultDeleteTierAcknowledge
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -137,6 +151,32 @@ fun VaultSettingsSection(model: AppModel) {
     var enableTier by remember { mutableStateOf<String?>(null) }
     var passwordTier by remember { mutableStateOf<String?>(null) }
     var revealed by remember { mutableStateOf<VaultRevealed?>(null) }
+    var upload by remember { mutableStateOf<VaultFileUpload?>(null) }
+    var viewing by remember { mutableStateOf<VaultFileView?>(null) }
+    var renaming by remember { mutableStateOf<VaultAttachmentMeta?>(null) }
+    // A file being saved: held only until the user has picked where it goes.
+    var pendingSave by remember { mutableStateOf<VaultFileContent?>(null) }
+    val context = LocalContext.current
+    val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
+        val content = pendingSave
+        pendingSave = null
+        if (uri != null && content != null) {
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) { context.contentResolver.openOutputStream(uri)?.use { it.write(content.bytes) } ?: error("Could not save the file.") }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    model.toast(ErrorToastMessage("Could not save the file", e.message))
+                } finally {
+                    content.bytes.fill(0)
+                }
+            }
+        } else {
+            content?.bytes?.fill(0)
+        }
+    }
+    var marked by remember { mutableStateOf<String?>(null) }
     var loads by remember { mutableStateOf(0) }
     LaunchedEffect(api, loads) {
         try {
@@ -149,6 +189,18 @@ fun VaultSettingsSection(model: AppModel) {
         }
     }
     val done: () -> Unit = { loads++ }
+    // An address that named an item (`/?openVault=<id>`): taken once the list is in.
+    val focusId = VaultFocus.itemId
+    LaunchedEffect(data != null, focusId) {
+        if (data == null || focusId == null) return@LaunchedEffect
+        VaultFocus.itemId = null
+        marked = focusId
+    }
+    LaunchedEffect(marked) {
+        if (marked == null) return@LaunchedEffect
+        kotlinx.coroutines.delay(4_000)
+        marked = null
+    }
     val now = rememberNow(data != null)
     val current = data
     if (current == null) {
@@ -193,6 +245,54 @@ fun VaultSettingsSection(model: AppModel) {
         move = VaultMove(item, status.secure.enabled, status.sealed.enabled, secureOpen)
     }
 
+    fun fileActions(tier: String) = VaultFileActions(
+        onPreview = { file ->
+            act(
+                tier,
+                VaultPrompt(
+                    title = "Open “${file.label}”",
+                    description = "Shown on this device for ${VAULT_FILE_PREVIEW_MS / 1000} seconds. No AI sees it.",
+                    confirmLabel = "Open",
+                    action = { pw ->
+                        val content = api.vaultOpenFile(file.id, pw)
+                        viewing = VaultFileView(file, content.bytes, content.fileName, System.currentTimeMillis() + VAULT_FILE_PREVIEW_MS)
+                    },
+                ),
+                confirm = false,
+            )
+        },
+        onDownload = { file ->
+            act(
+                tier,
+                VaultPrompt(
+                    title = "Download “${file.label}”",
+                    description = "The file is saved decrypted to this device's downloads.",
+                    confirmLabel = "Download",
+                    action = { pw ->
+                        val content = api.vaultOpenFile(file.id, pw, download = true)
+                        pendingSave = content
+                        saver.launch(content.fileName)
+                    },
+                ),
+                confirm = tier == VaultTiers.SEALED,
+            )
+        },
+        onRename = { file -> renaming = file },
+        onDelete = { file ->
+            act(
+                tier,
+                VaultPrompt(
+                    title = "Delete “${file.label}”?",
+                    description = "Deleted files stay in older backups until they expire.",
+                    confirmLabel = "Delete",
+                    danger = true,
+                    action = { pw -> api.vaultDeleteFile(file.id, pw) },
+                ),
+                confirm = true,
+            )
+        },
+    )
+
     Column(Modifier.fillMaxWidth().testTag("vault-settings"), verticalArrangement = Arrangement.spacedBy(24.dp)) {
         BasicText(
             "Personal details the AI may need, kept in three tiers. The Secure and Sealed tiers are encrypted under passwords of their own, " +
@@ -208,6 +308,7 @@ fun VaultSettingsSection(model: AppModel) {
                     onEdit = { itemEdit = VaultItemEdit(VaultTiers.PUBLIC, item, current.publicValues[item.id], askPassword = false) },
                     onMove = { moveItem(item) },
                     onDelete = { deleteItem(item) },
+                    marked = marked == item.id,
                 )
             }
             CardButton("Add", { itemEdit = VaultItemEdit(VaultTiers.PUBLIC, askPassword = false) }, icon = ProductIcon.Plus, variant = CardButtonVariant.PRIMARY)
@@ -267,6 +368,9 @@ fun VaultSettingsSection(model: AppModel) {
                         onEdit = { itemEdit = VaultItemEdit(tier, item, askPassword = vaultAsksFirst(tier, secureOpen)) },
                         onMove = { moveItem(item) },
                         onDelete = { deleteItem(item) },
+                        onAddFile = { upload = VaultFileUpload(item, askPassword = vaultAsksFirst(tier, secureOpen)) },
+                        fileActions = fileActions(tier),
+                        marked = marked == item.id,
                     )
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -277,7 +381,7 @@ fun VaultSettingsSection(model: AppModel) {
                         {
                             prompt = VaultPrompt(
                                 title = "Delete the ${VaultTiers.label(tier)} tier?",
-                                description = "The tier is turned off and every item in it is deleted. Deleted items stay in older backups until they expire.",
+                                description = "The tier is turned off and every item and file in it is deleted. $VAULT_DELETE_TIER_BACKUP_NOTE",
                                 confirmLabel = "Delete tier",
                                 danger = true,
                                 tier = tier,
@@ -298,6 +402,34 @@ fun VaultSettingsSection(model: AppModel) {
     move?.let { VaultMoveDialog(api, it, onClose = { move = null }, onDone = done) }
     enableTier?.let { VaultEnableTierDialog(api, it, onClose = { enableTier = null }, onDone = done) }
     passwordTier?.let { VaultChangePasswordDialog(api, it, onClose = { passwordTier = null }, onDone = done) }
+    upload?.let { VaultFileUploadDialog(api, it, onClose = { upload = null }, onDone = done) }
+    viewing?.let { v ->
+        VaultFileViewer(v, onClose = { viewing = null }) {
+            viewing = null
+            pendingSave = VaultFileContent(v.bytes, v.fileName, v.file.type)
+            saver.launch(v.fileName)
+        }
+    }
+    renaming?.let { file ->
+        VaultRenameFileDialog(file, onClose = { renaming = null }) { label ->
+            val tier = current.items.firstOrNull { it.id == file.itemId }?.tier
+            if (tier != null && tier != VaultTiers.PUBLIC) {
+                act(
+                    tier,
+                    VaultPrompt(title = "Rename “${file.label}”", confirmLabel = "Rename", action = { pw -> api.vaultRenameFile(file.id, label, pw) }),
+                    confirm = false,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * The vault item a link asked Settings → Vault to show (`useVaultFocusStore`, `/?openVault=<id>`):
+ * the pane brings it into view, marks it for a moment, then clears it. An item id only, never a value.
+ */
+object VaultFocus {
+    var itemId by mutableStateOf<String?>(null)
 }
 
 /** A tier's heading and what it is for (`SectionHeader`), then its body. */
@@ -380,6 +512,11 @@ private fun VaultItemRow(
     onEdit: () -> Unit,
     onMove: () -> Unit,
     onDelete: () -> Unit,
+    /** Secure and Sealed items only: attach a photo or PDF. */
+    onAddFile: (() -> Unit)? = null,
+    fileActions: VaultFileActions? = null,
+    /** The item a link named: brought into view and ringed for a moment. */
+    marked: Boolean = false,
 ) {
     val tokens = LocalPpmTokens.current
     val context = LocalContext.current
@@ -400,19 +537,30 @@ private fun VaultItemRow(
                 maxLines = 1,
             )
             BasicText("Updated ${vaultUpdated(item.updatedAt)}", style = vaultSmall.copy(color = tokens.text3.color))
-            if (shown != null) {
-                Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SelectionContainer(Modifier.weight(1f)) {
-                        BasicText(
-                            shown,
-                            Modifier.testTag("vault-value-${item.id}").background(tokens.panel2.color, RoundedCornerShape(4.dp)).padding(horizontal = 8.dp, vertical = 4.dp),
-                            ppmText(12f, kind = FontKind.MONO, lineHeight = 16f).copy(color = tokens.text.color),
-                        )
-                    }
-                    if (showing) BasicText(vaultCountdown(revealed!!.until - now), style = ppmText(11f, kind = FontKind.MONO).copy(color = tokens.text3.color))
+            if (item.attachments.isNotEmpty()) {
+                Row(Modifier.testTag("vault-file-count"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    PpmIcon(ProductIcon.Paperclip, 12.dp, tokens.text3.color)
+                    BasicText(item.attachments.size.toString(), style = vaultSmall.copy(color = tokens.text3.color))
                 }
             }
         }
+    }
+    // Below the row, the whole width: a value of many lines and a file's label need the room.
+    val below: @Composable () -> Unit = {
+        if (shown != null) {
+            Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SelectionContainer(Modifier.weight(1f)) {
+                    BasicText(
+                        shown,
+                        Modifier.testTag("vault-value-${item.id}").fillMaxWidth().heightIn(max = 240.dp)
+                            .background(tokens.panel2.color, RoundedCornerShape(4.dp)).cssScrollY().padding(horizontal = 8.dp, vertical = 4.dp),
+                        ppmText(12f, kind = FontKind.MONO, lineHeight = 16f).copy(color = tokens.text.color),
+                    )
+                }
+                if (showing) BasicText(vaultCountdown(revealed!!.until - now), style = ppmText(11f, kind = FontKind.MONO).copy(color = tokens.text3.color))
+            }
+        }
+        if (fileActions != null) VaultFileList(item.attachments, fileActions)
     }
     val actions: @Composable () -> Unit = {
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -428,19 +576,32 @@ private fun VaultItemRow(
             RowIcon(ProductIcon.Pencil, "Edit", onClick = onEdit)
             RowIcon(ProductIcon.ArrowLeftRight, "Move to another tier", onClick = onMove)
             RowIcon(ProductIcon.Trash2, "Delete", danger = true, onClick = onDelete)
+            if (onAddFile != null) RowIcon(ProductIcon.Paperclip, "Attach a photo or PDF", onClick = onAddFile)
         }
     }
-    val pad = Modifier.fillMaxWidth().testTag("vault-item-${item.id}").padding(horizontal = 16.dp, vertical = 8.dp)
-    if (mobile) {
-        Column(pad, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            body(Modifier.fillMaxWidth())
-            actions()
+    val bring = remember { BringIntoViewRequester() }
+    LaunchedEffect(marked) { if (marked) bring.bringIntoView() }
+    val pad = Modifier
+        .fillMaxWidth()
+        .bringIntoViewRequester(bring)
+        .then(if (marked) Modifier.cssBorder(tokens.accent.color, RoundedCornerShape(6.dp), width = 2.dp) else Modifier)
+        // The outer tag wins, so a marked row answers to "vault-item-marked" while it is marked.
+        .then(if (marked) Modifier.testTag("vault-item-marked") else Modifier)
+        .testTag("vault-item-${item.id}")
+        .padding(horizontal = 16.dp, vertical = 8.dp)
+    Column(pad) {
+        if (mobile) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                body(Modifier.fillMaxWidth())
+                actions()
+            }
+        } else {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                body(Modifier.weight(1f))
+                actions()
+            }
         }
-    } else {
-        Row(pad, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            body(Modifier.weight(1f))
-            actions()
-        }
+        below()
     }
 }
 

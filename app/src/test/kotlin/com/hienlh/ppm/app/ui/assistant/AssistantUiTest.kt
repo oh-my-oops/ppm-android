@@ -353,9 +353,9 @@ class AssistantUiTest {
 
     @Config(qualifiers = PHONE)
     @Test
-    fun `the waiting bar on a phone counts each decision on a 26 dp row and opens a sheet with the count`() {
+    fun `the waiting bar on a phone counts each decision on a 44 dp row and opens a sheet with the count`() {
         checkWaitingBar(mobile = true)
-        composeRule.onNodeWithTag("manager-waiting-toggle").assertHeightIsEqualTo(26.dp)
+        composeRule.onNodeWithTag("manager-waiting-toggle").assertHeightIsEqualTo(44.dp)
         composeRule.onNodeWithTag("manager-waiting-toggle").performClick()
         composeRule.waitUntil(5_000) { composeRule.onAllNodes(hasTestTag("assistant-decision-set"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         // The row's badge and the sheet's head both say 2.
@@ -378,7 +378,7 @@ class AssistantUiTest {
 
     private val chose = card("c1", "needs_decision", payload = """{"options":[{"id":"a","label":"Acme"},{"id":"b","label":"Globex"}]}""")
 
-    /** A card's buttons are the chip row's height on a phone; a card's choices at least 28 dp, 26 on a phone. */
+    /** A card's buttons are the button standard, 28 dp and 26 on a phone; a card's choices at least 28 dp, 26 on a phone. */
     private fun checkCardSizes(mobile: Boolean) {
         val (model, store) = start(listOf(decision))
         composeRule.setContent {
@@ -391,8 +391,8 @@ class AssistantUiTest {
         }
         waitRead(store)
         // OK is filled, with no border: its press area is its whole box.
-        assertEquals(if (mobile) 26.dp else 32.dp, height(composeRule.onNode(hasText("OK") and hasClickAction())))
-        assertEquals(if (mobile) 26.dp else 32.dp, boxHeight(composeRule.onAllNodes(hasText("Reply") and hasClickAction())[0]))
+        assertEquals(if (mobile) 26.dp else 28.dp, height(composeRule.onNode(hasText("OK") and hasClickAction())))
+        assertEquals(if (mobile) 26.dp else 28.dp, boxHeight(composeRule.onAllNodes(hasText("Reply") and hasClickAction())[0]))
         for (id in listOf("a", "b")) {
             val h = boxHeight(composeRule.onNodeWithTag("assistant-card-choice-$id"))
             assertTrue("choice $id $h", h >= (if (mobile) 26.dp else 28.dp) && h < 44.dp)
@@ -400,7 +400,7 @@ class AssistantUiTest {
     }
 
     @Test
-    fun `card buttons on a tablet keep 32 dp and choices are at least 28`() = checkCardSizes(mobile = false)
+    fun `card buttons on a tablet are 28 dp and choices are at least 28`() = checkCardSizes(mobile = false)
 
     @Config(qualifiers = PHONE)
     @Test

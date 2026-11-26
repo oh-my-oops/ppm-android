@@ -4,6 +4,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.hienlh.ppm.app.ui.assistant.announceWithdrawal
 import com.hienlh.ppm.client.ApiClient
 import com.hienlh.ppm.client.assistantBasics
 import com.hienlh.ppm.client.assistantProviders
@@ -96,10 +97,13 @@ class AppAssistant internal constructor(private val model: AppModel) {
         sessions = null
         sessionsSynced = false
         promoting = null
+        next.onWithdrawn = { card -> model.announceWithdrawal(next, card) }
         next.start()
         var first = true
         unsubscribe = listOf(
             events.onAssistantEvent { type, frame -> next.handleEvent(type, frame) },
+            // Answering "PPM has new features" can choose Full or Ask: read it again.
+            events.onFeatureIntrosChanged { _, _ -> next.refreshPermissionMode() },
             // Whatever changed while the socket was down was never delivered.
             events.onGlobalReady {
                 if (first) first = false else next.refresh()

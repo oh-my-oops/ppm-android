@@ -305,10 +305,10 @@ fun ManagerChatWaitingCards(model: AppModel, sessionId: String?) {
             .cssBorder(tokens.border.color, shape)
             .testTag("manager-waiting-cards"),
     ) {
-        // A phone names the card on one row at the chip row's 26 dp and opens it in a sheet, where the
-        // pager is; a tablet keeps the pager on the row.
+        // A phone names the card on one 44 dp row (as before 0.26.16, the user's choice) and opens it
+        // in a sheet, where the pager is; a tablet keeps the pager on the row.
         Row(
-            Modifier.fillMaxWidth().heightIn(min = if (mobile) 26.dp else 44.dp).ppmClickable(shape = shape) { open = !open }.padding(start = 12.dp, end = 6.dp)
+            Modifier.fillMaxWidth().heightIn(min = 44.dp).ppmClickable(shape = shape) { open = !open }.padding(start = 12.dp, end = 6.dp)
                 .testTag("manager-waiting-toggle"),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -321,7 +321,7 @@ fun ManagerChatWaitingCards(model: AppModel, sessionId: String?) {
             Box(Modifier.testTag("manager-waiting-count")) { WaitingBadge(mine.size) }
             BasicText(if (mobile || !open) summary else "", Modifier.weight(1f), style = ppmText(12f).copy(color = tokens.text2.color), maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (mobile) {
-                Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) { PpmIcon(ProductIcon.ChevronUp, 16.dp, tokens.text2.color) }
+                Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) { PpmIcon(ProductIcon.ChevronUp, 16.dp, tokens.text2.color) }
             } else if (entries.size > 1) {
                 HeadIconButton(ProductIcon.ChevronLeft, "Previous waiting card", { step(-1) })
                 BasicText("${index + 1}/${entries.size}", style = ppmText(11f, FontWeight.Medium).copy(color = tokens.text2.color))

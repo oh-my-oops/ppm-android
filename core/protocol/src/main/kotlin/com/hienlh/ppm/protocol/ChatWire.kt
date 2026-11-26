@@ -495,7 +495,7 @@ sealed interface ChatClientMessage {
             }
     }
 
-    data class ApprovalResponse(val requestId: String, val approved: Boolean, val data: JsonElement?) :
+    data class ApprovalResponse(val requestId: String, val approved: Boolean, val data: JsonElement?, val remember: Boolean = false) :
         ChatClientMessage {
         override val json
             get() = buildJsonObject {
@@ -503,7 +503,14 @@ sealed interface ChatClientMessage {
                 put("requestId", requestId)
                 put("approved", approved)
                 if (data != null) put("data", data)
+                // "Allow & remember": the server works out what is remembered from the card itself.
+                if (remember && approved) put("remember", true)
             }
+
+        companion object {
+            /** What a card passes as its answer's data for "Allow & remember"; never sent as data. */
+            val REMEMBER: JsonElement = kotlinx.serialization.json.JsonPrimitive("__ppm_allow_and_remember__")
+        }
     }
 
     /** Asks the AI to stop a background command; the next `background_registry` says `stopping`. */

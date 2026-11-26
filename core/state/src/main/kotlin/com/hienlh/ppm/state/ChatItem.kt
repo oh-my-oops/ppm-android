@@ -47,6 +47,9 @@ sealed interface ChatBlock {
      * (`session_recovered`): a quiet note at the head of the answer.
      */
     data class Recovered(val event: ChatEvent.SessionRecovered) : ChatBlock
+
+    /** A remembered rule approved a request in place of a card: one line saying what ran. */
+    data class AutoApproved(val label: String, val ruleId: String) : ChatBlock
 }
 
 /** One message as the chat shows it. */
@@ -192,6 +195,7 @@ class TurnBuilder(
             }
             is ChatEvent.AccountRetry -> list += ChatBlock.Retry(event.reason ?: "Auth failed", event.accountLabel ?: "another account")
             is ChatEvent.SessionRecovered -> list += ChatBlock.Recovered(event)
+            is ChatEvent.AutoApproved -> list += ChatBlock.AutoApproved(event.label, event.ruleId)
             is ChatEvent.SubagentStatus -> setBgStatus(event.toolUseId, event.status)
             is ChatEvent.Done, is ChatEvent.SessionMigrated, is ChatEvent.StatusUpdate, is ChatEvent.AccountInfo, is ChatEvent.BashOutput,
             is ChatEvent.TeamDetected, is ChatEvent.TeamInbox, is ChatEvent.Other -> Unit

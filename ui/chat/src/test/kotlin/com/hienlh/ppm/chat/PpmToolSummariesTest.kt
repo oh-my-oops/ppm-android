@@ -183,6 +183,37 @@ class PpmToolSummariesTest {
             ok("mcp__ppm-sessions__report_to_assistant", """{"kind":"urgent","title":"Prod is down"}""", """{"cardId":"c1","kind":"needs_decision"}"""),
         )
         assertEquals(PpmToolIcon.REPORT, ppmToolIcon("mcp__ppm-sessions__report_to_assistant"))
+        // The cards a report replaces: from the answer, else what was asked.
+        assertEquals(
+            PpmToolSummary("Report to Assistant", "Needs decision · New plan · replaces 2"),
+            summary("mcp__ppm-sessions__report_to_assistant", """{"kind":"needs_decision","title":"New plan","supersedes":["a","b"]}"""),
+        )
+        assertEquals(
+            PpmToolSummary("Reported to Assistant", "Needs decision · New plan · replaces 1"),
+            ok(
+                "mcp__ppm-sessions__report_to_assistant", """{"kind":"needs_decision","title":"New plan","supersedes":["a","b"]}""",
+                """{"cardId":"c1","kind":"needs_decision","withdrawn":[{"cardId":"a","outcome":"withdrawn"},{"cardId":"b","outcome":"not_found"}]}""",
+            ),
+        )
+    }
+
+    @Test
+    fun `report_withdraw lists open cards or says how many went and why`() {
+        assertEquals(PpmToolSummary("List open cards", null), summary("mcp__ppm-sessions__report_withdraw", "{}"))
+        assertEquals(PpmToolSummary("Listed open cards", "none waiting"), ok("mcp__ppm-sessions__report_withdraw", "{}", """{"listed":[]}"""))
+        assertEquals(PpmToolSummary("Listed open cards", "2 waiting"), ok("mcp__ppm-sessions__report_withdraw", "{}", """{"listed":[{},{}]}"""))
+        assertEquals(
+            PpmToolSummary("Withdraw cards", "2 cards · replaced · handled on Telegram"),
+            summary("mcp__ppm-sessions__report_withdraw", """{"cards":["a","b"],"superseded_by":"c","reason":"handled on Telegram"}"""),
+        )
+        assertEquals(
+            PpmToolSummary("Withdrew cards", "1 of 2 cards · stale"),
+            ok("ppm_sessions:report_withdraw", """{"cards":["a","b"],"reason":"stale"}""", """{"withdrawn":[{"outcome":"withdrawn"},{"outcome":"not_yours"}]}"""),
+        )
+        assertEquals(PpmToolSummary("Withdrew cards", "1 card"), ok("mcp__ppm-sessions__report_withdraw", """{"cards":["a"]}""", """{"withdrawn":[{"outcome":"withdrawn"}]}"""))
+        // A failure falls back to what was asked.
+        assertEquals(PpmToolSummary("Withdraw cards", "1 card · stale"), failed("mcp__ppm-sessions__report_withdraw", """{"cards":["a"],"reason":"stale"}""", "Card withdrawal is off"))
+        assertEquals(PpmToolIcon.REPORT, ppmToolIcon("mcp__ppm-sessions__report_withdraw"))
     }
 
     @Test

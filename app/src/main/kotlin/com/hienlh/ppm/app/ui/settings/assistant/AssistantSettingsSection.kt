@@ -36,7 +36,7 @@ import com.hienlh.ppm.design.ppmText
 
 /*
  * Settings → PPM Assistant (`assistant-settings-section.tsx`), in sub-tabs: General, Sessions &
- * Telegram, Digest & quiet hours, Manager chats and Notebook. The General pane's unsaved draft is
+ * Telegram, Digest & quiet hours, Manager chats, Notebook and Changes. The General pane's unsaved draft is
  * kept by the section, so switching sub-tabs and back keeps it; the other panes save as they change.
  */
 
@@ -47,6 +47,7 @@ val ASSISTANT_SETTINGS_TABS: List<Pair<String, String>> = listOf(
     "digest" to "Digest & quiet hours",
     "managers" to "Manager chats",
     "notebook" to "Notebook",
+    "changes" to "Changes",
 )
 
 /**
@@ -69,6 +70,7 @@ fun AssistantSettingsSection(model: AppModel) {
             "digest" -> AssistantDigestPane(model, api)
             "managers" -> AssistantManagersPane(model, api)
             "notebook" -> AssistantNotebookPane(model, api)
+            "changes" -> AssistantChangesPane(model, api)
             else -> AssistantGeneralPane(model, api, general)
         }
     }

@@ -38,13 +38,19 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.hienlh.ppm.app.AppModel
 import com.hienlh.ppm.app.assistant
 import com.hienlh.ppm.app.ui.contextMenuGesture
+import com.hienlh.ppm.chat.CardVoiceTarget
 import com.hienlh.ppm.chat.MarkdownView
+import com.hienlh.ppm.chat.MirroredQuestionForm
+import com.hienlh.ppm.chat.RememberApprovalControl
 import com.hienlh.ppm.client.designShot
 import com.hienlh.ppm.design.FontKind
 import com.hienlh.ppm.design.LocalPpmMobile
@@ -61,6 +67,7 @@ import com.hienlh.ppm.protocol.CardOption
 import com.hienlh.ppm.protocol.CardQuestion
 import com.hienlh.ppm.protocol.DISMISSABLE_CARD_KINDS
 import com.hienlh.ppm.protocol.MANAGER_REPLY_CARD_KINDS
+import com.hienlh.ppm.protocol.Question
 import com.hienlh.ppm.state.assistant.answerSummary
 import com.hienlh.ppm.state.assistant.cardStatusLine
 import com.hienlh.ppm.state.assistant.cardTime
@@ -116,6 +123,11 @@ fun rememberCardAction(): CardAction {
 fun AppModel.openCardChat(card: AssistantCard) {
     val project = card.projectName ?: return
     val session = card.sessionId ?: return
+    // A Design chat's card opens its design, on that chat: the card is answered beside the canvas.
+    card.payload.designSlug?.let { slug ->
+        openDesignTab(slug, slug, projectName = project, sessionId = session, providerId = card.payload.chatProvider)
+        return
+    }
     assistant.openManagerChat(project, session, card.payload.chatTitle, card.payload.chatProvider)
 }
 
@@ -160,8 +172,8 @@ fun CardShell(
     val host = LocalCardReplyHost.current
     var menu by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(12.dp)
-    // A card's buttons are the chip row's 26 dp on a phone.
-    CompositionLocalProvider(LocalCardButtonPhoneHeight provides 26.dp) {
+    // A card's buttons are the app's standard: 28 dp, the chip row's 26 dp on a phone.
+    CompositionLocalProvider(LocalCardButtonPhoneHeight provides 26.dp, LocalCardButtonStandard provides true) {
     Column(
         Modifier
             .fillMaxWidth()
@@ -187,7 +199,11 @@ fun CardShell(
             BasicText(it, Modifier.padding(start = 14.dp, end = 14.dp, top = 6.dp), style = ppmText(11f, italic = true).copy(color = tokens.text3.color))
         }
         if (content != null) {
-            Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+            Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                content()
+                CardReplacesLine(card)
+                CardTaskClosedLine(card)
+            }
         }
         card.followUp?.let { follow ->
             Column(
@@ -226,6 +242,7 @@ fun CardShell(
         if (status != null) {
             Box(Modifier.fillMaxWidth().height(1.dp).background(tokens.border.color))
             BasicText(status, Modifier.padding(horizontal = 14.dp, vertical = 8.dp).testTag("assistant-card-status"), style = ppmText(12f).copy(color = tokens.text3.color))
+            if (card.withdrawal != null) WithdrawnCardActions(model, card)
             if (error != null) CardError(error, Modifier.padding(start = 14.dp, end = 14.dp, bottom = 10.dp))
         } else if (actions != null || secondary != null) {
             Box(Modifier.fillMaxWidth().height(1.dp).background(tokens.border.color))
@@ -480,13 +497,69 @@ private fun asker(card: AssistantCard): String {
 @Composable
 private fun OpenChatButton(model: AppModel, card: AssistantCard, primary: Boolean = false) {
     CardButton(
-        if (primary) "Open in PPM" else "Open chat",
+        if (primary) "Open in PPM" else if (card.payload.designSlug != null) "Open design" else "Open chat",
         { model.openCardChat(card) },
         icon = ProductIcon.ExternalLink,
         variant = if (primary) CardButtonVariant.PRIMARY else CardButtonVariant.GHOST,
         secondary = !primary,
         enabled = card.sessionId != null,
     )
+}
+
+/** What a card answered only in PPM says it waits for, by why (`IN_PPM_LABELS`). */
+private fun inPpmLabel(why: String): String = when (why) {
+    "design" -> "Needs you in the design"
+    "mcp_sign_in" -> "Needs a sign-in"
+    else -> "Needs you in PPM"
+}
+
+private fun clockTime(ms: Long): String = CLOCK.format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))
+
+/**
+ * A card left unanswered long enough that its chat counts as stopped says since when, loudly
+ * (`WaitingSince`); a schedule's turn is named, since its schedule is stuck behind the card too.
+ */
+@Composable
+fun CardWaitingSince(card: AssistantCard) {
+    val since = card.payload.waitingSince ?: return
+    if (card.status != "open") return
+    BasicText(
+        (if (card.payload.scheduledTurn) "A scheduled run of this chat has" else "This chat has") + " stood still waiting since " + clockTime(since) + ".",
+        Modifier.testTag("assistant-card-waiting-since"),
+        style = ppmText(12f, FontWeight.Medium, lineHeight = 16f).copy(color = LocalPpmTokens.current.error.color),
+    )
+}
+
+/** Whether the card reached the phone; nothing is said while that is still being decided (`OutboundNote`). */
+@Composable
+fun CardOutboundNote(card: AssistantCard) {
+    if (card.status != "open" || card.payload.queued) return
+    val text = when (card.outbound) {
+        "sent" -> "Sent to Telegram"
+        "held" -> "Held for the end of quiet hours"
+        "skipped" -> "Not sent to Telegram: no Telegram chat was reachable"
+        else -> return
+    }
+    BasicText(text, Modifier.testTag("assistant-card-outbound"), style = ppmText(11f).copy(color = LocalPpmTokens.current.text3.color))
+}
+
+/** A card behind another of its chat: shown so the user knows, answered once it is in front. */
+@Composable
+private fun QueuedNote(card: AssistantCard) {
+    if (!card.payload.queued || card.status != "open") return
+    BasicText(
+        "Waits behind another card of this chat: answer that one first.",
+        Modifier.testTag("assistant-card-queued"),
+        style = ppmText(12f, lineHeight = 16f).copy(color = LocalPpmTokens.current.warning.color),
+    )
+}
+
+/** A card that gives up by itself says when, while it still waits. */
+@Composable
+private fun Deadline(card: AssistantCard) {
+    val at = card.payload.expiresAt ?: return
+    if (card.status != "open") return
+    Subtle("Expires at " + clockTime(at) + ": if nobody answers by then, nothing is done.", warning = true)
 }
 
 /** A chat's approval, mirrored (`ApprovalMirrorCard`): Allow only when the card shows everything that would run. */
@@ -497,23 +570,45 @@ fun ApprovalMirrorCardView(model: AppModel, card: AssistantCard) {
     val store = model.assistant.store
     val d = card.payload.deciding
     val complete = d?.complete == true
-    if (card.payload.answerInPpm != null) {
-        CardShell(model, card, CardLook("Needs you in PPM", ProductIcon.ShieldAlert, CardTone.NEED), error = action.error, actions = { OpenChatButton(model, card, primary = true) }) {
-            BasicText("${asker(card)} waits: ${card.title}.", style = ppmText(13f).copy(color = tokens.text2.color))
-            d?.incompleteReason?.let { Subtle(it) }
+    val inPpm = card.payload.answerInPpm
+    // A database change or a vault unlock takes a password typed into PPM: there is nothing to press here.
+    if (inPpm != null) {
+        CardShell(model, card, CardLook(inPpmLabel(inPpm), ProductIcon.ShieldAlert, CardTone.NEED), error = action.error, actions = { OpenChatButton(model, card, primary = true) }) {
+            BasicText(
+                buildAnnotatedString {
+                    append(asker(card) + " waits: ")
+                    withStyle(SpanStyle(color = tokens.text.color, fontWeight = FontWeight.SemiBold)) { append(card.title) }
+                    append(".")
+                },
+                style = ppmText(13f).copy(color = tokens.text2.color),
+            )
+            if (inPpm == "design") Subtle("Answer it in the design: a Design chat is answered beside its canvas.")
+            else d?.incompleteReason?.let { Subtle(it) }
+            CardWaitingSince(card)
+            CardOutboundNote(card)
         }
         return
     }
+    val queued = card.payload.queued
     CardShell(
-        model, card, CardLook("Needs your approval", ProductIcon.ShieldAlert, CardTone.NEED),
+        model, card, CardLook(if (queued) "Waiting behind another card" else "Needs your approval", ProductIcon.ShieldAlert, CardTone.NEED),
         error = action.error,
-        actions = {
-            if (complete) CardButton("Allow", { action.run { store?.answer(card, true) } }, icon = ProductIcon.Check, variant = CardButtonVariant.PRIMARY, enabled = !action.busy)
-            CardButton("Deny", { action.run { store?.answer(card, false) } }, icon = ProductIcon.X, variant = CardButtonVariant.DANGER, enabled = !action.busy)
+        actions = if (queued) null else {
+            {
+                if (complete) CardButton("Allow", { action.run { store?.answer(card, true) } }, icon = ProductIcon.Check, variant = CardButtonVariant.PRIMARY, enabled = !action.busy)
+                CardButton("Deny", { action.run { store?.answer(card, false) } }, icon = ProductIcon.X, variant = CardButtonVariant.DANGER, enabled = !action.busy)
+            }
         },
         secondary = { OpenChatButton(model, card) },
     ) {
-        BasicText("${asker(card)} wants to use ${d?.title ?: card.title}:", style = ppmText(13f).copy(color = tokens.text2.color))
+        BasicText(
+            buildAnnotatedString {
+                append(asker(card) + " wants to use ")
+                withStyle(SpanStyle(color = tokens.text.color, fontWeight = FontWeight.SemiBold)) { append(d?.title ?: card.title) }
+                append(":")
+            },
+            style = ppmText(13f).copy(color = tokens.text2.color),
+        )
         if (d != null && d.facts.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 for (f in d.facts) {
@@ -532,81 +627,81 @@ fun ApprovalMirrorCardView(model: AppModel, card: AssistantCard) {
                 style = ppmText(12f, kind = FontKind.MONO).copy(color = tokens.text.color),
             )
         }
-        if (!complete) Subtle(d?.incompleteReason ?: "Open the ${if (card.payload.chatTitle != null) "chat" else "manager chat"} to see all of it before allowing.", warning = true)
-        val at = card.payload.expiresAt
-        if (at != null && card.status == "open") {
-            Subtle("Expires at ${CLOCK.format(Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()))}: if nobody answers by then, nothing is done.", warning = true)
+        if (!complete && !queued) Subtle(d?.incompleteReason ?: "Open the ${if (card.payload.chatTitle != null) "chat" else "manager chat"} to see all of it before allowing.", warning = true)
+        val remember = card.payload.remember
+        if (complete && !queued && card.status == "open" && remember != null) {
+            RememberApprovalControl(remember.label, remember.suggest, enabled = !action.busy, onRemember = { action.run { store?.answer(card, true, remember = true) } })
         }
+        QueuedNote(card)
+        CardWaitingSince(card)
+        Deadline(card)
+        CardOutboundNote(card)
     }
 }
 
-/** Every question can be answered on the card: each has options and none asks for a secret (`answerableOnCard`). */
-fun answerableOnCard(questions: List<CardQuestion>): Boolean = questions.isNotEmpty() && questions.all { it.options.isNotEmpty() }
+/**
+ * Whether every question can be answered on the card: each has options or takes typed text, and
+ * none asks for a secret (a secret is typed in the chat, never on a card other screens show).
+ */
+fun answerableOnCard(questions: List<CardQuestion>): Boolean =
+    questions.isNotEmpty() && questions.all { (it.options.isNotEmpty() || it.allowsFreeText) && !it.secret }
 
-/** A chat's question, mirrored and answered on the card (`QuestionMirrorCard`). */
+/**
+ * A chat's question, mirrored (`QuestionMirrorCard`): answered with the very form the chat that
+ * asked shows — the same options, "Other" where it takes typed text, several choices where
+ * allowed, Submit and Skip (a deny) — sending the answers by question id. Only the frame is the
+ * card's own. A question asking for a secret is answered in the chat itself.
+ */
 @Composable
 fun QuestionMirrorCardView(model: AppModel, card: AssistantCard) {
     val tokens = LocalPpmTokens.current
     val action = rememberCardAction()
     val store = model.assistant.store
     val questions = card.payload.questions
-    val picked = remember(card.id) { mutableStateMapOf<String, List<String>>() }
     val open = card.status == "open"
-    val answerable = answerableOnCard(questions)
-    val answered = questions.count { picked[it.id].orEmpty().isNotEmpty() }
+    val queued = card.payload.queued
+    val answerHere = open && !queued && answerableOnCard(questions)
     val many = questions.size > 1
     CardShell(
         model, card, CardLook(if (many) "${questions.size} questions" else "Needs your answer", ProductIcon.CircleHelp, CardTone.NEED),
         error = action.error,
-        actions = if (answerable) {
-            {
-                CardButton(
-                    if (many) "Send answers ($answered/${questions.size})" else "Send answer",
-                    { action.run { store?.answerQuestions(card, picked.toMap()) } },
-                    icon = ProductIcon.Check, variant = CardButtonVariant.PRIMARY, enabled = !action.busy && answered >= questions.size,
+        secondary = { OpenChatButton(model, card) },
+    ) {
+        if (answerHere) {
+            val asked = remember(questions) {
+                questions.map { q -> Question(q.question, q.header, q.options.map { Question.Option(it.label, it.description) }, q.multiSelect, id = q.id) }
+            }
+            Box(Modifier.testTag("assistant-card-question-form")) {
+                MirroredQuestionForm(
+                    asked,
+                    freeText = questions.map { it.allowsFreeText },
+                    onSubmit = { answers -> if (!action.busy) action.run { store?.answerQuestions(card, answers) } },
+                    onSkip = { if (!action.busy) action.run { store?.answer(card, false) } },
+                    voice = remember(card.id) { card.sessionId?.let { CardVoiceTarget(card.projectName, it, card.payload.chatProvider ?: "claude") } },
                 )
             }
         } else {
-            null
-        },
-        secondary = { OpenChatButton(model, card) },
-    ) {
-        questions.forEachIndexed { i, q ->
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (q.header != null || many) {
-                    BasicText(
-                        listOfNotNull(if (many) "${i + 1}/${questions.size}" else null, q.header?.let(::escapeHiddenCharacters)).joinToString("  ").uppercase(),
-                        style = ppmText(11f, FontWeight.SemiBold).copy(color = tokens.text3.color),
-                    )
-                }
-                BasicText(escapeHiddenCharacters(q.question), style = ppmText(14f, FontWeight.Medium).copy(color = tokens.text.color))
-                q.options.forEachIndexed { j, o ->
-                    val chosen = o.label in picked[q.id].orEmpty()
-                    val shape = RoundedCornerShape(8.dp)
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 44.dp)
-                            .background((if (chosen) tokens.accentWash else tokens.panel).color, shape)
-                            .cssBorder((if (chosen) tokens.accent else tokens.border).color, shape)
-                            .ppmClickable(enabled = open && answerable && !action.busy, shape = shape) {
-                                val now = picked[q.id].orEmpty()
-                                picked[q.id] = if (!q.multiSelect) listOf(o.label) else if (o.label in now) now - o.label else now + o.label
-                            }
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        BasicText(('A' + j).toString(), style = ppmText(12f, FontWeight.SemiBold).copy(color = (if (chosen) tokens.accent else tokens.text2).color))
-                        Column(Modifier.weight(1f)) {
-                            BasicText(escapeHiddenCharacters(o.label), style = ppmText(14f, FontWeight.Medium).copy(color = tokens.text.color))
-                            o.description?.let { BasicText(escapeHiddenCharacters(it), style = ppmText(13f).copy(color = tokens.text2.color)) }
-                        }
+            // No longer waiting, or answered in the chat: what was asked, as text.
+            questions.forEachIndexed { i, q ->
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (q.header != null || many) {
+                        BasicText(
+                            listOfNotNull(if (many) "${i + 1}/${questions.size}" else null, q.header?.let(::escapeHiddenCharacters)).joinToString("  ").uppercase(),
+                            style = ppmText(11f, FontWeight.SemiBold).copy(color = tokens.text3.color),
+                        )
+                    }
+                    BasicText(escapeHiddenCharacters(q.question), style = ppmText(14f, FontWeight.Medium).copy(color = tokens.text.color))
+                    for (o in q.options) {
+                        BasicText("•  " + escapeHiddenCharacters(o.label), Modifier.padding(start = 8.dp), style = ppmText(13f).copy(color = tokens.text2.color))
                     }
                 }
             }
         }
-        if (open && !answerable) Subtle("Answer it in the ${if (card.payload.chatTitle != null) "chat" else "manager chat"}.")
+        if (open && !answerHere && !queued) Subtle("Answer it in the ${if (card.payload.chatTitle != null) "chat" else "manager chat"}.")
         if (card.payload.chatTitle != null) Subtle("Asked by ${asker(card)}.")
+        QueuedNote(card)
+        CardWaitingSince(card)
+        CardOutboundNote(card)
     }
 }
 

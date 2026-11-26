@@ -24,8 +24,11 @@ class ToolSwitchesTest {
             group("Tasks"),
         )
         assertEquals(VAULT_TOOLS, group("Vault"))
+        // Card withdrawal: on from the start, with no feature question (web 40bddac8d).
+        assertEquals(listOf("report_withdraw"), group("Cards"))
+        assertTrue(isPpmToolEnabled(emptyMap(), "report_withdraw"))
         assertEquals(
-            listOf("Tabs", "Terminal", "Session history", "Database", "Session collaboration", "Schedules", "Tasks", "Vault", "Spec mode", "Memory"),
+            listOf("Tabs", "Terminal", "Session history", "Database", "Session collaboration", "Schedules", "Tasks", "Vault", "Cards", "Spec mode", "Memory"),
             PPM_TOOL_GROUPS.map { it.title },
         )
     }

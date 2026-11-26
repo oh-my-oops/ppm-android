@@ -1827,6 +1827,8 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
             // Only on the server it was for: that one may not have opened, and another opened since.
             val link = pendingLink?.takeIf { it.first == serverKey }?.second
             pendingLink = null
+            link?.openSettings?.let { openSettingsLink(it) }
+            link?.openVault?.let { openVaultLink(it) }
             val linked = link?.projectName?.takeIf { name -> projects.any { it.name == name } }
             link?.projectName?.takeIf { linked == null }?.let { actionError(noSuchProject(it)) }
             val last = linked ?: (if (windowId != null) prefs.get(lastProjectKey) else null) ?: initialProject ?: debug?.project ?: prefs.get(lastProjectKey)
@@ -3997,6 +3999,8 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
             return
         }
         parsed.state.assistant?.let { a -> return openAssistant(a.sessionId, a.providerId) }
+        parsed.state.openSettings?.let { return openSettingsLink(it) }
+        parsed.state.openVault?.let { return openVaultLink(it) }
         val name = parsed.state.projectName ?: return
         if (projects.none { it.name == name }) {
             actionError(noSuchProject(name))

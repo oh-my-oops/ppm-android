@@ -40,8 +40,14 @@ val ASSISTANT_EFFORTS: List<Pair<String, String>> = listOf(
  */
 val ASSISTANT_KEYS_SAVED_ELSEWHERE: List<String> = listOf(
     "digest", "quiet_hours", "timezone", "manager_default_mode", "manager_template", "restart_news",
-    "auto_readonly_commands", "act_on_own",
+    "auto_readonly_commands", "act_on_own", "permission_mode", "db_write_connections", "settings_tools",
 )
+
+/** `ASSISTANT_PERMISSION_MODE_EVENT` on `/ws/global`: `{ mode: "full" | "ask" | null }`. */
+const val ASSISTANT_PERMISSION_MODE_EVENT = "assistant:permission-mode"
+
+/** Full or Ask as the server sends it (`permission_mode`); anything else is "not chosen yet", which the server treats as Ask. */
+fun assistantPermissionMode(value: String?): String = if (value == "full" || value == "ask") value else "unset"
 
 data class AssistantProviderDefaults(val model: String? = null, val effort: String? = null) {
     val isEmpty: Boolean get() = model.isNullOrEmpty() && effort.isNullOrEmpty()
@@ -183,6 +189,12 @@ data class AssistantSettingsView(
     val restartNews: Boolean,
     val autoReadonlyCommands: Boolean,
     val actOnOwn: Boolean,
+    /** `full`, `ask`, or `unset` while the user has not chosen (`permission_mode`). */
+    val permissionMode: String = "unset",
+    /** The database connections Full mode may write to without a card. */
+    val dbWriteConnections: List<Int> = emptyList(),
+    /** "Let the Assistant change settings" (`settings_tools`); absent means not chosen, which is off. */
+    val settingsTools: Boolean = false,
 ) {
     companion object {
         fun from(json: JsonElement?): AssistantSettingsView {
@@ -207,6 +219,9 @@ data class AssistantSettingsView(
                 restartNews = raw["restart_news"].bool != false,
                 autoReadonlyCommands = raw["auto_readonly_commands"].bool != false,
                 actOnOwn = raw["act_on_own"].bool == true,
+                permissionMode = assistantPermissionMode(raw["permission_mode"].string),
+                dbWriteConnections = raw["db_write_connections"].array.orEmpty().mapNotNull { it.int },
+                settingsTools = raw["settings_tools"].bool == true,
             )
         }
     }

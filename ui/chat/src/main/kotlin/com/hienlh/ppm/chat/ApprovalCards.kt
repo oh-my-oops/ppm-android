@@ -89,6 +89,7 @@ import com.hienlh.ppm.design.ppmText
 import com.hienlh.ppm.design.rememberCssExact
 import com.hienlh.ppm.design.rememberHover
 import com.hienlh.ppm.protocol.ApprovalRequest
+import com.hienlh.ppm.protocol.ChatClientMessage
 import com.hienlh.ppm.protocol.ChatQuestions
 import com.hienlh.ppm.protocol.Question
 import com.hienlh.ppm.protocol.SessionCollabApprovalInput
@@ -121,7 +122,7 @@ fun PendingApprovalCard(request: ApprovalRequest, respond: (approved: Boolean, d
     val db = remember(request.tool, request.input) { DbExecuteApproval.from(request.tool, request.input) }
     if (db != null) return DbExecuteApprovalCard(request.requestId, db, modifier)
     val collab = remember(request.tool, request.input) { SessionCollabApprovalInput.from(request.tool, request.input) }
-    if (collab != null) return CollabApprovalCard(request.requestId, collab, modifier)
+    if (collab != null) return CollabApprovalCard(request.requestId, collab, modifier, remember = request.remember)
     val vault = remember(request.tool, request.input) { VaultCardInput.from(request.tool, request.input) }
     if (vault != null) return VaultCard(request.requestId, vault, modifier)
     val plan = remember(request.tool, request.input) { LineComments.planOf(request.tool, request.input) }
@@ -131,6 +132,9 @@ fun PendingApprovalCard(request: ApprovalRequest, respond: (approved: Boolean, d
 
 private val xs = ppmText(12f, lineHeight = 16f)
 private val xsMedium = ppmText(12f, FontWeight.Medium, lineHeight = 16f)
+
+/** A button with text at the app's standard (`TEXT_BUTTON`): 11.5 sp. */
+private val standardText = ppmText(11.5f, FontWeight.Medium)
 
 /**
  * `ApprovalCard` in approval-card.tsx: a provider's card shows the tool's input; a PPM Assistant
@@ -158,11 +162,10 @@ private fun ToolApprovalCard(request: ApprovalRequest, respond: (Boolean, JsonEl
         if (summary != null) {
             ApprovalSummaryBody(summary)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                // `min-h-11 md:min-h-0`.
-                val tall = if (LocalPpmMobile.current) Modifier.heightIn(min = 44.dp) else Modifier
-                SolidButton("Allow", tokens.success, tall) { respond(true, null) }
-                SolidButton("Deny", tokens.error, tall) { respond(false, null) }
+                SolidButton("Allow", tokens.success, standard = true) { respond(true, null) }
+                SolidButton("Deny", tokens.error, standard = true) { respond(false, null) }
             }
+            ApprovalRememberOffer(request, respond)
             return@Column
         }
         BasicText(request.tool, style = xsMedium.copy(color = tokens.text.color))
@@ -187,6 +190,13 @@ private fun ToolApprovalCard(request: ApprovalRequest, respond: (Boolean, JsonEl
     }
 }
 
+/** "Allow & remember" under a card's answers, when the server offers to remember its kind. */
+@Composable
+private fun ApprovalRememberOffer(request: ApprovalRequest, respond: (Boolean, JsonElement?) -> Unit) {
+    val offer = request.remember ?: return
+    RememberApprovalControl(offer.label, offer.suggest, enabled = true, onRemember = { respond(true, ChatClientMessage.ApprovalResponse.REMEMBER) })
+}
+
 /**
  * A provider card's answers: Allow and Deny, and on a Claude card that offers a rule, "Allow <rule>
  * for this chat", "Always in this project" (when the chat has a project folder) and "Deny…", which
@@ -196,8 +206,6 @@ private fun ToolApprovalCard(request: ApprovalRequest, respond: (Boolean, JsonEl
 private fun ToolApprovalAnswers(request: ApprovalRequest, respond: (Boolean, JsonElement?) -> Unit) {
     val tokens = LocalPpmTokens.current
     val rule = request.rule
-    // `min-h-11 md:min-h-0`.
-    val tall = if (LocalPpmMobile.current) Modifier.heightIn(min = 44.dp) else Modifier
     var denying by remember(request.requestId) { mutableStateOf(false) }
     var instead by remember(request.requestId) { mutableStateOf("") }
     val deny = { respond(false, ApprovalChoice.message(instead)) }
@@ -212,29 +220,30 @@ private fun ToolApprovalAnswers(request: ApprovalRequest, respond: (Boolean, Jso
                 onEscape = { denying = false },
             )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SolidButton(if (instead.isNotBlank()) "Deny and send" else "Deny", tokens.error, tall, horizontalPadding = 12) { deny() }
-                EdgeButton("Back", tokens.border, tokens.text2, tokens.text, null, tall) { denying = false }
+                SolidButton(if (instead.isNotBlank()) "Deny and send" else "Deny", tokens.error, standard = true) { deny() }
+                EdgeButton("Back", tokens.border, tokens.text2, tokens.text, null, standard = true) { denying = false }
             }
         }
         return
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SolidButton("Allow", tokens.success, tall) { respond(true, null) }
+        SolidButton("Allow", tokens.success, standard = true) { respond(true, null) }
         if (rule != null) {
             val edge = tokens.success.opacity(0.6)
-            EdgeButton("Allow ${rule.label} for this chat", edge, tokens.success, tokens.success, tokens.success.opacity(0.1), tall) {
+            EdgeButton("Allow ${rule.label} for this chat", edge, tokens.success, tokens.success, tokens.success.opacity(0.1), standard = true) {
                 respond(true, ApprovalChoice.scope("chat"))
             }
             if (rule.project) {
-                EdgeButton("Always in this project", edge, tokens.success, tokens.success, tokens.success.opacity(0.1), tall) {
+                EdgeButton("Always in this project", edge, tokens.success, tokens.success, tokens.success.opacity(0.1), standard = true) {
                     respond(true, ApprovalChoice.scope("project"))
                 }
             }
         }
-        SolidButton(if (rule != null) "Deny…" else "Deny", tokens.error, tall) {
+        SolidButton(if (rule != null) "Deny…" else "Deny", tokens.error, standard = true) {
             if (rule != null) denying = true else respond(false, null)
         }
     }
+    ApprovalRememberOffer(request, respond)
 }
 
 /**
@@ -249,19 +258,22 @@ internal fun EdgeButton(
     hoverInk: Rgba,
     hoverFill: Rgba?,
     modifier: Modifier = Modifier,
+    standard: Boolean = false,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(4.dp)
+    val shape = if (standard) RoundedCornerShape(999.dp) else RoundedCornerShape(4.dp)
     val hover = rememberHover()
+    val mobile = LocalPpmMobile.current
     Box(
         modifier
+            .then(if (standard) Modifier.height(if (mobile) 26.dp else 28.dp) else Modifier)
             .clip(shape)
             .background(hoverFill?.opacity(hover.lit.toDouble())?.color ?: Color.Transparent)
             .ppmClickable(pressedColor = Color.Transparent, onClickLabel = title, source = hover.source, onClick = onClick)
             .cssBorder(edge.color, shape)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .then(if (standard) Modifier.padding(horizontal = if (mobile) 5.dp else 10.dp) else Modifier.padding(horizontal = 12.dp, vertical = 6.dp)),
         contentAlignment = Alignment.Center,
-    ) { BasicText(title, style = xsMedium.copy(color = ink.mix(hoverInk, hover.lit.toDouble()).color)) }
+    ) { BasicText(title, style = (if (standard) standardText else xsMedium).copy(color = ink.mix(hoverInk, hover.lit.toDouble()).color), maxLines = if (standard) 1 else Int.MAX_VALUE) }
 }
 
 /**
@@ -276,22 +288,25 @@ internal fun SolidButton(
     foreground: Color = Color.White,
     enabled: Boolean = true,
     horizontalPadding: Int = 16,
+    standard: Boolean = false,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(4.dp)
+    val shape = if (standard) RoundedCornerShape(999.dp) else RoundedCornerShape(4.dp)
     // CSS `:hover` matches it disabled too: the web gives it no `disabled:hover:`.
     val hover = rememberHover()
+    val mobile = LocalPpmMobile.current
     Box(
         modifier
+            .then(if (standard) Modifier.height(if (mobile) 26.dp else 28.dp) else Modifier)
             .alpha(if (enabled) 1f else 0.4f)
             .clip(shape)
             .background(color.opacity(1 - 0.2 * hover.lit).color)
             // Submit's `disabled:cursor-not-allowed`.
             .pointerHoverIcon(if (enabled) WebCursor.Default else WebCursor.NotAllowed)
             .ppmClickable(enabled = enabled, pressedColor = Color.White.copy(alpha = 0.2f), source = hover.source, hoverWhileDisabled = true, onClick = onClick)
-            .padding(horizontal = horizontalPadding.dp, vertical = 6.dp),
+            .then(if (standard) Modifier.padding(horizontal = if (mobile) 5.dp else 10.dp) else Modifier.padding(horizontal = horizontalPadding.dp, vertical = 6.dp)),
         contentAlignment = Alignment.Center,
-    ) { BasicText(title, style = xsMedium.copy(color = foreground)) }
+    ) { BasicText(title, style = (if (standard) standardText else xsMedium).copy(color = foreground), maxLines = if (standard) 1 else Int.MAX_VALUE) }
 }
 
 /** `px-3 py-1.5 text-xs rounded border border-border bg-background hover:bg-surface-elevated`. */
@@ -335,6 +350,15 @@ internal fun QuestionCard(
     autoFocus: Boolean = true,
     /** Each question's option previews ([ChatQuestions.optionPreviews]); none for a Codex question. */
     previews: List<List<String?>> = emptyList(),
+    /** Which questions take a typed answer ("Other"); null for all of them, as a chat's own do. */
+    freeText: List<Boolean>? = null,
+    /** Answers as lists by key, several choices apart (a mirrored question's `answersById`); replaces [onSubmit]. */
+    onSubmitLists: ((Map<String, List<String>>) -> Unit)? = null,
+    /**
+     * More around the typed answer (a card mirroring the question adds a mic), drawn under "Other":
+     * what is typed, how to replace it, and how to answer with it at once (`otherField`).
+     */
+    otherExtra: (@Composable (typed: String, setTyped: (String) -> Unit, submitWith: (String) -> Unit) -> Unit)? = null,
 ) {
     val tokens = LocalPpmTokens.current
     var active by remember { mutableIntStateOf(0) }
@@ -359,7 +383,16 @@ internal fun QuestionCard(
     }
 
     fun submit() {
-        if (!allAnswered) return
+        if (!questions.indices.all(::hasAnswer)) return
+        if (onSubmitLists != null) {
+            onSubmitLists(
+                questions.indices.associate { index ->
+                    val typed = custom[index].orEmpty().trim()
+                    questions[index].key to if (typed.isNotEmpty()) listOf(typed) else picked[index].orEmpty()
+                },
+            )
+            return
+        }
         val answers = questions.indices.associate { index ->
             val typed = custom[index].orEmpty().trim()
             questions[index].key to typed.ifEmpty { picked[index].orEmpty().joinToString(", ") }
@@ -372,6 +405,7 @@ internal fun QuestionCard(
     var focused by remember { mutableIntStateOf(0) }
     LaunchedEffect(active) { focused = 0 }
     val other = current.options.size
+    val hasOther = freeText?.getOrNull(active.coerceAtMost(questions.lastIndex)) != false
     val card = remember { FocusRequester() }
     val otherField = remember { FocusRequester() }
     val otherSource = remember { MutableInteractionSource() }
@@ -381,7 +415,7 @@ internal fun QuestionCard(
     LaunchedEffect(Unit) { if (autoFocus) runCatching { card.requestFocus() } }
 
     fun pick(index: Int) {
-        if (index < other) select(current.options[index]) else if (index == other) otherField.requestFocus()
+        if (index < other) select(current.options[index]) else if (index == other && hasOther) otherField.requestFocus()
     }
 
     fun next() {
@@ -405,7 +439,7 @@ internal fun QuestionCard(
                 focused = digit - 1
                 pick(digit - 1)
             }
-            !typing && (key == Key.O || digit == 0) -> {
+            !typing && hasOther && (key == Key.O || digit == 0) -> {
                 otherField.requestFocus()
                 focused = other
             }
@@ -413,7 +447,7 @@ internal fun QuestionCard(
             !typing && key == Key.DirectionLeft -> previous()
             !typing && key == Key.DirectionRight -> next()
             !typing && key == Key.DirectionUp -> focused = (focused - 1).coerceAtLeast(0)
-            !typing && key == Key.DirectionDown -> focused = (focused + 1).coerceAtMost(other)
+            !typing && key == Key.DirectionDown -> focused = (focused + 1).coerceAtMost(if (hasOther) other else (other - 1).coerceAtLeast(0))
             !typing && key == Key.Spacebar -> pick(focused)
             key == Key.Enter || key == Key.NumPadEnter -> onEnter()
             key == Key.Escape && typing -> card.requestFocus()
@@ -560,7 +594,7 @@ internal fun QuestionCard(
                         }
                     }
                 }
-                OtherRow(
+                if (hasOther) OtherRow(
                     ringed = focused == other,
                     filled = custom[active].orEmpty().isNotEmpty(),
                     source = otherSource,
@@ -572,6 +606,17 @@ internal fun QuestionCard(
                     },
                     onDone = ::onEnter,
                 )
+                if (hasOther && otherExtra != null) {
+                    val setTyped = { value: String ->
+                        custom[active] = value
+                        if (value.isNotEmpty()) picked[active] = emptyList()
+                    }
+                    // Puts the words in the field and submits, when every other question has its answer.
+                    otherExtra(custom[active].orEmpty(), setTyped) { value ->
+                        setTyped(value)
+                        submit()
+                    }
+                }
             } }
             // The preview Claude attached to the options, for the focused one: beside them on a
             // wide card (`@2xl`, the card's own width) and below them on a narrow one.

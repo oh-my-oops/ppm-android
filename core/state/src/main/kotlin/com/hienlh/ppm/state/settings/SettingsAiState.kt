@@ -205,6 +205,17 @@ val PPM_TOOL_GROUPS: List<PpmToolGroup> = listOf(
         ),
     ),
     PpmToolGroup(
+        title = "Cards",
+        intro = "The cards in “Waiting on you”. PPM never closes a card that waits on you by itself; with this on, the card's own manager may.",
+        tools = listOf(
+            PpmToolDef(
+                "report_withdraw",
+                "Withdraw stale cards",
+                "A manager chat takes back its cards a newer card replaced or you handled elsewhere (the Assistant too, when you ask it), saying why. Restore brings one back.",
+            ),
+        ),
+    ),
+    PpmToolGroup(
         title = "Spec mode",
         intro = "Requirements, design and tasks you approve step by step. Thorough checks run the tests the design names, in the project folder.",
         tools = listOf(

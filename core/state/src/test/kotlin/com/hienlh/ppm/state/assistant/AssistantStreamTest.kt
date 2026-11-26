@@ -117,6 +117,12 @@ class AssistantStreamTest {
         assertEquals("Allowed in PPM · 09:05", cardStatusLine(card("a", "approval", status = "answered", answer = CardAnswer("user", "ppm", at, approved = true)), now, zone))
         assertEquals("Sent with your OK", answerSummary(card("a", status = "answered", answer = CardAnswer("user", "ppm", at, note = "Sent with your OK")), now, zone))
         assertEquals("No longer waiting", cardStatusLine(card("a", status = "gone"), now, zone))
+        // A card its author took back says who and why, or what replaced it; PPM's own reason is said as it is.
+        val withdrawn = com.hienlh.ppm.protocol.CardWithdrawal("m1", "handled elsewhere", null, null)
+        assertEquals("Withdrawn by the manager: handled elsewhere · 09:05", cardStatusLine(card("a", status = "dismissed", answer = CardAnswer("manager", "chat", at, withdrawn = withdrawn)), now, zone))
+        assertEquals("Withdrawn by the Assistant: handled elsewhere · 09:05", cardStatusLine(card("a", status = "dismissed", answer = CardAnswer("assistant", "chat", at, withdrawn = withdrawn)), now, zone))
+        assertEquals("Replaced by “B” · 09:05", cardStatusLine(card("a", status = "dismissed", answer = CardAnswer("manager", "chat", at, withdrawn = withdrawn.copy(supersededById = "b", supersededByTitle = "B"))), now, zone))
+        assertEquals("Task closed · 09:05", cardStatusLine(card("a", status = "dismissed", answer = CardAnswer("ppm", "ppm", at, note = "Task closed")), now, zone))
         assertEquals(null, cardStatusLine(card("a"), now, zone))
         assertTrue(isAnsweredDecision(card("a", status = "answered")))
         assertFalse(isAnsweredDecision(card("a", "done", status = "info")))
