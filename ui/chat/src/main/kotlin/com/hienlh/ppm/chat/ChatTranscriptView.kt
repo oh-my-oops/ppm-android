@@ -536,15 +536,18 @@ private fun TranscriptList(
                             }
                             val place = stacked(head + index).replyFlash(flashing == row.item.id, tokens.accent).padding(start = horizPad, end = horizPad, top = 16.dp)
                             val compaction = row.item.compaction
+                            val voiceAnswer = row.item.role == ChatItem.Role.ASSISTANT && opensVoiceAnswer(index) { rows.getOrNull(it)?.item }
                             val message: @Composable (Modifier) -> Unit = { modifier ->
-                                ChatMessageView(
-                                    row.item,
-                                    row.actions?.copy(onReply = reply, onJump = jump),
-                                    modifier,
-                                    replies,
-                                    onReply = reply.takeIf { row.item.role == ChatItem.Role.USER },
-                                    edits = userEdits,
-                                ) { onDismiss(row.item.id) }
+                                CompositionLocalProvider(LocalOpensVoiceAnswer provides voiceAnswer) {
+                                    ChatMessageView(
+                                        row.item,
+                                        row.actions?.copy(onReply = reply, onJump = jump),
+                                        modifier,
+                                        replies,
+                                        onReply = reply.takeIf { row.item.role == ChatItem.Role.USER },
+                                        edits = userEdits,
+                                    ) { onDismiss(row.item.id) }
+                                }
                             }
                             val above = placed?.before?.get(index).orEmpty()
                             // Above the summary: the rule marks where the conversation was cut.
@@ -564,7 +567,10 @@ private fun TranscriptList(
                     }
                     if (!live.isNullOrEmpty()) {
                         item(key = LIVE) {
-                            CompositionLocalProvider(LocalMarkdownImageScope provides LIVE_SCOPE) {
+                            CompositionLocalProvider(
+                                LocalMarkdownImageScope provides LIVE_SCOPE,
+                                LocalOpensVoiceAnswer provides opensVoiceAnswer(rows.size) { rows.getOrNull(it)?.item },
+                            ) {
                                 AssistantBlocks(live, live = state.isRunning, actions = null, modifier = stacked(head + rows.size).padding(start = horizPad, end = horizPad, top = 16.dp))
                             }
                         }

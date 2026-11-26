@@ -87,6 +87,7 @@ import com.hienlh.ppm.design.webTitle
 import com.hienlh.ppm.protocol.ChatQuestions
 import com.hienlh.ppm.protocol.Question
 import com.hienlh.ppm.protocol.TurnStop
+import com.hienlh.ppm.protocol.VoiceUnderstood
 import com.hienlh.ppm.protocol.array
 import com.hienlh.ppm.protocol.get
 import com.hienlh.ppm.protocol.TurnUsage
@@ -248,6 +249,8 @@ internal fun ActionButton(
 @Composable
 fun AssistantBlocks(blocks: List<ChatBlock>, live: Boolean, actions: MessageActions?, modifier: Modifier = Modifier, usage: TurnUsage? = null) {
     val scope = LocalMarkdownImageScope.current
+    // An answer to a voice message may open with "Hiểu là: …" (how it read it): drawn as a line of its own.
+    val firstText = if (LocalOpensVoiceAnswer.current) blocks.indexOfFirst { it is ChatBlock.Text } else -1
     // Stacked in Chrome's fractions, as the transcript stacks its messages.
     CssColumn(modifier.fillMaxWidth()) {
         CssColumn(Modifier.fillMaxWidth(), gap = 8.dp) {
@@ -256,8 +259,13 @@ fun AssistantBlocks(blocks: List<ChatBlock>, live: Boolean, actions: MessageActi
                 val growing = live && index == blocks.lastIndex
                 when (block) {
                     is ChatBlock.Text -> CssColumn {
-                        CompositionLocalProvider(LocalMarkdownImageScope provides scope?.let { "$it/$index" }) {
-                            WithoutOnCopy(MARKDOWN_MARKS) { SelectableMarkdown(block.text, growing) }
+                        val opening = if (index == firstText) VoiceUnderstood.split(block.text, complete = !growing) else null
+                        opening?.let { VoiceUnderstoodLine(it.pairs) }
+                        val rest = opening?.rest ?: block.text
+                        if (rest.isNotEmpty() || growing) {
+                            CompositionLocalProvider(LocalMarkdownImageScope provides scope?.let { "$it/$index" }) {
+                                WithoutOnCopy(MARKDOWN_MARKS) { SelectableMarkdown(rest, growing) }
+                            }
                         }
                         if (growing) StreamingMark()
                     }

@@ -206,12 +206,16 @@ internal fun UserBubble(
         return
     }
     val system = parsed.isSystemContext
+    // A voice message rides at the end of the text as a marker and its transcript: drawn as a player.
+    val voiceSplit = remember(parsed.text, system) { bubbleVoice(parsed.text, system) }
+    val typedText = voiceSplit.before
+    val voice = voiceSplit.voice
     val rad = tokens.rad.dp
     val shape = bubbleShape(system, rad)
     val uriHandler = LocalUriHandler.current
-    val linked = if (system || parsed.text.isEmpty()) null else remember(parsed.text, tokens, uriHandler) { linkedUserText(parsed.text, tokens, uriHandler) }
+    val linked = if (system || typedText.isEmpty()) null else remember(typedText, tokens, uriHandler) { linkedUserText(typedText, tokens, uriHandler) }
     // How wide the text is exactly: the bubble around it is that and its padding, as Chrome sizes it.
-    val textWidth = if (linked == null) Float.NaN else rememberExactTextWidth(linked, BUBBLE_TEXT)
+    val textWidth = if (linked == null || voice != null) Float.NaN else rememberExactTextWidth(linked, BUBBLE_TEXT)
     // `flex flex-col gap-1`, stacked in Chrome's fractions: 4 px is 10.5 at 2.625x.
     CssColumn(modifier.fillMaxWidth(), gap = 4.dp, alignEnd = !system) {
         // As wide as what it holds, as a box in a flex column is, up to 80%: the text's exact width
@@ -271,7 +275,8 @@ internal fun UserBubble(
                     for (block in parsed.terminalBlocks) TerminalBlockPreview(block)
                 }
             }
-            if (parsed.text.isNotEmpty()) BubbleText(parsed.text, system, linked)
+            if (typedText.isNotEmpty()) BubbleText(typedText, system, linked)
+            voice?.let { MessageVoicePart(it, divider = typedText.isNotEmpty() || parsed.files.isNotEmpty() || parsed.terminalBlocks.isNotEmpty()) }
             val versions = edits?.versions
             val switch = edits?.onSwitchVersion
             if (!system && versions != null && switch != null) VersionSwitcher(versions, edits.versionsDisabled, switch)

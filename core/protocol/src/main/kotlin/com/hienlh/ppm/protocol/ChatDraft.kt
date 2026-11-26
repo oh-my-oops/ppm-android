@@ -19,6 +19,8 @@ data class ChatDraft(
     val content: String,
     val attachments: List<DraftAttachment> = emptyList(),
     val replyTo: ReplyReference? = null,
+    /** The composer's voice message (`chat_drafts.voice`): its uploaded recording and, once it came, its transcript. */
+    val voice: StoredVoiceDraft? = null,
 ) {
     /** The text as stored: the reply rides inside it (`encodeReply`). */
     val storedContent: String get() = ChatReply.encode(content, replyTo)
@@ -38,20 +40,21 @@ data class ChatDraft(
             append(']')
         }
 
-    val isEmpty: Boolean get() = content.isEmpty() && attachments.isEmpty() && replyTo == null
+    val isEmpty: Boolean get() = content.isEmpty() && attachments.isEmpty() && replyTo == null && voice == null
 
     companion object {
         /** The server's row, `{ content, attachments, updatedAt }`: an unreadable list is no files, not no draft. */
         fun from(value: JsonElement?): ChatDraft? {
             val stored = value["content"].string ?: return null
             val files = value["attachments"].string?.let(WireJson::parseOrNull).array.orEmpty().mapNotNull(DraftAttachment::from)
-            return stored(stored, files)
+            // Absent from a server older than voice drafts; checked again here, as user data from any device.
+            return stored(stored, files, StoredVoiceDraft.from(value["voice"]))
         }
 
         /** From the text as stored, its reply block included (`decodeReply`). */
-        fun stored(content: String, attachments: List<DraftAttachment>): ChatDraft {
+        fun stored(content: String, attachments: List<DraftAttachment>, voice: StoredVoiceDraft? = null): ChatDraft {
             val decoded = ChatReply.decode(content)
-            return ChatDraft(decoded.content, attachments, decoded.replyTo)
+            return ChatDraft(decoded.content, attachments, decoded.replyTo, voice)
         }
     }
 }

@@ -7,6 +7,7 @@ import com.hienlh.ppm.client.draft
 import com.hienlh.ppm.client.saveDraft
 import com.hienlh.ppm.protocol.ChatDraft
 import com.hienlh.ppm.protocol.DraftAttachment
+import com.hienlh.ppm.protocol.StoredVoiceDraft
 import com.hienlh.ppm.protocol.WireJson
 import com.hienlh.ppm.protocol.array
 import com.hienlh.ppm.protocol.bool
@@ -45,13 +46,14 @@ class DraftLocalStore(
         val json = values.get(key)?.let(WireJson::parseOrNull) ?: return null
         val content = json["content"].string ?: return null
         val files = json["attachments"].array ?: return null
-        return Copy(ChatDraft.stored(content, files.mapNotNull(DraftAttachment::from)), json["synced"].bool ?: false)
+        return Copy(ChatDraft.stored(content, files.mapNotNull(DraftAttachment::from), StoredVoiceDraft.from(json["voice"])), json["synced"].bool ?: false)
     }
 
     fun write(key: String, draft: ChatDraft, synced: Boolean = false) {
         val value = buildJsonObject {
             put("content", draft.storedContent)
             put("attachments", JsonArray(draft.attachments.map { buildJsonObject { put("name", it.name); put("path", it.path) } }))
+            draft.voice?.let { put("voice", it.toJson()) }
             if (synced) put("synced", true)
         }
         values.put(key, value.toString())

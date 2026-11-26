@@ -190,6 +190,12 @@ fun PhoneChatScreen(
     voiceElapsedLabel: String = "0:00",
     /** Null hides the mic (no recogniser on this device). */
     onToggleVoiceRecording: (() -> Unit)? = null,
+    /** A voice message records: its bar in place of the dictation one (the card's Stop stays the primary button). */
+    voiceRecordingBar: (@Composable () -> Unit)? = null,
+    /** The voice message waiting in the box: its chip and transcript; null when there is none. */
+    voiceMessageContent: (@Composable () -> Unit)? = null,
+    /** The mic's label when it records voice messages ("Record a voice message", or why it cannot). */
+    voiceMicLabel: String? = null,
     onOpenModelEffortSheet: () -> Unit = {},
     /** Null hides the account chip (a provider with no accounts to switch). */
     onOpenAccountSwitcher: (() -> Unit)? = null,
@@ -384,7 +390,7 @@ fun PhoneChatScreen(
 
                 // Composer inside BottomActionCard (Requirement 4.1, Phone 1 Section 5)
                 val draftText = composerState.text.toString()
-                val canSend = sendEnabled && (draftText.isNotBlank() || attachments.isNotEmpty() || hasTurnChips)
+                val canSend = sendEnabled && (draftText.isNotBlank() || attachments.isNotEmpty() || hasTurnChips || voiceMessageContent != null)
                 val bypass = permissionModeId == "bypassPermissions"
                 val placeholder = promptSuggestion?.takeIf { draftText.isEmpty() }
                     ?: if (specModeEnabled) "Describe the feature or bug for Spec mode…" else "Message ${modelLabel}…"
@@ -403,7 +409,7 @@ fun PhoneChatScreen(
                 // Claude's app: one row (+, the placeholder, the mic) until the box is used; a tap opens it
                 // with the keyboard, and an empty box folds back when it loses focus or the keyboard closes.
                 val collapsed = !composerFocused && !openingComposer && draftText.isEmpty() &&
-                    attachments.isEmpty() && !voiceRecording && turnChips == null
+                    attachments.isEmpty() && !voiceRecording && turnChips == null && voiceMessageContent == null
                 LaunchedEffect(openingComposer) {
                     if (openingComposer) {
                         composerFocus.requestFocus()
@@ -440,7 +446,7 @@ fun PhoneChatScreen(
                             if (onToggleVoiceRecording != null) {
                                 ActionIconButton(
                                     icon = ProductIcon.Mic.vector,
-                                    label = "Voice input",
+                                    label = voiceMicLabel ?: "Voice input",
                                     onClick = onToggleVoiceRecording,
                                 )
                             }
@@ -448,12 +454,14 @@ fun PhoneChatScreen(
                     }
                 } else BottomActionCard(
                     applyWindowInsets = true,
-                    topContent = if (attachments.isNotEmpty() || (voiceRecording && onToggleVoiceRecording != null) || turnChips != null) {
+                    topContent = if (attachments.isNotEmpty() || (voiceRecording && onToggleVoiceRecording != null) || turnChips != null || voiceMessageContent != null) {
                         {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 turnChips?.invoke()
                                 // What the mic hears is written into the box below as it comes.
-                                if (voiceRecording && onToggleVoiceRecording != null) {
+                                if (voiceRecording && voiceRecordingBar != null) {
+                                    voiceRecordingBar()
+                                } else if (voiceRecording && onToggleVoiceRecording != null) {
                                     PhoneVoiceRecordingBar(
                                         elapsedLabel = voiceElapsedLabel,
                                         onStop = onToggleVoiceRecording,
@@ -463,6 +471,7 @@ fun PhoneChatScreen(
                                     attachments = attachments,
                                     onRemove = onRemoveAttachment,
                                 )
+                                voiceMessageContent?.invoke()
                             }
                         }
                     } else {
@@ -473,7 +482,7 @@ fun PhoneChatScreen(
                         if (onToggleVoiceRecording != null) {
                             ActionIconButton(
                                 icon = ProductIcon.Mic.vector,
-                                label = if (voiceRecording) "Stop voice input" else "Voice input",
+                                label = if (voiceRecording) "Stop voice input" else voiceMicLabel ?: "Voice input",
                                 active = voiceRecording,
                                 onClick = onToggleVoiceRecording,
                             )

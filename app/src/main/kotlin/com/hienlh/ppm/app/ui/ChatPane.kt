@@ -90,6 +90,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.hienlh.ppm.app.AppModel
 import com.hienlh.ppm.app.ChatTab
+import com.hienlh.ppm.app.ChatVoiceMessage
 import com.hienlh.ppm.app.ErrorToastMessage
 import com.hienlh.ppm.app.NewChatGate
 import com.hienlh.ppm.app.PREWARM_SETTLE_MILLIS
@@ -232,7 +233,7 @@ fun ChatPane(
         val rejected = state.rejected ?: return@LaunchedEffect
         fun restore() {
             tab.restore(rejected)
-            model.toast(ErrorToastMessage("Message not sent", "${rejected.message} Your text is back in the input."))
+            model.toast(ErrorToastMessage("Message not sent", "${rejected.message} Your text is back in the input${ChatVoiceMessage.backNote(rejected.content)}."))
         }
         if (tab.draft.text.isBlank() && tab.replyTo == null) {
             restore()

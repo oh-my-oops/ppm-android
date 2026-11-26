@@ -105,7 +105,7 @@ internal class MessageEdits(private val model: AppModel) {
                     ))
                     // The box emptied as the message went: it goes back there, as `restoreUnsentMessage` puts it.
                     chat.restore(RejectedSend(message.content, message.replyTo, text, message.turnRefs))
-                    model.toast(ErrorToastMessage("Message not sent", "$text Your text is back in the input."))
+                    model.toast(ErrorToastMessage("Message not sent", "$text Your text is back in the input${ChatVoiceMessage.backNote(message.content)}."))
                 }
                 // Bounded as a new chat's session is, at the same cost: a fork the server finished
                 // after the wait is a stray version in the tree.
@@ -173,7 +173,7 @@ internal class MessageEdits(private val model: AppModel) {
         chat.editForking = false
         val pending = chat.takePendingEdit() ?: return
         chat.abandonEdit(pending, reason)
-        model.toast(ErrorToastMessage("Message not sent", "$reason Your text is back in the input."))
+        model.toast(ErrorToastMessage("Message not sent", "$reason Your text is back in the input${ChatVoiceMessage.backNote(pending.content)}."))
     }
 
     /** The server's word for a message its transcript no longer holds. */
