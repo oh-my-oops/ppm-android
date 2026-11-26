@@ -353,9 +353,9 @@ class AssistantUiTest {
 
     @Config(qualifiers = PHONE)
     @Test
-    fun `the waiting bar on a phone counts each decision on a 26 dp row and opens a sheet with the count`() {
+    fun `the waiting bar on a phone counts each decision on a 44 dp row and opens a sheet with the count`() {
         checkWaitingBar(mobile = true)
-        composeRule.onNodeWithTag("manager-waiting-toggle").assertHeightIsEqualTo(26.dp)
+        composeRule.onNodeWithTag("manager-waiting-toggle").assertHeightIsEqualTo(44.dp)
         composeRule.onNodeWithTag("manager-waiting-toggle").performClick()
         composeRule.waitUntil(5_000) { composeRule.onAllNodes(hasTestTag("assistant-decision-set"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         // The row's badge and the sheet's head both say 2.

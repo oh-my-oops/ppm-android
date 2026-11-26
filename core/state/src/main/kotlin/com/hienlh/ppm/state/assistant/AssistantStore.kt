@@ -8,6 +8,8 @@ import com.hienlh.ppm.client.assistantBasics
 import com.hienlh.ppm.client.assistantCards
 import com.hienlh.ppm.client.assistantMainSession
 import com.hienlh.ppm.client.assistantOpenCards
+import com.hienlh.ppm.client.assistantSettings
+import com.hienlh.ppm.client.patchAssistantSettings
 import com.hienlh.ppm.client.assistantTelegram
 import com.hienlh.ppm.client.assistantWaiting
 import com.hienlh.ppm.client.chooseAssistantCardOption
@@ -18,7 +20,9 @@ import com.hienlh.ppm.client.okAssistantCard
 import com.hienlh.ppm.client.replyToAssistantCard
 import com.hienlh.ppm.client.setAssistantMainSession
 import com.hienlh.ppm.client.setTelegramQuiet
+import com.hienlh.ppm.protocol.ASSISTANT_PERMISSION_MODE_EVENT
 import com.hienlh.ppm.protocol.AssistantCard
+import com.hienlh.ppm.protocol.assistantPermissionMode
 import com.hienlh.ppm.protocol.AssistantTelegram
 import com.hienlh.ppm.protocol.AssistantWaiting
 import com.hienlh.ppm.protocol.InlineImage
@@ -26,6 +30,7 @@ import com.hienlh.ppm.protocol.MainSessionRef
 import com.hienlh.ppm.protocol.ManagerChatSummary
 import com.hienlh.ppm.protocol.bool
 import com.hienlh.ppm.protocol.get
+import com.hienlh.ppm.protocol.string
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -35,6 +40,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /**
  * What the user picked on each waiting decision, and how each send went (`decision-set-store.ts`).
@@ -79,6 +86,11 @@ data class AssistantView(
     /** A card the Waiting chip, a count or a stub asked to be shown; [jumpNonce] moves each time. */
     val jumpCardId: String? = null,
     val jumpNonce: Int = 0,
+    /**
+     * The Assistant's permission mode (`useAssistantPermissionMode`): `full`, `ask`, `unset` while
+     * the user has not chosen (the server asks then), null while it is read.
+     */
+    val permissionMode: String? = null,
 ) {
     /** The name in the window's head: the persona's, else "Assistant". */
     val shortName: String get() = name ?: "Assistant"
@@ -130,7 +142,35 @@ class AssistantStore(
         }.invokeOnCompletion { if (!_view.value.mainLoaded) _view.update { it.copy(mainLoaded = true) } }
         launchQuiet { val telegram = api.assistantTelegram(); _view.update { it.copy(telegram = telegram) } }
         launchQuiet { val name = api.assistantBasics().name; _view.update { it.copy(name = name) } }
+        refreshPermissionMode()
     }
+
+    /** Reads Full or Ask again: after a reconnect, or once the "new features" question was answered. */
+    fun refreshPermissionMode() = launchQuiet {
+        try {
+            val mode = api.assistantSettings().settings.permissionMode
+            _view.update { it.copy(permissionMode = mode) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _view.update { it.copy(permissionMode = it.permissionMode ?: "unset") }
+            throw e
+        }
+    }
+
+    /** Switches Full or Ask; null when it went, else the server's sentence. */
+    suspend fun setPermissionMode(mode: String): String? = try {
+        val saved = api.patchAssistantSettings(buildJsonObject { put("permission_mode", mode) }).settings.permissionMode
+        _view.update { it.copy(permissionMode = saved) }
+        null
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        e.message ?: e.toString()
+    }
+
+    /** What Settings just saved (its own mode buttons). */
+    fun notePermissionMode(mode: String) = _view.update { it.copy(permissionMode = mode) }
 
     fun refreshManagers() = launchQuiet { val managers = api.managerChats(); _view.update { it.copy(managers = managers) } }
 
@@ -197,6 +237,7 @@ class AssistantStore(
             "assistant:telegram_quiet_changed" -> frame["on"].bool?.let { on ->
                 _view.update { v -> v.copy(telegram = (v.telegram ?: AssistantTelegram(false, false, false)).copy(quietWhileInPpm = on)) }
             }
+            ASSISTANT_PERMISSION_MODE_EVENT -> _view.update { it.copy(permissionMode = assistantPermissionMode(frame["mode"].string)) }
             "assistant:telegram_binding_changed" -> launchQuiet { val telegram = api.assistantTelegram(); _view.update { it.copy(telegram = telegram) } }
         }
     }

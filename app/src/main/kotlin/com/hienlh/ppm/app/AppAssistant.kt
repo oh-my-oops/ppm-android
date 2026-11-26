@@ -100,6 +100,8 @@ class AppAssistant internal constructor(private val model: AppModel) {
         var first = true
         unsubscribe = listOf(
             events.onAssistantEvent { type, frame -> next.handleEvent(type, frame) },
+            // Answering "PPM has new features" can choose Full or Ask: read it again.
+            events.onFeatureIntrosChanged { _, _ -> next.refreshPermissionMode() },
             // Whatever changed while the socket was down was never delivered.
             events.onGlobalReady {
                 if (first) first = false else next.refresh()

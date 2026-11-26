@@ -157,6 +157,7 @@ private fun AssistantHead(model: AppModel, store: AssistantStore, view: Assistan
             )
         }
         Spacer(Modifier.weight(1f))
+        AssistantModeHeadButton(model, store, view.permissionMode)
         if (telegram?.enabled == true) {
             val on = telegram.quietWhileInPpm
             HeadIconButton(

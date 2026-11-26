@@ -21,6 +21,7 @@ object SettingsSections {
     val ALL = setOf(
         "theme", "themes", "ai", "keybindings", "proxy", "query-audit", "session-trace", "files",
         "notifications", "telegram", "clawbot", "mcp", "accounts",
+        "voice", "assistant", "design",
     )
 
     private val CLIENT_ID = Regex("^[A-Za-z0-9-]{8,64}$")

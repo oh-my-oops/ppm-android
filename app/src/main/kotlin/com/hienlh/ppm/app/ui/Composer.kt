@@ -78,6 +78,7 @@ import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
+import com.hienlh.ppm.protocol.isAssistantProject
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -361,7 +362,8 @@ fun ChatComposer(
                     true
                 }
                 event.key == Key.Tab && event.isShiftPressed -> {
-                    tab.pickMode((tab.permissionMode ?: PermissionMode.FALLBACK).next)
+                    // An Assistant chat's permission is its Full/Ask, switched in its own head: no mode to cycle.
+                    if (!isAssistantProject(tab.project)) tab.pickMode((tab.permissionMode ?: PermissionMode.FALLBACK).next)
                     true
                 }
                 // Ctrl+V, or the keyboard's own Paste, with a picture on the clipboard: as the menu's Paste.
@@ -476,7 +478,8 @@ fun ChatComposer(
                 horizontalArrangement = Arrangement.spacedBy(barGap),
             ) {
                 AttachButton(mobile = mobile, enabled = !locked, onClick = attach)
-                if (!tab.providerPending) {
+                // An Assistant chat shows no mode chip (`permissionLocked`): its head's Full/Ask is the control.
+                if (!tab.providerPending && !isAssistantProject(tab.project)) {
                     Box {
                         ModeChip(mode, narrow) { modeOpen = !modeOpen }
                         if (modeOpen) {
