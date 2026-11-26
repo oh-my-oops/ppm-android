@@ -15,6 +15,7 @@ internal sealed interface PhoneWindowMove {
     data class SystemMonitor(override val windowId: String, val tab: String) : PhoneWindowMove
     data class Logs(override val windowId: String, val view: String, val chat: String?) : PhoneWindowMove
     data class RemoteDesktop(override val windowId: String) : PhoneWindowMove
+    data class WebBrowser(override val windowId: String) : PhoneWindowMove
     data class Explorer(override val windowId: String, val path: String?) : PhoneWindowMove
     data class AgentSession(override val windowId: String, val payload: AgentSessionPayload) : PhoneWindowMove
 }
@@ -36,6 +37,7 @@ internal fun phoneWindowMoves(windows: Collection<WindowRuntimeState>): List<Pho
                 WindowKind.SystemMonitor -> PhoneWindowMove.SystemMonitor(win.id, payload?.get("sysmonTab").string ?: "overview")
                 WindowKind.Logs -> PhoneWindowMove.Logs(win.id, payload?.get("logsView").string ?: "logs", payload?.get("logsChat").string)
                 WindowKind.RemoteDesktop -> PhoneWindowMove.RemoteDesktop(win.id)
+                WindowKind.WebBrowser -> PhoneWindowMove.WebBrowser(win.id)
                 WindowKind.Explorer -> PhoneWindowMove.Explorer(win.id, payload?.get("path").string)
                 WindowKind.AgentSession -> AgentSessionPayload.from(payload)?.let { PhoneWindowMove.AgentSession(win.id, it) }
                 WindowKind.TabHost -> null
@@ -62,6 +64,8 @@ internal fun AppModel.moveWindowsToPhone() {
                 val open = openTabs.lastOrNull { it.first.type == "remote-desktop" }
                 if (open != null) activate(open.first.id, open.second) else openRemoteDesktop()
             }
+            // `openWebBrowser` on a phone shows the browser's one tab, opening it when there is none.
+            is PhoneWindowMove.WebBrowser -> openWebBrowser()
             is PhoneWindowMove.Explorer -> if (move.path != null) openExplorer(move.path) else openExplorer()
             is PhoneWindowMove.AgentSession -> openAgentSession(move.payload, agentFallbacks[move.payload.key])
         }

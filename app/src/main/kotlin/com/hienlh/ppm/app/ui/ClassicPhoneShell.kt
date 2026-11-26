@@ -922,6 +922,9 @@ private fun MobileDrawer(model: AppModel, open: Boolean, section: String?, onSec
                             if (model.remoteDesktopAvailable) {
                                 DrawerFooterTile(ProductIcon.MonitorSmartphone, "Remote", modifier = Modifier.weight(1f), badge = FeatureBadgeKind.BETA) { onClose(); model.openRemoteDesktop() }
                             }
+                            if (model.webBrowserAvailable) {
+                                DrawerFooterTile(ProductIcon.Globe, "Browser", modifier = Modifier.weight(1f), badge = FeatureBadgeKind.BETA) { onClose(); model.openWebBrowser() }
+                            }
                             if (model.androidAvailable) {
                                 DrawerFooterTile(ProductIcon.Smartphone, "Android", modifier = Modifier.weight(1f), badge = FeatureBadgeKind.BETA) { onClose(); model.openAndroid() }
                             }

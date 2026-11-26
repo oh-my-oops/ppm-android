@@ -61,6 +61,9 @@ enum class PhoneArea(
 
     /** The Android device tab, full screen. */
     ANDROID("android", "Android", "android"),
+
+    /** PPM's own web browser, full screen (the web's phone tab). */
+    WEB_BROWSER("web-browser", "Browser", "web-browser"),
     ;
 
     companion object {
@@ -94,6 +97,7 @@ enum class PhoneArea(
             "extension", "extensions" -> EXTENSIONS
             "remote-desktop" -> REMOTE_DESKTOP
             "android", "android-device" -> ANDROID
+            "web-browser" -> WEB_BROWSER
             else -> if (type.trim().startsWith(EXTENSION_VIEW_PREFIX)) EXTENSIONS else null
         }
 

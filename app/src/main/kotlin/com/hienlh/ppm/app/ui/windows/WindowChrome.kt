@@ -180,7 +180,7 @@ private fun MacosTitlebar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (win.kind != WindowKind.Explorer) WindowTile(meta.icon, meta.tone, TileSize.Small)
-            WindowTitleText(title, subtitle, meta.busy, focused, Modifier.weight(1f, fill = false))
+            WindowTitleText(title, subtitle, meta.busy, focused, Modifier.weight(1f, fill = false), meta.badge)
         }
         Row(Modifier.padding(end = 8.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             val snapLabel = if (win.state == WindowVisualState.Snapped) "Unsnap" else "Snap to the right"
@@ -235,7 +235,7 @@ private fun WindowsTitlebar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             WindowTile(meta.icon, meta.tone, TileSize.Medium)
-            WindowTitleText(title, subtitle, meta.busy, focused, Modifier.weight(1f, fill = false))
+            WindowTitleText(title, subtitle, meta.busy, focused, Modifier.weight(1f, fill = false), meta.badge)
         }
         CaptionButton(ProductIcon.PanelRight, 14.dp, if (snapped) tokens.accent else tokens.text2, if (snapped) "Unsnap" else "Snap to the right", onToggleSnap)
         CaptionButton(ProductIcon.Minus, 14.dp, tokens.text2, "Minimize window", onMinimize)
@@ -383,11 +383,29 @@ private fun titlebarText(size: Float, weight: FontWeight = FontWeight.Normal): T
  * `flex-shrink: 1` items do, and the marker keeps its own.
  */
 @Composable
-internal fun WindowTitleText(title: String, subtitle: String?, busy: Boolean, focused: Boolean, modifier: Modifier = Modifier) {
+internal fun WindowTitleText(
+    title: String,
+    subtitle: String?,
+    busy: Boolean,
+    focused: Boolean,
+    modifier: Modifier = Modifier,
+    badge: com.hienlh.ppm.app.ui.FeatureBadgeKind? = null,
+) {
     val tokens = LocalPpmTokens.current
     Layout(
         content = {
-            BasicText(title, style = titlebarText(13f, FontWeight.SemiBold).copy(color = (if (focused) tokens.text else tokens.text2).color), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+            val titleText = @Composable { mod: Modifier ->
+                BasicText(title, mod, style = titlebarText(13f, FontWeight.SemiBold).copy(color = (if (focused) tokens.text else tokens.text2).color), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+            }
+            if (badge == null) {
+                titleText(Modifier)
+            } else {
+                // The feature's tag right after the title (`gap-2`), kept whole while the title shrinks.
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    titleText(Modifier.weight(1f, fill = false))
+                    com.hienlh.ppm.app.ui.FeatureBadge(badge)
+                }
+            }
             if (subtitle != null) {
                 BasicText(subtitle, style = titlebarText(11f).copy(color = tokens.text3.color), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             }
@@ -436,6 +454,8 @@ internal class WindowMeta(
     val busy: Boolean,
     /** A design: its tile in the dock and the window list is filled with its own colour; the titlebar's is tinted like any other. */
     val filled: Boolean = false,
+    /** The "new" / "beta" tag the feature carries on the rail and in the drawer, after the title. */
+    val badge: com.hienlh.ppm.app.ui.FeatureBadgeKind? = null,
 )
 
 /** `TAB_LABELS`: a detached tab's kind in words. */
@@ -472,6 +492,7 @@ internal fun windowMeta(model: AppModel, win: WindowRuntimeState): WindowMeta {
         WindowKind.RemoteDesktop -> kind(ProductIcon.Monitor, tokens.info, "Remote Desktop")
         WindowKind.Settings -> kind(ProductIcon.Settings, tokens.text3, "Settings")
         WindowKind.Logs -> kind(ProductIcon.ScrollText, tokens.text2, "Logs")
+        WindowKind.WebBrowser -> WindowMeta(null, ProductIcon.Globe.vector, tokens.info, null, "Browser", busy = false, badge = com.hienlh.ppm.app.ui.FeatureBadgeKind.BETA)
         WindowKind.TabHost -> {
             val tab = hostedTab(model, win.id) ?: return WindowMeta(null, tabTypeIcon("editor"), tokens.accent, null, "Tab", busy = false)
             val label = TAB_LABELS[tab.type] ?: "Tab"
@@ -523,6 +544,7 @@ internal fun windowTitle(kind: WindowKind, payload: JsonObject?): String {
         WindowKind.RemoteDesktop -> "Remote Desktop"
         WindowKind.Settings -> "Settings"
         WindowKind.Logs -> "Logs"
+        WindowKind.WebBrowser -> "Browser"
         WindowKind.TabHost -> "Tab"
         // A drive or POSIX root has no last segment worth showing; the raw path is the name.
         WindowKind.Explorer -> payload["path"].string?.takeIf { it.isNotEmpty() }?.let { path ->

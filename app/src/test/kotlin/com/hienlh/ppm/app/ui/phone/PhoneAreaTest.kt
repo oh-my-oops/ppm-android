@@ -19,7 +19,7 @@ import org.junit.Test
 class PhoneAreaTest {
 
     @Test
-    fun `PhoneArea enum contains the closed set of 22 phone areas, Specs, Tasks, the Assistant, Jira and the tablet features included`() {
+    fun `PhoneArea enum contains the closed set of 23 phone areas, Specs, Tasks, the Assistant, Jira, the browser and the tablet features included`() {
         val expectedIds = setOf(
             "chat",
             "projects",
@@ -43,9 +43,10 @@ class PhoneAreaTest {
             "extensions",
             "remote-desktop",
             "android",
+            "web-browser",
         )
         assertEquals(expectedIds, PhoneArea.entries.map { it.id }.toSet())
-        assertEquals(22, PhoneArea.entries.size)
+        assertEquals(23, PhoneArea.entries.size)
     }
 
     @Test

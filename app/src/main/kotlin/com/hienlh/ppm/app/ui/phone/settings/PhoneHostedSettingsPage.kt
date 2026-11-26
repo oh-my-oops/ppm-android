@@ -87,6 +87,7 @@ internal fun PhoneHostedSectionContent(model: AppModel, category: SettingsCatego
         SettingsCategory.LanguageServers -> LanguageServersSection(model)
         SettingsCategory.DatabaseDrivers -> DatabaseDriversSection(model)
         SettingsCategory.RemoteDesktop -> RemoteDesktopSettingsSection(model)
+        SettingsCategory.WebBrowser -> com.hienlh.ppm.app.ui.webbrowser.WebBrowserSettingsSection(model)
         SettingsCategory.General,
         SettingsCategory.Appearance,
         SettingsCategory.Servers,

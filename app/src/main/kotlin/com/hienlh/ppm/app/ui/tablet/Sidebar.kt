@@ -776,6 +776,14 @@ private fun NavSectionRail(model: AppModel, modifier: Modifier = Modifier, portr
                             modifier = Modifier.testTag("sidebar-remote-desktop"),
                         ) { model.openRemoteDesktop() }
                     }
+                    if (model.webBrowserAvailable) {
+                        FooterUtil(
+                            ProductIcon.Globe,
+                            "Browser",
+                            featureBadge = FeatureBadgeKind.BETA,
+                            modifier = Modifier.testTag("sidebar-web-browser"),
+                        ) { model.openWebBrowser() }
+                    }
                     if (model.androidAvailable) {
                         FooterUtil(ProductIcon.Smartphone, "Android", featureBadge = FeatureBadgeKind.BETA) { model.openAndroid() }
                     }
@@ -885,6 +893,18 @@ private fun MoreFooterButton(model: AppModel, shellState: TabletShellState) {
                             onClick = {
                                 shellState.moreMenuOpen = false
                                 model.openRemoteDesktop()
+                            },
+                        )
+                    }
+                    if (model.webBrowserAvailable) {
+                        MoreMenuRow(
+                            icon = ProductIcon.Globe,
+                            label = "Browser",
+                            featureBadge = FeatureBadgeKind.BETA,
+                            modifier = Modifier.testTag("sidebar-web-browser"),
+                            onClick = {
+                                shellState.moreMenuOpen = false
+                                model.openWebBrowser()
                             },
                         )
                     }
