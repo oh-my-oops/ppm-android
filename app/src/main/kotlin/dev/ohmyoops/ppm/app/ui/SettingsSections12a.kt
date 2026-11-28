@@ -2324,6 +2324,8 @@ internal fun RemoteDesktopSettingsSection(model: AppModel) {
             }
         },
     )
+    // Windows only: nothing on another host or an older server.
+    dev.ohmyoops.ppm.app.ui.remotedesktop.HeadlessHelperSection(model)
 }
 
 @Composable

@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -46,6 +47,22 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import dev.ohmyoops.ppm.client.remoteDesktopRescue
+import dev.ohmyoops.ppm.client.remoteDesktopRescueConfirm
+import dev.ohmyoops.ppm.state.remotedesktop.HostActionResult
+import dev.ohmyoops.ppm.state.remotedesktop.InputBlocked
+import dev.ohmyoops.ppm.state.remotedesktop.NO_PICTURE
+import dev.ohmyoops.ppm.state.remotedesktop.PENDING_RECHECK_MS
+import dev.ohmyoops.ppm.state.remotedesktop.RESCUE_POLL_MS
+import dev.ohmyoops.ppm.state.remotedesktop.RescueAnswer
+import dev.ohmyoops.ppm.state.remotedesktop.RescueConfirmGate
+import dev.ohmyoops.ppm.state.remotedesktop.SAMPLE_MS
+import dev.ohmyoops.ppm.state.remotedesktop.hasOpenChoice
+import dev.ohmyoops.ppm.state.remotedesktop.parseInputBlocked
+import dev.ohmyoops.ppm.state.remotedesktop.parseRescueAnswer
+import dev.ohmyoops.ppm.state.remotedesktop.samplePicture
+import kotlinx.coroutines.CancellationException
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -143,10 +160,8 @@ import dev.ohmyoops.ppm.state.remotedesktop.RdPoint
 import dev.ohmyoops.ppm.state.remotedesktop.RdRect
 import dev.ohmyoops.ppm.state.remotedesktop.RdSize
 import dev.ohmyoops.ppm.state.remotedesktop.RemoteDesktopCapabilities
-import dev.ohmyoops.ppm.state.remotedesktop.RemoteDesktopRequirement
 import dev.ohmyoops.ppm.state.remotedesktop.RemoteDesktopStats
 import dev.ohmyoops.ppm.state.remotedesktop.RemoteDesktopStatsSample
-import dev.ohmyoops.ppm.state.remotedesktop.RequirementAction
 import dev.ohmyoops.ppm.state.remotedesktop.SingleTrack
 import dev.ohmyoops.ppm.state.remotedesktop.TwoFingerTrack
 import dev.ohmyoops.ppm.state.remotedesktop.VIEW_STYLE_LABELS
@@ -411,6 +426,12 @@ fun RemoteDesktopWarningGate(
 
 // ── 2. Readiness Gate ─────────────────────────────────────────────────
 
+/**
+ * The host's requirements checklist (`remote-desktop-readiness-gate.tsx`): the viewer straight away when
+ * every requirement is met and no `choice` row waits, else one row per item, re-polled until they clear.
+ * On a Windows host it also reads the helper's safety net: the viewer's proven picture confirms it, and
+ * the one notice it ever gives floats over the checklist and the viewer alike.
+ */
 @Composable
 fun RemoteDesktopReadinessGate(
     model: AppModel,
@@ -418,7 +439,6 @@ fun RemoteDesktopReadinessGate(
     onCancel: () -> Unit,
     content: @Composable (RemoteDesktopCapabilities) -> Unit,
 ) {
-    val tokens = LocalPpmTokens.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -429,30 +449,149 @@ fun RemoteDesktopReadinessGate(
 
     val ready = caps?.let { it.videoReady && it.inputReady } == true
 
+    suspend fun readCaps() {
+        val api = model.api ?: return
+        try {
+            caps = RemoteDesktopCapabilities.from(api.remoteDesktopCapabilities())
+            failed = false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            if (caps == null) failed = true
+        }
+    }
+
     LaunchedEffect(model.api, accepted, ready) {
         if (accepted || ready) return@LaunchedEffect
-        val api = model.api ?: return@LaunchedEffect
         while (isActive) {
-            try {
-                val res = api.remoteDesktopCapabilities()
-                caps = RemoteDesktopCapabilities.from(res)
-                failed = false
-            } catch (_: Exception) {
-                if (caps == null) failed = true
-            }
+            readCaps()
             if (caps?.let { it.videoReady && it.inputReady } == true) break
             delay(2_000L)
         }
     }
 
-    val currentCaps = caps
-    if (accepted || (currentCaps != null && currentCaps.videoReady && currentCaps.inputReady)) {
-        content(currentCaps ?: RemoteDesktopCapabilities())
-        return
+    // The Windows helper's safety net (`use-headless-rescue.ts`): polled only on a Windows host.
+    val rescueOn = caps?.platform == "win32"
+    var rescue by remember { mutableStateOf(RescueAnswer(null, null)) }
+    var rescueTick by remember { mutableIntStateOf(0) }
+    var rescueReads by remember { mutableIntStateOf(0) }
+    var seenNotice by remember { mutableStateOf(RescueNoticeSeen.read(context)) }
+    var pictureProven by remember { mutableStateOf(false) }
+    val confirmGate = remember { RescueConfirmGate() }
+    LaunchedEffect(model.api, rescueOn, rescueTick) {
+        val api = model.api
+        if (!rescueOn || api == null) {
+            rescue = RescueAnswer(null, null)
+            return@LaunchedEffect
+        }
+        while (isActive) {
+            // An older host has no such route: nothing is armed as far as this viewer can tell.
+            rescue = try {
+                parseRescueAnswer(api.remoteDesktopRescue())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                RescueAnswer(null, null)
+            }
+            rescueReads++
+            delay(RESCUE_POLL_MS)
+        }
+    }
+    // A proven picture is the confirmation: once per armed record, again after a real failure.
+    LaunchedEffect(rescueOn, pictureProven, rescue.armed, rescueReads) {
+        val api = model.api ?: return@LaunchedEffect
+        if (!rescueOn || !confirmGate.shouldConfirm(rescue.armed, pictureProven, System.currentTimeMillis())) return@LaunchedEffect
+        // Pending or failed: the next read shows whether the record went.
+        runCatching { api.remoteDesktopRescueConfirm() }
+        rescueTick++
     }
 
-    val pending = currentCaps?.requirements?.filter { !it.ok }.orEmpty()
-    val viewOnly = currentCaps?.videoReady == true && !currentCaps.inputReady
+    // Bringing the session back or turning the display on arms the safety net: read it at once.
+    suspend fun runHostAction(id: String, action: String): HostActionResult? {
+        val api = model.api ?: return null
+        val result = try {
+            HostActionResult.from(api.remoteDesktopRequirementAction(id, action))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            HostActionResult(ok = false, message = e.message ?: e.toString())
+        }
+        readCaps()
+        rescueTick++
+        // Not answered yet: the host may still finish it. One more read once it likely has.
+        if (result.pending) {
+            scope.launch {
+                delay(PENDING_RECHECK_MS)
+                readCaps()
+            }
+        }
+        return result
+    }
+
+    val currentCaps = caps
+    val notice = rescue.notice?.takeIf { it.at != seenNotice }
+    // One wrapper in every state, so the notice coming and going never remounts the viewer.
+    CompositionLocalProvider(LocalPictureProof provides { proven -> pictureProven = proven }) {
+        Box(Modifier.fillMaxSize()) {
+            if (accepted || (currentCaps != null && currentCaps.videoReady && currentCaps.inputReady && !hasOpenChoice(currentCaps))) {
+                content(currentCaps ?: RemoteDesktopCapabilities())
+            } else {
+                ReadinessChecklist(
+                    caps = currentCaps,
+                    failed = failed,
+                    ffmpegInstalling = ffmpegInstalling,
+                    onInstallFfmpeg = {
+                        ffmpegInstalling = true
+                        scope.launch { runCatching { model.api?.remoteDesktopFfmpegInstallStart() } }
+                    },
+                    onHostAction = ::runHostAction,
+                    onTerminal = { cmd ->
+                        // The dock terminal opens under this surface: hand the command over and get out of the way.
+                        model.runInTerminal(cmd)
+                        onCancel()
+                    },
+                    onOpenLink = { url ->
+                        runCatching {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        }
+                    },
+                    onCancel = onCancel,
+                    onAccept = { accepted = true },
+                )
+            }
+            if (notice != null) {
+                // Above the viewer's toolbar.
+                RescueNoticeBar(
+                    notice = notice,
+                    onDismiss = {
+                        RescueNoticeSeen.write(context, notice.at)
+                        seenNotice = notice.at
+                    },
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp, start = 16.dp, end = 16.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReadinessChecklist(
+    caps: RemoteDesktopCapabilities?,
+    failed: Boolean,
+    ffmpegInstalling: Boolean,
+    onInstallFfmpeg: () -> Unit,
+    onHostAction: suspend (String, String) -> HostActionResult?,
+    onTerminal: (String) -> Unit,
+    onOpenLink: (String) -> Unit,
+    onCancel: () -> Unit,
+    onAccept: () -> Unit,
+) {
+    val tokens = LocalPpmTokens.current
+    val pending = caps?.requirements?.filter { !it.ok && it.gates != "choice" }.orEmpty()
+    val viewOnly = caps?.videoReady == true && !caps.inputReady
+    // A `choice` row carries its own "continue as is" button; a second generic Continue beside it
+    // would be the same answer under a vaguer name.
+    val openChoice = caps != null && hasOpenChoice(caps)
 
     Box(
         Modifier
@@ -463,6 +602,7 @@ fun RemoteDesktopReadinessGate(
         contentAlignment = Alignment.Center,
     ) {
         val cardShape = RoundedCornerShape(12.dp)
+        // The card is bounded by the gate and scrolls inside it, so a tall checklist keeps its title reachable.
         Column(
             Modifier
                 .widthIn(max = 384.dp)
@@ -470,8 +610,8 @@ fun RemoteDesktopReadinessGate(
                 .clip(cardShape)
                 .background(Color.White.copy(alpha = 0.05f))
                 .cssBorder(Color.White.copy(alpha = 0.10f), cardShape)
-                .padding(20.dp)
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(rememberScrollState())
+                .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Row(
@@ -481,11 +621,12 @@ fun RemoteDesktopReadinessGate(
                 PpmIcon(ProductIcon.Monitor, 20.dp, tokens.accent.color)
                 BasicText(
                     "This host needs a few things",
+                    Modifier.testTag("remote-desktop-readiness-title"),
                     style = ppmText(16f, FontWeight.SemiBold, lineHeight = 22f).copy(color = Color.White),
                 )
             }
 
-            if (currentCaps == null && !failed) {
+            if (caps == null && !failed) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -506,30 +647,15 @@ fun RemoteDesktopReadinessGate(
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                for (req in currentCaps?.requirements.orEmpty()) {
+                for (req in caps?.requirements.orEmpty()) {
                     RequirementRowView(
                         req = req,
                         ffmpegInstalling = ffmpegInstalling,
-                        onInstallFfmpeg = {
-                            ffmpegInstalling = true
-                            scope.launch {
-                                runCatching { model.api?.remoteDesktopFfmpegInstallStart() }
-                            }
-                        },
-                        onHostAction = { action ->
-                            scope.launch {
-                                runCatching { model.api?.remoteDesktopRequirementAction(req.id, action) }
-                            }
-                        },
-                        onTerminal = { cmd ->
-                            model.runInTerminal(cmd)
-                            onCancel()
-                        },
-                        onOpenLink = { url ->
-                            runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                            }
-                        },
+                        onInstallFfmpeg = onInstallFfmpeg,
+                        onHostAction = { action -> onHostAction(req.id, action) },
+                        onTerminal = onTerminal,
+                        onOpenLink = onOpenLink,
+                        onAccept = onAccept,
                     )
                 }
             }
@@ -543,115 +669,19 @@ fun RemoteDesktopReadinessGate(
 
             Row(
                 Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
             ) {
-                val btnShape = RoundedCornerShape(6.dp)
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .height(44.dp)
-                        .clip(btnShape)
-                        .background(Color.White.copy(alpha = 0.10f))
-                        .ppmClickable(shape = btnShape, onClick = onCancel),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    BasicText("Cancel", style = ppmText(13f, FontWeight.Medium, lineHeight = 18f).copy(color = Color.White))
-                }
-                val canContinue = currentCaps?.videoReady == true
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .height(44.dp)
-                        .clip(btnShape)
-                        .background(if (canContinue) tokens.accent.color else tokens.accent.opacity(0.4).color)
-                        .ppmClickable(enabled = canContinue, shape = btnShape) { accepted = true }
-                        .testTag("remote-desktop-readiness-continue"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    BasicText(
+                GateButton("Cancel", Modifier.testTag("remote-desktop-readiness-cancel"), onClick = onCancel)
+                if (!openChoice) {
+                    GateButton(
                         if (viewOnly) "Continue (view only)" else "Continue",
-                        style = ppmText(13f, FontWeight.Medium, lineHeight = 18f).copy(color = tokens.accentFg.color),
+                        Modifier.testTag("remote-desktop-readiness-continue"),
+                        primary = true,
+                        enabled = caps?.videoReady == true,
+                        primaryFill = tokens.accent.color,
+                        primaryInk = tokens.accentFg.color,
+                        onClick = onAccept,
                     )
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun RequirementRowView(
-    req: RemoteDesktopRequirement,
-    ffmpegInstalling: Boolean,
-    onInstallFfmpeg: () -> Unit,
-    onHostAction: (String) -> Unit,
-    onTerminal: (String) -> Unit,
-    onOpenLink: (String) -> Unit,
-) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .testTag("remote-desktop-requirement-${req.id}"),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        PpmIcon(
-            icon = if (req.ok) ProductIcon.CheckCircle2 else ProductIcon.Circle,
-            size = 16.dp,
-            tint = if (req.ok) Color(0xFF34D399) else Color(0xFFFCD34D),
-            modifier = Modifier.padding(top = 2.dp),
-        )
-        Column(
-            Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                BasicText(
-                    req.title,
-                    style = ppmText(13f, FontWeight.Medium, lineHeight = 18f).copy(color = Color.White),
-                )
-                if (!req.ok) {
-                    BasicText(
-                        if (req.gates == "video") "required" else "for mouse & keyboard",
-                        style = ppmText(11f, lineHeight = 15f).copy(color = Color.White.copy(alpha = 0.50f)),
-                    )
-                }
-            }
-            if (!req.ok) {
-                BasicText(
-                    req.detail,
-                    style = ppmText(12f, lineHeight = 17f).copy(color = Color.White.copy(alpha = 0.70f)),
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    for (act in req.actions) {
-                        val btnShape = RoundedCornerShape(6.dp)
-                        Box(
-                            Modifier
-                                .heightIn(min = 40.dp)
-                                .clip(btnShape)
-                                .background(Color.White.copy(alpha = 0.10f))
-                                .ppmClickable(shape = btnShape) {
-                                    when (act) {
-                                        is RequirementAction.Install -> onInstallFfmpeg()
-                                        is RequirementAction.Terminal -> onTerminal(act.command)
-                                        is RequirementAction.Link -> onOpenLink(act.url)
-                                        is RequirementAction.Host -> onHostAction(act.action)
-                                    }
-                                }
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            BasicText(
-                                if (act is RequirementAction.Install && ffmpegInstalling) "Installing ffmpeg…" else act.label,
-                                style = ppmText(12f, FontWeight.Medium, lineHeight = 16f).copy(color = Color.White),
-                            )
-                        }
-                    }
                 }
             }
         }
@@ -708,6 +738,8 @@ fun RemoteDesktopViewer(
     var hostModeId by remember { mutableStateOf<String?>(null) }
     var hostOriginalModeId by remember { mutableStateOf<String?>(null) }
     var resolutionError by remember { mutableStateOf<String?>(null) }
+    // The host drops this viewer's input while an administrator app has focus there (`inputBlocked`).
+    var inputBlocked by remember { mutableStateOf<InputBlocked?>(null) }
     var clipboardSync by remember { mutableStateOf(model.remoteDesktopClipboardSync) }
     var statsVisible by remember { mutableStateOf(model.remoteDesktopStatsVisible) }
     var pendingHostClipboard by remember { mutableStateOf<String?>(null) }
@@ -871,6 +903,29 @@ fun RemoteDesktopViewer(
         }
     }
 
+    // The picture, proven by frames that keep arriving, confirms the Windows helper's safety net (`use-picture-proof.ts`).
+    val reportPicture = LocalPictureProof.current
+    val streamingNow = connState == "streaming"
+    DisposableEffect(streamingNow, reportPicture) {
+        var proven = false
+        val job = scope.launch {
+            var state = NO_PICTURE
+            while (isActive) {
+                val r = samplePicture(state, streamingNow, decoder.frameCount.get(), System.currentTimeMillis())
+                state = r.state
+                if (r.proven != proven) {
+                    proven = r.proven
+                    reportPicture(proven)
+                }
+                delay(SAMPLE_MS)
+            }
+        }
+        onDispose {
+            job.cancel()
+            if (proven) reportPicture(false)
+        }
+    }
+
     // WebSocket session lifecycle
     DisposableEffect(model.api, generation, currentDisplayId) {
         val api = model.api
@@ -881,6 +936,8 @@ fun RemoteDesktopViewer(
                 errorMessage = null
                 privacyOn = false
                 privacyError = null
+                // A new session is told the block in force when it starts; until then, nothing is known.
+                inputBlocked = null
                 totalBytesRef.set(0L)
                 decoder.reset()
 
@@ -945,6 +1002,9 @@ fun RemoteDesktopViewer(
                                     }
                                     "resolutionError" -> {
                                         resolutionError = msg["message"].string ?: "The host refused the mode."
+                                    }
+                                    "inputBlocked" -> {
+                                        inputBlocked = parseInputBlocked(msg["blocked"])
                                     }
                                     "privacy" -> {
                                         privacyOn = msg["enabled"].bool == true
@@ -1305,6 +1365,16 @@ fun RemoteDesktopViewer(
                 modifier = Modifier.align(Alignment.TopStart).padding(8.dp),
             )
         }
+
+        // Top of the stage: the bottom belongs to the phone's toolbar and the on-screen keyboard.
+        RemoteDesktopInputBlockedBar(
+            blocked = inputBlocked,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 8.dp)
+                .fillMaxWidth(0.92f)
+                .wrapContentWidth(),
+        )
 
         // Pending Host Clipboard Notice
         if (pendingHostClipboard != null) {
