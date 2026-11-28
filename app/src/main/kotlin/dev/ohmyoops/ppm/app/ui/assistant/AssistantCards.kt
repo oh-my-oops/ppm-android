@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -31,6 +32,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -72,6 +74,8 @@ import dev.ohmyoops.ppm.state.assistant.answerSummary
 import dev.ohmyoops.ppm.state.assistant.cardStatusLine
 import dev.ohmyoops.ppm.state.assistant.cardTime
 import dev.ohmyoops.ppm.state.assistant.escapeHiddenCharacters
+import dev.ohmyoops.ppm.state.assistant.AnsweredCardPreview
+import dev.ohmyoops.ppm.state.assistant.answeredCardPreview
 import dev.ohmyoops.ppm.state.assistant.isAnsweredDecision
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -331,7 +335,8 @@ fun CardText(text: String, fold: Boolean) {
         if (fold && long) {
             BasicText(
                 if (open) "Show less" else "Show more",
-                Modifier.heightIn(min = if (LocalPpmMobile.current) 44.dp else 28.dp).ppmClickable { open = !open }.padding(top = 6.dp).testTag("assistant-card-more"),
+                // A text button: 28 dp, 26 on a phone (design guidelines rule 3; no 44 dp minimum).
+                Modifier.padding(top = 4.dp).heightIn(min = if (LocalPpmMobile.current) 26.dp else 28.dp).ppmClickable { open = !open }.wrapContentHeight().testTag("assistant-card-more"),
                 style = ppmText(12f, FontWeight.Medium).copy(color = tokens.accent.color),
             )
         }
@@ -882,18 +887,20 @@ fun AnsweredCardFold(model: AppModel, card: AssistantCard) {
     val open = unfolded[card.id] == true
     val setAside = card.status == "dismissed" || card.status == "gone"
     val shape = RoundedCornerShape(12.dp)
+    // Folded, the start of the reply and its answer are read in place; opened, the card shows them whole.
+    val preview = remember(open, card.followUp) { if (open) null else answeredCardPreview(card.followUp) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // A list row, sized by what it holds (no 44 dp minimum: design guidelines rule 3).
         Row(
             Modifier
                 .fillMaxWidth()
-                .heightIn(min = 44.dp)
                 .background(tokens.panel.opacity(0.6).color, shape)
                 .cssBorder(tokens.border.color, shape)
                 .ppmClickable(shape = shape) { if (open) unfolded.remove(card.id) else unfolded[card.id] = true }
                 .padding(horizontal = 12.dp, vertical = 6.dp)
                 .testTag("assistant-answered-${card.id}"),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = if (preview != null) Alignment.Top else Alignment.CenterVertically,
         ) {
             Box(
                 Modifier.size(24.dp).background((if (setAside) tokens.panel2 else tokens.success.opacity(0.1)).color, CircleShape),
@@ -908,11 +915,65 @@ fun AnsweredCardFold(model: AppModel, card: AssistantCard) {
                     BasicText(answerSummary(card), Modifier.weight(1f, fill = false), style = ppmText(12f).copy(color = tokens.text2.color), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (card.followUp != null) BasicText("manager answered", style = ppmText(12f).copy(color = tokens.accent.color))
                 }
+                preview?.let { AnsweredCardPreviewLines(it) }
             }
-            BasicText(cardTime(card.answer?.at ?: card.updatedAt), style = ppmText(11f).copy(color = tokens.text3.color))
-            PpmIcon(if (open) ProductIcon.ChevronUp else ProductIcon.ChevronDown, 16.dp, tokens.text3.color)
+            BasicText(
+                cardTime(card.answer?.at ?: card.updatedAt),
+                if (preview != null) Modifier.padding(top = 2.dp) else Modifier,
+                style = ppmText(11f).copy(color = tokens.text3.color),
+            )
+            PpmIcon(
+                if (open) ProductIcon.ChevronUp else ProductIcon.ChevronDown,
+                16.dp,
+                tokens.text3.color,
+                modifier = if (preview != null) Modifier.padding(top = 2.dp) else Modifier,
+            )
         }
         if (open) AssistantCardView(model, card)
+    }
+}
+
+/**
+ * Under a folded card's summary: one line of the user's reply and at most two of the manager's
+ * answer, as plain text (`data-answered-preview`), behind a 2 dp rule on the left.
+ */
+@Composable
+private fun AnsweredCardPreviewLines(preview: AnsweredCardPreview) {
+    val tokens = LocalPpmTokens.current
+    val rule = tokens.border.color
+    Column(
+        Modifier
+            .padding(top = 4.dp)
+            .drawBehind { drawRect(rule, size = androidx.compose.ui.geometry.Size(2.dp.toPx(), size.height)) }
+            .padding(start = 8.dp)
+            .testTag("assistant-answered-preview"),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        val style = ppmText(12f, lineHeight = 16.5f)
+        if (preview.reply.isNotEmpty()) {
+            BasicText(
+                buildAnnotatedString {
+                    withStyle(SpanStyle(fontWeight = FontWeight.Medium)) { append("You: ") }
+                    append(preview.reply)
+                },
+                Modifier.testTag("assistant-answered-reply"),
+                style = style.copy(color = tokens.text3.color),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (preview.answer.isNotEmpty()) {
+            BasicText(
+                buildAnnotatedString {
+                    withStyle(SpanStyle(fontWeight = FontWeight.Medium)) { append("Manager: ") }
+                    append(preview.answer)
+                },
+                Modifier.testTag("assistant-answered-answer"),
+                style = style.copy(color = tokens.text2.color),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

@@ -79,8 +79,6 @@ import dev.ohmyoops.ppm.client.codexCancelBrowserLogin
 import dev.ohmyoops.ppm.client.codexCancelDeviceLogin
 import dev.ohmyoops.ppm.client.codexDeleteAccount
 import dev.ohmyoops.ppm.client.codexDeviceLoginStatus
-import dev.ohmyoops.ppm.client.codexExportEncrypted
-import dev.ohmyoops.ppm.client.codexImportEncrypted
 import dev.ohmyoops.ppm.client.codexSetStrategy
 import dev.ohmyoops.ppm.client.codexStartBrowserLogin
 import dev.ohmyoops.ppm.client.codexStartDeviceLogin
@@ -1576,89 +1574,7 @@ private fun CodexAccountsPane(model: AppModel, focus: AccountFocusRequest? = nul
 
     // Backup / Restore Dialog
     if (showBackupDialog) {
-        var password by remember { mutableStateOf("") }
-        var showPassword by remember { mutableStateOf(false) }
-        var bundleText by remember { mutableStateOf("") }
-        var dialogMsg by remember { mutableStateOf<String?>(null) }
-        var busy by remember { mutableStateOf(false) }
-        Dialog(onDismissRequest = { if (!busy) showBackupDialog = false }) {
-            val shape = RoundedCornerShape(12.dp)
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(shape)
-                    .background(tokens.bgSolid.color)
-                    .cssBorder(tokens.border.color, shape)
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                SettingsSectionTitle("Backup / Restore Codex Accounts")
-                SettingsPasswordInput(
-                    value = password,
-                    onValueChange = { password = it },
-                    placeholder = "Encryption password (required)",
-                    visible = showPassword,
-                    onToggleVisible = { showPassword = !showPassword },
-                    modifier = Modifier.fillMaxWidth(),
-                    inputTestTag = "codex-backup-password-input",
-                )
-                SettingsTextInput(
-                    value = bundleText,
-                    onValueChange = { bundleText = it },
-                    placeholder = "Encrypted backup JSON",
-                    mono = true,
-                    singleLine = false,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp),
-                )
-                if (dialogMsg != null) {
-                    BasicText(dialogMsg!!, style = ppmText(11f).copy(color = tokens.text2.color))
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SettingsButton(
-                        label = "Export",
-                        enabled = !busy && password.isNotBlank(),
-                        onClick = {
-                            val client = api ?: return@SettingsButton
-                            busy = true
-                            scope.launch {
-                                try {
-                                    val data = client.codexExportEncrypted(password.trim())
-                                    bundleText = data
-                                    copySensitiveClip(context, "ppm-codex-accounts-backup.json", data)
-                                    dialogMsg = "Exported & copied to clipboard"
-                                } catch (t: Throwable) {
-                                    dialogMsg = t.message ?: "Export failed"
-                                } finally {
-                                    busy = false
-                                }
-                            }
-                        },
-                    )
-                    SettingsButton(
-                        label = "Import",
-                        primary = true,
-                        enabled = !busy && bundleText.isNotBlank() && password.isNotBlank(),
-                        onClick = {
-                            val client = api ?: return@SettingsButton
-                            busy = true
-                            scope.launch {
-                                try {
-                                    client.codexImportEncrypted(bundleText.trim(), password.trim())
-                                    reload()
-                                    dialogMsg = "Imported successfully"
-                                } catch (t: Throwable) {
-                                    dialogMsg = t.message ?: "Import failed"
-                                } finally {
-                                    busy = false
-                                }
-                            }
-                        },
-                    )
-                    Spacer(Modifier.weight(1f))
-                    SettingsButton(label = "Close", enabled = !busy, onClick = { showBackupDialog = false })
-                }
-            }
-        }
+        CodexBackupDialog(api = api, onImported = { reload() }, onClose = { showBackupDialog = false })
     }
 
     // Delete Codex Account Confirmation

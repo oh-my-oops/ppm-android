@@ -1830,11 +1830,22 @@ fun failQueryRun(run: QueryRun, text: String, at: Long = System.currentTimeMilli
     )
 }
 
-/** True when a finished run failed because the connection is readonly (or the write-once password was wrong). */
+/**
+ * True when a finished run failed because the connection is readonly, or the write-once password was
+ * wrong or locked out (`refusedAsReadonly`): "Run with write access (once)" is offered again.
+ */
 fun refusedAsReadonly(run: QueryRun?): Boolean {
     if (run == null || !run.done) return false
-    return run.messages.any { m -> m.level == "error" && isReadonlyRefusalText(m.text) }
+    return run.messages.any { m -> m.level == "error" && (isReadonlyRefusalText(m.text) || isPpmPasswordLockedText(m.text)) }
 }
+
+/**
+ * What the server says once too many wrong PPM passwords were typed in a row (`ppm-password-limit.ts`):
+ * every check is refused for a while, the right password included.
+ */
+const val PPM_PASSWORD_LOCKED_PREFIX = "Too many wrong PPM passwords"
+
+fun isPpmPasswordLockedText(text: String?): Boolean = text != null && text.startsWith(PPM_PASSWORD_LOCKED_PREFIX)
 
 fun noteOnQueryRun(
     run: QueryRun,

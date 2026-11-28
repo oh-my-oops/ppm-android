@@ -68,14 +68,15 @@ import kotlinx.serialization.json.put
 /*
  * The Assistant's own Telegram bot (`assistant-telegram-settings.tsx`), on the `/api/settings/clawbot*`
  * routes the old PPMBot used — same bot, same connected chats — sending only the keys that still
- * mean something there: `enabled`, `show_tool_calls`, `debounce_ms`, `quiet_while_in_ppm`. The bot
+ * mean something there: `enabled`, `show_tool_calls`, `debounce_ms`, `quiet_while_in_ppm`, and the card rows'
+ * `card_desk`, `card_reminders`, `card_reminder_minutes` (`AssistantTelegramCardRows.kt`). The bot
  * token is only ever sent, never read back.
  */
 
 internal const val DEBOUNCE_MAX_MS = 30_000
 internal const val QUIET_SWITCH_NOTE =
     "While you use PPM (or typed there in the last 5 minutes), messages on Telegram arrive without a sound. " +
-        "A card left unanswered for 5 minutes is sent once more with a sound. Quiet hours still apply."
+        "A card left unanswered gets one reminder with a sound (see below). Quiet hours still apply."
 
 /** A whole number of milliseconds the server accepts, or null (`parseDebounceMs`). */
 internal fun parseDebounceMs(text: String): Int? {
@@ -91,12 +92,24 @@ private fun runningNote(status: ClawbotTelegramState): String = when {
 }
 
 /** The bridge options the server keeps under `clawbot`. */
-private data class BridgeOptions(val showToolCalls: Boolean, val debounceMs: Int, val quietWhileInPpm: Boolean) {
+private data class BridgeOptions(
+    val showToolCalls: Boolean,
+    val debounceMs: Int,
+    val quietWhileInPpm: Boolean,
+    /** The card rows' keys; each null on a server that does not have it yet (the row stays hidden). */
+    val cards: TelegramCardOptions = TelegramCardOptions(null, null, null),
+) {
     companion object {
         fun from(json: kotlinx.serialization.json.JsonElement?) = BridgeOptions(
             showToolCalls = json["show_tool_calls"].bool ?: true,
             debounceMs = json["debounce_ms"].int ?: 2000,
             quietWhileInPpm = json["quiet_while_in_ppm"].bool != false,
+            cards = TelegramCardOptions(
+                // `card_desk` is absent until chosen (off); the server answers it once it knows the feature.
+                cardDesk = json["card_desk"].bool ?: if (json["card_reminders"] != null) false else null,
+                cardReminders = json["card_reminders"].bool,
+                cardReminderMinutes = json["card_reminder_minutes"].int,
+            ),
         )
     }
 }
@@ -363,6 +376,19 @@ internal fun AssistantTelegramBlock(model: AppModel, api: ApiClient, sessions: L
                         Box(Modifier.testTag("assistant-telegram-quiet")) {
                             PpmSwitch(o.quietWhileInPpm, { saveOptions(buildJsonObject { put("quiet_while_in_ppm", it) }) }, enabled = !savingOptions)
                         }
+                    }
+                    o.cards.cardDesk?.let { on ->
+                        TelegramCardDeskRow(on, savingOptions) { saveOptions(buildJsonObject { put("card_desk", it) }) }
+                    }
+                    o.cards.cardReminders?.let { on ->
+                        TelegramCardReminderRows(
+                            on = on,
+                            storedMinutes = o.cards.cardReminderMinutes ?: CARD_REMINDER_DEFAULT,
+                            quietWhileInPpm = o.quietWhileInPpm,
+                            saving = savingOptions,
+                            onSaveOn = { saveOptions(buildJsonObject { put("card_reminders", it) }) },
+                            onSaveMinutes = { saveOptions(buildJsonObject { put("card_reminder_minutes", it) }) },
+                        )
                     }
                     AsstDivider()
                     AsstLine("Show tool names", "A line in the reply naming each tool the Assistant uses. Inputs and outputs are never sent.") {

@@ -695,6 +695,9 @@ sealed class RequirementAction {
     data class Link(override val label: String, val url: String) : RequirementAction()
     data class Host(override val label: String, val action: String) : RequirementAction()
 
+    /** Go on as things are: answers a `choice` row without asking the host. */
+    data class Continue(override val label: String) : RequirementAction()
+
     companion object {
         fun from(json: JsonElement?): RequirementAction? {
             val kind = json["kind"].string ?: return null
@@ -704,6 +707,7 @@ sealed class RequirementAction {
                 "install" -> Install(label)
                 "link" -> Link(label, json["url"].string ?: "")
                 "host" -> Host(label, json["action"].string ?: "request")
+                "continue" -> Continue(label)
                 else -> null
             }
         }
@@ -717,6 +721,12 @@ data class RemoteDesktopRequirement(
     val title: String,
     val detail: String,
     val actions: List<RequirementAction>,
+    /** A consequence to read before pressing an action. Absent on older hosts. */
+    val warning: String? = null,
+    /** What to do, in order. Absent on older hosts. */
+    val steps: List<String> = emptyList(),
+    /** Why the action is safe to press from afar. Absent on older hosts. */
+    val safety: String? = null,
 ) {
     companion object {
         fun from(json: JsonElement?): RemoteDesktopRequirement? {
@@ -728,6 +738,9 @@ data class RemoteDesktopRequirement(
                 title = json["title"].string ?: id,
                 detail = json["detail"].string ?: "",
                 actions = json["actions"].array.orEmpty().mapNotNull(RequirementAction::from),
+                warning = json["warning"].string?.takeIf { it.isNotEmpty() },
+                steps = json["steps"].array.orEmpty().mapNotNull { it.string?.takeIf { s -> s.isNotEmpty() } },
+                safety = json["safety"].string?.takeIf { it.isNotEmpty() },
             )
         }
     }

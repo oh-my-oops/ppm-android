@@ -40,7 +40,7 @@ class Phase12aUiTest {
         composeRule.setContent {
             PpmThemeProvider(theme = BuiltInThemes.auroraDark, mobile = false) {
                 ChangePasswordBlock(
-                    onSubmit = { pwd, confirm ->
+                    onSubmit = { pwd, confirm, _ ->
                         submittedPair = pwd to confirm
                     },
                 )

@@ -29,14 +29,19 @@ suspend fun ApiClient.settingsPutDeviceName(deviceName: String): JsonElement =
         body = buildJsonObject { put("device_name", deviceName) },
     )
 
-/** Change the server access password (`PUT /api/settings/auth/password`). */
-suspend fun ApiClient.settingsChangePassword(password: String, confirm: String): JsonElement =
+/**
+ * Change the server access password (`PUT /api/settings/auth/password`). [current] is the password
+ * in use, typed again: the server refuses a change without it (403 "Current password is wrong", or
+ * 429 once too many wrong guesses locked every check). An older server ignores it.
+ */
+suspend fun ApiClient.settingsChangePassword(password: String, confirm: String, current: String? = null): JsonElement =
     call(
         "PUT",
         "/api/settings/auth/password",
         body = buildJsonObject {
             put("password", password)
             put("confirm", confirm)
+            if (current != null) put("current", current)
         },
     )
 

@@ -201,9 +201,11 @@ suspend fun ApiClient.codexSubmitBrowserCallback(id: String, callbackUrl: String
 suspend fun ApiClient.codexCancelBrowserLogin(id: String): JsonElement =
     call("DELETE", "/api/codex-accounts/browser-login/${ApiClient.escape(id)}")
 
-suspend fun ApiClient.codexExportEncrypted(password: String, accountIds: List<String>? = null): String {
+/** [ppmPassword]: PPM's own password, which the server asks for before logins leave the machine. */
+suspend fun ApiClient.codexExportEncrypted(password: String, accountIds: List<String>? = null, ppmPassword: String? = null): String {
     val body = buildJsonObject {
         put("password", password)
+        if (!ppmPassword.isNullOrEmpty()) put("ppmPassword", ppmPassword)
         if (accountIds != null) {
             put("accountIds", buildJsonArray { accountIds.forEach { add(JsonPrimitive(it)) } })
         }
