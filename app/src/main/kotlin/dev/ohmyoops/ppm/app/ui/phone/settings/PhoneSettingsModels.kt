@@ -64,6 +64,14 @@ enum class PhoneSettingsSection(
         group = PhoneSettingsGroup.AI,
         category = SettingsCategory.Memory,
     ),
+    Journal(
+        id = SettingsCategory.Journal.id,
+        title = SettingsCategory.Journal.label,
+        subtitle = SettingsCategory.Journal.subtitle,
+        icon = SettingsCategory.Journal.icon,
+        group = PhoneSettingsGroup.AI,
+        category = SettingsCategory.Journal,
+    ),
     Tools(
         id = "tools",
         title = "Tools",

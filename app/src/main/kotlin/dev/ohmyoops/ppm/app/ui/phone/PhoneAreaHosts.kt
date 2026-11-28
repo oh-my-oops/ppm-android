@@ -86,6 +86,12 @@ internal fun PhoneWorkspaceAreaBody(
         } else {
             dev.ohmyoops.ppm.app.ui.tasks.TasksPanel(model)
         }
+        // A `journal` tab (a day tapped, a tool card's Journal button) shows its days and pages; the area itself the recent days.
+        PhoneArea.JOURNAL -> if (tab?.type == "journal") {
+            dev.ohmyoops.ppm.app.ui.journal.JournalTabBody(model, tab)
+        } else {
+            dev.ohmyoops.ppm.app.ui.journal.JournalSidebarPanel(model)
+        }
         PhoneArea.ASSISTANT -> tab?.let { TabBody(model = model, tab = it) }
         PhoneArea.JIRA -> dev.ohmyoops.ppm.app.ui.jira.JiraPanel(model)
         PhoneArea.DESIGNS, PhoneArea.TEAMS, PhoneArea.AI_RESOURCES, PhoneArea.EXTENSIONS,

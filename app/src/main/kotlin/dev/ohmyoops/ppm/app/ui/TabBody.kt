@@ -81,6 +81,7 @@ fun TabBody(model: AppModel, tab: WorkspaceTab) {
         "git-diff" -> GitDiffBody(model, tab)
         "design" -> dev.ohmyoops.ppm.app.ui.design.DesignTabBody(model, tab)
         "task" -> dev.ohmyoops.ppm.app.ui.tasks.TaskTabBody(model, tab)
+        "journal" -> dev.ohmyoops.ppm.app.ui.journal.JournalTabBody(model, tab)
         "extension" -> ExtensionWebviewBody(model, tab)
         else -> {
             TabPlaceholder(tabTypeIcon(tab.type), tab.title, "This tab is not in the Android app yet.")
@@ -201,6 +202,7 @@ fun tabTypeIcon(type: String): ImageVector = when (type) {
     "problems" -> ProductIcon.CircleX.vector
     "design" -> ProductIcon.Palette.vector
     "task" -> ProductIcon.ListTodo.vector
+    "journal" -> ProductIcon.BookOpen.vector
     "android" -> ProductIcon.Smartphone.vector
     "web-preview" -> ProductIcon.Globe.vector
     "logs" -> ProductIcon.ScrollText.vector

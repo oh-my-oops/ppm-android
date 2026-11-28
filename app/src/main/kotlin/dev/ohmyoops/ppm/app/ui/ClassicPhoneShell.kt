@@ -801,6 +801,8 @@ private fun MobileDrawer(model: AppModel, open: Boolean, section: String?, onSec
                     dev.ohmyoops.ppm.app.ui.tunnels.PortForwardingPanel(model, onNavigate = onClose)
                 } else if (shown == "ai-resources") {
                     AiResourcesSidebarPanel(model, onNavigate = onClose)
+                } else if (shown == "journal") {
+                    dev.ohmyoops.ppm.app.ui.journal.JournalSidebarPanel(model, onNavigate = onClose)
                 } else if (shown == "tasks" || shown == "specs" || shown == "jira") {
                     // Sections added after this layout, drawn by the tablet sidebar's panels. They take no
                     // onNavigate, so the drawer closes once one of them opens a tab.
@@ -840,6 +842,7 @@ private fun MobileDrawer(model: AppModel, open: Boolean, section: String?, onSec
                     id == "tunnels" -> ProductIcon.Globe
                     id == "ai-resources" -> ProductIcon.Sparkles
                     id == "tasks" -> ProductIcon.ListTodo
+                    id == "journal" -> ProductIcon.BookOpen
                     id == "specs" -> ProductIcon.ClipboardList
                     id == "jira" -> ProductIcon.Bug
                     id.startsWith("ext:") -> ProductIcon.Puzzle
@@ -855,6 +858,7 @@ private fun MobileDrawer(model: AppModel, open: Boolean, section: String?, onSec
                     id == "tunnels" -> "Ports"
                     id == "ai-resources" -> "AI"
                     id == "tasks" -> "Tasks"
+                    id == "journal" -> "Journal"
                     id == "specs" -> "Specs"
                     id == "jira" -> "Jira"
                     id.startsWith("ext:") -> extViews.firstOrNull { it.id == id.removePrefix("ext:") }?.name ?: id.removePrefix("ext:")

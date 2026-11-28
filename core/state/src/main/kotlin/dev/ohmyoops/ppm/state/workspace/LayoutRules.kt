@@ -137,6 +137,7 @@ fun deriveTabId(type: String, metadata: JsonObject, randomId: () -> String = ::w
         "design" -> "design:${m("designSlug") ?: "unknown"}"
         "web-preview" -> "web-preview:${m("url") ?: "unknown"}"
         "task" -> "task:${m("taskId") ?: "unknown"}"
+        "journal" -> "journal:${m("journalProject") ?: "unknown"}"
         else -> "$type:${randomId()}"
     }
 }

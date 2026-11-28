@@ -53,6 +53,14 @@ fun interface TaskCodeOpener {
 /** How a PPM tool card's task button opens its task; none, and the card offers no button. */
 val LocalTaskCodeOpener = staticCompositionLocalOf<TaskCodeOpener?> { null }
 
+/** Opens a journal page (`openJournal`): [project] a project's name or `all`, on [day]. */
+fun interface JournalOpener {
+    fun open(project: String, day: String)
+}
+
+/** How a PPM tool card's Journal button opens its page; none, and the card offers no button. */
+val LocalJournalOpener = staticCompositionLocalOf<JournalOpener?> { null }
+
 /** The chip a PPM tool's card shows: one icon per tool family (`CHIPS`). */
 internal fun ppmToolChipStyle(icon: PpmToolIcon, t: ThemeTokens): ToolChipStyle {
     fun tinted(glyph: ProductIcon, color: dev.ohmyoops.ppm.design.Rgba) = ToolChipStyle(glyph, color.opacity(0.15), color)
@@ -64,6 +72,8 @@ internal fun ppmToolChipStyle(icon: PpmToolIcon, t: ThemeTokens): ToolChipStyle 
         PpmToolIcon.REPORT -> tinted(ProductIcon.Send, t.info)
         PpmToolIcon.ASSISTANT -> tinted(ProductIcon.Sparkles, t.accent2)
         PpmToolIcon.DESIGN -> tinted(ProductIcon.Palette, t.accent2)
+        PpmToolIcon.JOURNAL -> ToolChipStyle(ProductIcon.BookOpen, t.accentWash, t.accent)
+        PpmToolIcon.SPEC -> ToolChipStyle(ProductIcon.ClipboardList, t.accentWash, t.accent)
         PpmToolIcon.TOOL -> ToolChipStyle(ProductIcon.Wrench, t.panel2, t.text2)
     }
 }
@@ -93,9 +103,20 @@ internal fun PpmToolLinks(summary: PpmToolSummary) {
     val taskOpener = LocalTaskCodeOpener.current
     val task = summary.task?.takeIf { taskOpener != null }
     val openChat = session != null && chatTarget != null && sessionOpener != null
-    if (task == null && !openChat) return
+    // A journal call names its project; else it is the chat's own, never the Assistant's.
+    val journalOpener = LocalJournalOpener.current
+    val journal = summary.journal?.takeIf { journalOpener != null }
+    val journalProject = journal?.let { it.project ?: project.takeIf { p -> p.isNotEmpty() && !isAssistantProject(p) } }
+    if (task == null && !openChat && journalProject == null) return
     Row(Modifier.padding(end = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
         if (task != null) TaskCodeButton(task, if (isAssistantProject(project)) null else project.ifEmpty { null }, taskOpener!!)
+        if (journal != null && journalProject != null) {
+            LinkButton("Open the journal for " + journal.day, "ppm-tool-journal", onClick = { journalOpener!!.open(journalProject, journal.day) }) {
+                val tokens = LocalPpmTokens.current
+                PpmIcon(ProductIcon.BookOpen, 14.dp, tokens.accent.color)
+                BasicText("Journal", style = ppmText(11.5f, lineHeight = 16f).copy(color = tokens.accent.color), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
         if (openChat) {
             LinkButton("Open the chat", "ppm-tool-open-chat", onClick = {
                 sessionOpener!!.open(ChatSessionTarget(chatTarget!!, session!!.providerId ?: chat?.providerId.orEmpty(), session.sessionId, "", session.turnId))

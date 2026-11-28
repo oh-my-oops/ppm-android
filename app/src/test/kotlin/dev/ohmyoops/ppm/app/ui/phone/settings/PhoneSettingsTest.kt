@@ -51,7 +51,7 @@ class PhoneSettingsTest {
     fun `phone settings route model gives every settings category a full page`() {
         assertEquals(
             listOf(
-                "Accounts", "AI Provider", "Memory", "Tools", "MCP Servers", "AI Resources", "PPM Assistant", "Vault", "Approvals", "Design",
+                "Accounts", "AI Provider", "Memory", "Journal", "Tools", "MCP Servers", "AI Resources", "PPM Assistant", "Vault", "Approvals", "Design",
                 "Notifications", "Theme", "Voice Input", "Keyboard Shortcuts", "Servers", "Schedules", "Storage", "About",
                 "Remote Access", "Cloud & Share", "API Proxy", "Extensions", "Jira", "File Filters", "Language Servers",
                 "Database Drivers", "Remote Desktop", "Web Browser",

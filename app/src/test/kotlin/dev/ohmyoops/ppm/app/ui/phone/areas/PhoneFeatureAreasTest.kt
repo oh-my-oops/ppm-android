@@ -202,7 +202,8 @@ class PhoneFeatureAreasTest {
         for ((label, area) in listOf("Teams" to PhoneArea.TEAMS, "Designs" to PhoneArea.DESIGNS, "AI Resources" to PhoneArea.AI_RESOURCES)) {
             composeRule.runOnIdle { nav.openDrawer() }
             composeRule.waitForIdle()
-            composeRule.onNodeWithText(label, useUnmergedTree = true).performClick()
+            // The drawer's body scrolls: with Journal in it, AI Resources sits below the fold.
+            composeRule.onNodeWithText(label, useUnmergedTree = true).performScrollTo().performClick()
             composeRule.waitForIdle()
             assertEquals(PhoneNav.areaTabId(area), nav.currentTabId)
             composeRule.onNodeWithTag("phone-${area.id}-screen").assertExists()

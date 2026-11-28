@@ -28,7 +28,7 @@ class ToolSwitchesTest {
         assertEquals(listOf("report_withdraw"), group("Cards"))
         assertTrue(isPpmToolEnabled(emptyMap(), "report_withdraw"))
         assertEquals(
-            listOf("Tabs", "Terminal", "Session history", "Database", "Session collaboration", "Schedules", "Tasks", "Vault", "Cards", "Spec mode", "Memory"),
+            listOf("Tabs", "Terminal", "Session history", "Database", "Session collaboration", "Schedules", "Tasks", "Vault", "Cards", "Spec mode", "Journal", "Memory"),
             PPM_TOOL_GROUPS.map { it.title },
         )
     }

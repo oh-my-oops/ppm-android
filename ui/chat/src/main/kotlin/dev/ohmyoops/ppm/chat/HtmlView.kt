@@ -252,6 +252,8 @@ internal fun RichText.annotated(
     tabs: ChatTabs? = null,
     /** The paths the server let through ([checkedPaths]), and what a tap on one does. */
     checked: Map<String, dev.ohmyoops.ppm.protocol.LocatedPath.Found> = emptyMap(),
+    /** A link the screen around the text opens itself ([LocalAppLinkHandler]): true when it did. */
+    appLink: ((String) -> Boolean)? = null,
     openPath: ((dev.ohmyoops.ppm.protocol.LocatedPath.Found, dev.ohmyoops.ppm.state.workspace.SourceLine?) -> Unit)? = null,
 ): AnnotatedString {
     val codeStarts = codes.mapTo(HashSet()) { it.start }
@@ -347,6 +349,7 @@ internal fun RichText.annotated(
                 // `a:hover { text-decoration: underline }`.
                 LinkAnnotation.Url(open ?: link.href, TextLinkStyles(hoveredStyle = SpanStyle(textDecoration = TextDecoration.Underline))) {
                     when {
+                        appLink?.invoke(link.href) == true -> Unit
                         file != null -> tabs?.openFileOrSearch(file.path, file.line)
                         // No app may take the scheme; that is no crash.
                         open != null -> runCatching { uriHandler.openUri(open) }
@@ -408,8 +411,9 @@ private fun HtmlLines(box: LinesBox, drawing: HtmlDrawing, modifier: Modifier) {
     val checked = checkedPaths(box.text)
     val pathLinks = LocalLocalPathLinks.current
     val project = LocalAgentSessionOpener.current?.identity?.projectName?.takeIf { it.isNotEmpty() && !dev.ohmyoops.ppm.protocol.isAssistantProject(it) }
-    val text = remember(box.text, block, base, tokens, uriHandler, tabs, edge, checked, pathLinks, project) {
-        box.text.annotated(block, base, tokens, uriHandler, edge, tabs, checked, pathLinks?.let { links -> { entry, line -> links.open(entry, line, project) } })
+    val appLink = LocalAppLinkHandler.current
+    val text = remember(box.text, block, base, tokens, uriHandler, tabs, edge, checked, pathLinks, project, appLink) {
+        box.text.annotated(block, base, tokens, uriHandler, edge, tabs, checked, appLink, pathLinks?.let { links -> { entry, line -> links.open(entry, line, project) } })
     }
     val codes = remember(text) { text.getStringAnnotations(CODE_BOX, 0, text.length) }
     val files = remember(text) { text.getStringAnnotations(FILE_CODE, 0, text.length) }
@@ -766,3 +770,9 @@ private class HtmlTableLayout(private val grid: TableGrid, private val exact: Cs
         return heights
     }
 }
+
+/**
+ * Opens a link of the markdown below it in the app, before anything else is tried: true when it
+ * did (the Journal's chat links, `/project/<name>/chat/<provider>/<id>`, open the chat here).
+ */
+val LocalAppLinkHandler = androidx.compose.runtime.staticCompositionLocalOf<((String) -> Boolean)?> { null }

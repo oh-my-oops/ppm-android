@@ -35,6 +35,7 @@ class PhoneAreaTest {
             "settings",
             "specs",
             "tasks",
+            "journal",
             "assistant",
             "jira",
             "designs",
@@ -46,7 +47,7 @@ class PhoneAreaTest {
             "web-browser",
         )
         assertEquals(expectedIds, PhoneArea.entries.map { it.id }.toSet())
-        assertEquals(23, PhoneArea.entries.size)
+        assertEquals(24, PhoneArea.entries.size)
     }
 
     @Test

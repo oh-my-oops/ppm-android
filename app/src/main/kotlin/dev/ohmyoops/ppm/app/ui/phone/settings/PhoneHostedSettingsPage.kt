@@ -71,6 +71,7 @@ internal fun PhoneHostedSectionContent(model: AppModel, category: SettingsCatego
         SettingsCategory.Accounts -> AccountsSettingsSection(model)
         SettingsCategory.Ai -> AiProviderSettingsSection(model)
         SettingsCategory.Tools -> ToolsSettingsSection(model)
+        SettingsCategory.Journal -> dev.ohmyoops.ppm.app.ui.journal.JournalSettingsSection(model)
         SettingsCategory.Mcp -> McpSettingsSection(model)
         SettingsCategory.AiResources -> AiResourcesSettingsSection(model)
         SettingsCategory.Assistant -> AssistantSettingsSection(model)

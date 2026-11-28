@@ -128,6 +128,7 @@ class GlobalEvents(
     private val schedulesChangedListeners = LinkedHashSet<() -> Unit>()
     private val approvalRulesListeners = LinkedHashSet<() -> Unit>()
     private val tasksListeners = LinkedHashSet<(JsonElement) -> Unit>()
+    private val journalListeners = LinkedHashSet<(String, JsonElement) -> Unit>()
     private val memoryInstallListeners = LinkedHashSet<(status: JsonElement) -> Unit>()
     private val liveSync = LiveSyncListeners()
 
@@ -327,6 +328,15 @@ class GlobalEvents(
         return { tasksListeners -= listener }
     }
 
+    /**
+     * A Journal push (`journal:changed` with the project and day of a page any writer changed,
+     * `journal:settings_changed`), with its type: each Journal view reads again what it shows.
+     */
+    fun onJournalEvent(listener: (type: String, frame: JsonElement) -> Unit): () -> Unit {
+        journalListeners += listener
+        return { journalListeners -= listener }
+    }
+
     /** Every PPM Assistant event (`assistant:card`, `assistant:waiting_changed`, …), with its type. */
     fun onAssistantEvent(listener: (type: String, frame: JsonElement) -> Unit): () -> Unit {
         assistantListeners += listener
@@ -378,6 +388,7 @@ class GlobalEvents(
     internal fun handle(frame: JsonElement) {
         frame["type"].string?.takeIf { it.startsWith("assistant:") }?.let { type -> assistantListeners.toList().forEach { it(type, frame) } }
         frame["type"].string?.takeIf { it.startsWith("jira:") }?.let { type -> jiraListeners.toList().forEach { it(type, frame) } }
+        frame["type"].string?.takeIf { it.startsWith("journal:") }?.let { type -> journalListeners.toList().forEach { it(type, frame) } }
         when (frame["type"].string) {
             "global_ready" -> {
                 failures = 0

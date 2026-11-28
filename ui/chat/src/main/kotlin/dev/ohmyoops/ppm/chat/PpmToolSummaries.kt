@@ -48,10 +48,15 @@ data class PpmToolSummary(
     /** The task code to open (`ppm/12`, `#12`). */
     val task: String? = null,
     val session: PpmToolSessionLink? = null,
+    /** A journal page to open. */
+    val journal: PpmToolJournalLink? = null,
 )
 
+/** A journal page a card can open: a day, of the project named (the chat's own when null; `all` for every project). */
+data class PpmToolJournalLink(val day: String, val project: String? = null)
+
 /** The icon family a PPM tool's chip shows. */
-enum class PpmToolIcon { TASK, SEARCH, TURNS, SCHEDULE, REPORT, ASSISTANT, DESIGN, TOOL }
+enum class PpmToolIcon { TASK, SEARCH, TURNS, SCHEDULE, REPORT, ASSISTANT, DESIGN, JOURNAL, SPEC, TOOL }
 
 /** Each server under Claude's name (hyphen) and Codex's (underscore: a hyphen is not safe in its config key). */
 private val SERVERS = mapOf(
@@ -112,7 +117,7 @@ internal class PpmToolContext(
 /** Whether a PPM tool has a line of its own read from its input and output. */
 fun ppmToolHasOwnLine(tool: String): Boolean {
     val ctx = PpmToolContext(tool, JsonObject(emptyMap()), "", isError = false, ok = false)
-    return (taskToolSummary(ctx) ?: sessionToolSummary(ctx) ?: browserToolSummary(ctx)) != null
+    return (taskToolSummary(ctx) ?: sessionToolSummary(ctx) ?: browserToolSummary(ctx) ?: journalToolSummary(ctx) ?: managerSpecToolSummary(ctx)) != null
 }
 
 /** Arguments that name what a call is about, in the order a generic line prefers them. */
@@ -140,7 +145,8 @@ fun ppmToolSummary(toolName: String, input: JsonElement?, output: String?, isErr
     return try {
         val text = output?.let(::tabToolResultText).orEmpty()
         val ctx = PpmToolContext(name.tool, ppmToolArgs(input), text, isError, ok = output != null && !isError)
-        taskToolSummary(ctx) ?: sessionToolSummary(ctx) ?: browserToolSummary(ctx) ?: genericSummary(ctx)
+        taskToolSummary(ctx) ?: sessionToolSummary(ctx) ?: browserToolSummary(ctx) ?: journalToolSummary(ctx) ?: managerSpecToolSummary(ctx)
+            ?: genericSummary(ctx)
     } catch (_: RuntimeException) {
         PpmToolSummary(humanizeToolName(name.tool))
     }
@@ -156,6 +162,8 @@ fun ppmToolIcon(toolName: String): PpmToolIcon? {
         t == "list_session_turns" || t == "read_session_turns" -> PpmToolIcon.TURNS
         t.startsWith("session_schedule_") -> PpmToolIcon.SCHEDULE
         t == "report_to_assistant" || t == "report_withdraw" -> PpmToolIcon.REPORT
+        t.startsWith("journal_") || t == "work_stats" -> PpmToolIcon.JOURNAL
+        t.startsWith("manager_spec_") -> PpmToolIcon.SPEC
         name.server == PpmToolServer.DESIGN || t.startsWith("design_") -> PpmToolIcon.DESIGN
         name.server == PpmToolServer.ASSISTANT -> PpmToolIcon.ASSISTANT
         else -> PpmToolIcon.TOOL
@@ -194,7 +202,7 @@ fun dbRowsBadge(output: String?): String? {
 // Shared helpers (`ppm-tool-summary-types.ts`)
 
 /** A non-blank string, trimmed, or null. */
-private fun str(v: JsonElement?): String? =
+internal fun str(v: JsonElement?): String? =
     (v as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()?.takeIf { it.isNotEmpty() }
 
 /** A positive whole number, or null. */
@@ -206,26 +214,26 @@ private fun posInt(v: JsonElement?): Long? {
 private val SPACES = Regex("""\s+""")
 
 /** One line of at most [max] characters. */
-private fun oneLine(text: String, max: Int = 80): String {
+internal fun oneLine(text: String, max: Int = 80): String {
     val flat = text.replace(SPACES, " ").trim()
     return if (flat.length > max) flat.take(max - 1) + "…" else flat
 }
 
-private fun plural(n: Long, word: String): String = "$n $word${if (n == 1L) "" else "s"}"
+internal fun plural(n: Long, word: String): String = "$n $word${if (n == 1L) "" else "s"}"
 
 /** Parts that are present, joined by " · ". */
-private fun joinParts(vararg parts: String?): String? =
+internal fun joinParts(vararg parts: String?): String? =
     parts.filter { !it.isNullOrEmpty() }.takeIf { it.isNotEmpty() }?.joinToString(" · ")
 
 /** A JSON object answer, or null when the text is not one. */
-private fun jsonAnswer(text: String): JsonObject? {
+internal fun jsonAnswer(text: String): JsonObject? {
     val raw = text.trim()
     if (!raw.startsWith("{")) return null
     return WireJson.parseOrNull(raw) as? JsonObject
 }
 
 /** The label for where a call stands: the plain name while it runs or failed, the past form once it answered. */
-private fun labelFor(ctx: PpmToolContext, present: String, past: String): String = if (ctx.ok) past else present
+internal fun labelFor(ctx: PpmToolContext, present: String, past: String): String = if (ctx.ok) past else present
 
 /** `String(v)` as JavaScript prints a value. */
 private fun jsText(v: JsonElement?): String = when (v) {

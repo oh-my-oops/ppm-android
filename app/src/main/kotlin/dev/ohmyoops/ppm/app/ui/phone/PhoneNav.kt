@@ -38,6 +38,10 @@ enum class PhoneArea(
 
     /** PPM Tasks (the web's sidebar Tasks panel); a task picked from it or opened by link shows its page here. */
     TASKS("tasks", "Tasks", "tasks"),
+
+    /** The Journal (the web's sidebar Journal section): its recent days, then a day's page full screen. */
+    JOURNAL("journal", "Journal", "journal"),
+
     /** The PPM Assistant's tab, full screen. */
     ASSISTANT("assistant", "PPM Assistant", "assistant"),
 
@@ -89,6 +93,7 @@ enum class PhoneArea(
             "settings" -> SETTINGS
             "specs" -> SPECS
             "task", "tasks" -> TASKS
+            "journal" -> JOURNAL
             "assistant" -> ASSISTANT
             "jira" -> JIRA
             "design", "designs" -> DESIGNS

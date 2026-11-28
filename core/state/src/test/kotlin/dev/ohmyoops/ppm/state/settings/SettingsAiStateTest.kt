@@ -25,7 +25,7 @@ class SettingsAiStateTest {
     @Test
     fun `the tool groups are the web's Settings - Tools groups, in its order`() {
         assertEquals(
-            listOf("Tabs", "Terminal", "Session history", "Database", "Session collaboration", "Schedules", "Tasks", "Vault", "Cards", "Spec mode", "Memory"),
+            listOf("Tabs", "Terminal", "Session history", "Database", "Session collaboration", "Schedules", "Tasks", "Vault", "Cards", "Spec mode", "Journal", "Memory"),
             PPM_TOOL_GROUPS.map { it.title },
         )
         assertEquals(
@@ -39,6 +39,7 @@ class SettingsAiStateTest {
                 "ppm_task_reorder", "ppm_task_undo", "ppm_task_project_update", "ppm_task_notify_manager",
                 "vault_list", "vault_read", "vault_propose", "report_withdraw",
                 "spec_status", "spec_create", "spec_submit", "spec_open_design", "task_start", "task_done", "task_red", "task_green", "suite_check", "spec_run_sessions",
+                "journal_append", "journal_read", "journal_write_section", "work_stats",
                 "memory_search", "memory_read", "memory_write", "memory_forget",
             ),
             PPM_TOOL_GROUPS.flatMap { group -> group.tools.map { it.id } },

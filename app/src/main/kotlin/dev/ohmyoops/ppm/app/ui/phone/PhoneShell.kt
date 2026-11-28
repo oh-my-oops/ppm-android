@@ -139,6 +139,7 @@ fun PhoneShell(
                 "tunnels" -> if (!minimal) nav.visitTab(PhoneNav.areaTabId(PhoneArea.PORT_FORWARDING))
                 "specs" -> if (!minimal) nav.visitTab(PhoneNav.areaTabId(PhoneArea.SPECS))
                 "tasks" -> if (!minimal) nav.visitTab(PhoneNav.areaTabId(PhoneArea.TASKS))
+                "journal" -> if (!minimal) nav.visitTab(PhoneNav.areaTabId(PhoneArea.JOURNAL))
                 "jira" -> if (!minimal && model.jiraEnabled) nav.visitTab(PhoneNav.areaTabId(PhoneArea.JIRA))
                 "history" -> nav.visitTab(PhoneNav.areaTabId(PhoneArea.CHAT))
                 else -> if (minimal || !dev.ohmyoops.ppm.app.ui.phone.areas.showPhoneFeatureSection(drawerRequest, nav)) nav.openDrawer()
@@ -373,6 +374,16 @@ fun PhoneShell(
                     onClick = {
                         nav.closeDrawer()
                         handleDrawerSelection(model, PhoneArea.TASKS.id, openTabs, nav)
+                    },
+                ),
+                DrawerNavItem(
+                    id = PhoneArea.JOURNAL.id,
+                    label = PhoneArea.JOURNAL.title,
+                    icon = ProductIcon.BookOpen,
+                    selected = activeArea == PhoneArea.JOURNAL,
+                    onClick = {
+                        nav.closeDrawer()
+                        handleDrawerSelection(model, PhoneArea.JOURNAL.id, openTabs, nav)
                     },
                 ),
                 DrawerNavItem(
@@ -836,6 +847,7 @@ private fun handleDrawerSelection(
             nav.visitTab(PhoneNav.areaTabId(PhoneArea.SPECS))
         }
         PhoneArea.TASKS -> nav.visitTab(PhoneNav.areaTabId(PhoneArea.TASKS))
+        PhoneArea.JOURNAL -> nav.visitTab(PhoneNav.areaTabId(PhoneArea.JOURNAL))
         PhoneArea.JIRA -> nav.visitTab(PhoneNav.areaTabId(PhoneArea.JIRA))
         PhoneArea.DESIGNS, PhoneArea.TEAMS, PhoneArea.AI_RESOURCES, PhoneArea.EXTENSIONS,
         PhoneArea.REMOTE_DESKTOP, PhoneArea.ANDROID, PhoneArea.WEB_BROWSER,

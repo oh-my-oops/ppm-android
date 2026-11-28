@@ -1,6 +1,7 @@
 package dev.ohmyoops.ppm.app.ui
 
 import dev.ohmyoops.ppm.app.localPathLinks
+import dev.ohmyoops.ppm.app.journal
 import dev.ohmyoops.ppm.client.stopCollabWait
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -213,6 +214,10 @@ fun PpmRoot(model: AppModel, beforeIme: (android.view.KeyEvent) -> Unit = {}) {
             dev.ohmyoops.ppm.chat.LocalTaskRefOpener provides remember(model) { dev.ohmyoops.ppm.app.ui.tasks.taskRefOpener(model) },
             // A PPM tool card's task button shows the task its code names.
             dev.ohmyoops.ppm.chat.LocalTaskCodeOpener provides remember(model) { dev.ohmyoops.ppm.app.ui.tasks.taskCodeOpener(model) },
+            // A journal tool card's Journal button opens the page the call wrote or read.
+            dev.ohmyoops.ppm.chat.LocalJournalOpener provides remember(model) {
+                dev.ohmyoops.ppm.chat.JournalOpener { project, day -> model.journal.open(project, day) }
+            },
             // Folder and file paths in AI answers, as links once the server has checked them.
             dev.ohmyoops.ppm.chat.LocalLocalPathLinks provides model.api?.let { api -> remember(api) { model.localPathLinks(api) } },
             // A waiting session tool card's Stop waiting.

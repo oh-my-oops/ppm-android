@@ -272,6 +272,32 @@ val PPM_TOOL_GROUPS: List<PpmToolGroup> = listOf(
         ),
     ),
     PpmToolGroup(
+        title = "Journal",
+        intro = "The project's daily journal (Journal in the sidebar). Chats add lines as they work; manager chats can write sections such as Suggestions.",
+        tools = listOf(
+            PpmToolDef(
+                id = "journal_append",
+                label = "Add to the journal",
+                note = "Adds one short line (done, decision, blocker or note) to today's page, with the time and a link to the chat.",
+            ),
+            PpmToolDef(
+                id = "journal_read",
+                label = "Read the journal",
+                note = "Reads the project's pages for a day or up to 14 days, e.g. for “what did we do this week”.",
+            ),
+            PpmToolDef(
+                id = "journal_write_section",
+                label = "Write a journal section",
+                note = "Writes or replaces one named section of a day's page, such as Suggestions or Weekly review. Your text, the Summary and the Log stay as they are; every write can be undone in the page's history.",
+            ),
+            PpmToolDef(
+                id = "work_stats",
+                label = "Work stats",
+                note = "Facts from what PPM records: each chat's turns, active time, stops, errors, limit hits and cost; open, overdue, stuck and waiting tasks. Never reads a transcript.",
+            ),
+        ),
+    ),
+    PpmToolGroup(
         title = "Memory",
         intro = "PPM's memory store, shared by Claude, Codex and Antigravity.",
         tools = listOf(

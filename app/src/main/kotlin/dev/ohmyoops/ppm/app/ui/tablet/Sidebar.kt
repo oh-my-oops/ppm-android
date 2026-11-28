@@ -303,6 +303,7 @@ private fun SidebarSectionBody(model: AppModel, onChooseProject: () -> Unit) {
         sec == "database" -> dev.ohmyoops.ppm.app.ui.database.DatabaseSidebarPane(model)
         sec == "designs" -> dev.ohmyoops.ppm.app.ui.design.DesignsSidebarPane(model)
         sec == "tasks" -> dev.ohmyoops.ppm.app.ui.tasks.TasksPanel(model)
+        sec == "journal" -> dev.ohmyoops.ppm.app.ui.journal.JournalSidebarPanel(model)
         sec == "specs" -> SpecsSidebarPanel(model)
         sec == "tunnels" -> dev.ohmyoops.ppm.app.ui.tunnels.PortForwardingPanel(model)
         sec == "ai-resources" -> dev.ohmyoops.ppm.app.ui.AiResourcesSidebarPanel(model)
@@ -560,6 +561,7 @@ private fun HistorySection(model: AppModel, onChooseProject: () -> Unit = {}) {
 internal val DEFAULT_RAIL_SECTIONS = listOf(
     "history",
     "tasks",
+    "journal",
     "teams",
     "designs",
     "specs",
@@ -665,6 +667,7 @@ private fun NavSectionRail(model: AppModel, modifier: Modifier = Modifier, portr
                         "designs" -> RailSectionSpec(ProductIcon.Palette, "Designs", 0, FeatureBadgeKind.NEW, null)
                         "tasks" -> RailSectionSpec(ProductIcon.ListTodo, "Tasks", model.tasks.railCount(), null, null)
                         "specs" -> RailSectionSpec(ProductIcon.ClipboardList, "Specs", 0, null, null)
+                        "journal" -> RailSectionSpec(ProductIcon.BookOpen, "Journal", 0, null, null)
                         "teams" -> RailSectionSpec(ProductIcon.Users, "Teams", 0, FeatureBadgeKind.BETA, null)
                         "tunnels" -> RailSectionSpec(ProductIcon.Globe, "Port Forwarding", 0, null, null)
                         "ai-resources" -> RailSectionSpec(ProductIcon.Sparkles, "AI Resources", 0, null, null)
