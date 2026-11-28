@@ -285,9 +285,11 @@ internal fun GeneralDeviceBlocks(model: AppModel) {
 
         // Change Password
         ChangePasswordBlock(
-            onSubmit = { password, confirm ->
+            // The current password, typed again: being signed in only proves someone reached an open PPM.
+            currentRequired = !api?.token.isNullOrEmpty(),
+            onSubmit = { password, confirm, current ->
                 val client = api ?: error("Not connected to a PPM server")
-                val res = client.settingsChangePassword(password, confirm)
+                val res = client.settingsChangePassword(password, confirm, current)
                 val nextToken = res["token"].string ?: password.trim()
                 model.updateActiveServerPassword(nextToken)
             },
@@ -297,10 +299,14 @@ internal fun GeneralDeviceBlocks(model: AppModel) {
 
 @Composable
 internal fun ChangePasswordBlock(
-    onSubmit: suspend (password: String, confirm: String) -> Unit,
+    currentRequired: Boolean = false,
+    /** [current] is null when PPM runs without a password: there is nothing to type again. */
+    onSubmit: suspend (password: String, confirm: String, current: String?) -> Unit,
 ) {
     val tokens = LocalPpmTokens.current
     val scope = rememberCoroutineScope()
+    var current by remember { mutableStateOf("") }
+    var showCurrent by remember { mutableStateOf(false) }
     var password by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
@@ -315,6 +321,20 @@ internal fun ChangePasswordBlock(
             "Update the password used to access PPM",
             style = ppmText(11f, lineHeight = 16f).copy(color = tokens.text3.color),
         )
+        if (currentRequired) {
+            SettingsPasswordInput(
+                value = current,
+                onValueChange = {
+                    current = it
+                    statusMsg = null
+                },
+                placeholder = "Current password",
+                visible = showCurrent,
+                onToggleVisible = { showCurrent = !showCurrent },
+                modifier = Modifier.fillMaxWidth(),
+                inputTestTag = "settings-password-current",
+            )
+        }
         SettingsPasswordInput(
             value = password,
             onValueChange = {
@@ -346,7 +366,7 @@ internal fun ChangePasswordBlock(
             SettingsButton(
                 label = if (saving) "Updating…" else "Update Password",
                 primary = true,
-                enabled = !saving && password.isNotBlank() && confirm.isNotBlank(),
+                enabled = !saving && password.isNotBlank() && confirm.isNotBlank() && (!currentRequired || current.isNotEmpty()),
                 modifier = Modifier.testTag("settings-password-submit"),
                 onClick = {
                     val err = validatePasswordChange(password, confirm)
@@ -359,7 +379,8 @@ internal fun ChangePasswordBlock(
                     statusMsg = null
                     scope.launch {
                         try {
-                            onSubmit(password, confirm)
+                            onSubmit(password, confirm, current.takeIf { currentRequired })
+                            current = ""
                             password = ""
                             confirm = ""
                             isError = false

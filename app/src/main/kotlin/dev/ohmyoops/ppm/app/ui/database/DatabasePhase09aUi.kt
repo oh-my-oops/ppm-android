@@ -350,13 +350,12 @@ fun DatabaseSidebarPane(
                 val client = api ?: return@DatabaseSidebarContent
                 scope.launch { runCatching { client.dbDeleteConnection(connId) } }
             },
-            onExportConnectionsToClipboard = { context ->
-                val client = api ?: return@DatabaseSidebarContent
-                scope.launch {
-                    runCatching { client.dbExportConnections() }.getOrNull()?.let { exported ->
-                        copySensitiveTextToClipboard(context, "PPM Connections", exported.toString())
-                    }
-                }
+            // PPM's password, typed again, unless PPM signs in with none (`connection-import-export.tsx`).
+            exportPasswordRequired = !api?.token.isNullOrEmpty(),
+            onExportConnectionsToClipboard = { context, ppmPassword ->
+                val client = api ?: error("Not connected to a PPM server")
+                val exported = client.dbExportConnections(ppmPassword)
+                copySensitiveTextToClipboard(context, "PPM Connections", exported.toString())
             },
             onPickSchema = { selectedSchema = it },
             onToggleObjectGroup = { kind ->
@@ -526,7 +525,9 @@ internal fun DatabaseSidebarContent(
     onDisconnectConnection: (Int) -> Unit = {},
     onDuplicateConnection: (Int) -> Unit = {},
     onDeleteConnection: (Int) -> Unit = {},
-    onExportConnectionsToClipboard: (Context) -> Unit = {},
+    exportPasswordRequired: Boolean = false,
+    /** Exports with PPM's password ("" when none is asked) and copies it; throws with the server's words. */
+    onExportConnectionsToClipboard: suspend (Context, String) -> Unit = { _, _ -> },
     onPickSchema: (String?) -> Unit = {},
     onToggleObjectGroup: (String) -> Unit = {},
     onToggleExpandObject: (String, DbObjectItem) -> Unit = { _, _ -> },
@@ -550,6 +551,9 @@ internal fun DatabaseSidebarContent(
     var creatingFolder by remember { mutableStateOf(false) }
     var newFolderName by remember { mutableStateOf("") }
     var showExportWarning by remember { mutableStateOf(false) }
+    var askingExportPassword by remember { mutableStateOf(false) }
+    var exportError by remember { mutableStateOf<String?>(null) }
+    val exportScope = rememberCoroutineScope()
     var menuConn by remember { mutableStateOf<TreeConnection?>(null) }
 
     var objQuery by remember { mutableStateOf("") }
@@ -678,16 +682,47 @@ internal fun DatabaseSidebarContent(
                         primary = true,
                         modifier = Modifier.testTag("db-export-confirm-copy"),
                         onClick = {
-                            onExportConnectionsToClipboard(context)
-                            showExportWarning = false
+                            exportError = null
+                            if (exportPasswordRequired) {
+                                showExportWarning = false
+                                askingExportPassword = true
+                            } else {
+                                // Nothing to ask: the export goes at once, and a failure stays on the banner.
+                                exportScope.launch {
+                                    try {
+                                        onExportConnectionsToClipboard(context, "")
+                                        showExportWarning = false
+                                    } catch (e: kotlinx.coroutines.CancellationException) {
+                                        throw e
+                                    } catch (e: Exception) {
+                                        exportError = "Export failed: " + (e.message ?: e.toString())
+                                    }
+                                }
+                            }
                         },
                     )
                     SettingsButton(
                         label = "Cancel",
-                        onClick = { showExportWarning = false },
+                        onClick = {
+                            showExportWarning = false
+                            exportError = null
+                        },
                     )
                 }
+                exportError?.let {
+                    BasicText(it, Modifier.testTag("db-export-error"), style = ppmText(11f, lineHeight = 15f).copy(color = tokens.error.color))
+                }
             }
+        }
+        if (askingExportPassword) {
+            ConnectionExportPasswordDialog(
+                onCancel = { askingExportPassword = false },
+                onConfirm = { ppmPassword ->
+                    // A wrong password throws here and the dialog shows why; past it, it closes.
+                    onExportConnectionsToClipboard(context, ppmPassword)
+                    askingExportPassword = false
+                },
+            )
         }
 
         // Section 1 Header: CONNECTIONS

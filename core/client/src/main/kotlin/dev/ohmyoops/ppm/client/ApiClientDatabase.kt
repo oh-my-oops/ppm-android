@@ -339,9 +339,21 @@ suspend fun ApiClient.dbInstallMissingDriver(driverId: String): JsonObject {
     return res
 }
 
-/** `GET /api/db/connections/export` — export saved connections (includes plaintext passwords). */
-suspend fun ApiClient.dbExportConnections(): JsonObject =
-    (dbCall("GET", "/api/db/connections/export") as? JsonObject) ?: buildJsonObject {}
+/**
+ * `POST /api/db/connections/export` — export saved connections (includes plaintext passwords). The
+ * server asks for PPM's own password first ([ppmPassword]; 403 "Wrong PPM password", 429 once
+ * wrong guesses locked it). A server from before that answers only `GET`, with no password.
+ */
+suspend fun ApiClient.dbExportConnections(ppmPassword: String = ""): JsonObject {
+    val res = try {
+        dbCall("POST", "/api/db/connections/export", body = buildJsonObject { put("ppmPassword", ppmPassword) })
+    } catch (error: PpmError) {
+        val older = error is PpmError.OutdatedServer || (error is PpmError.Server && (error.status == 404 || error.status == 405))
+        if (!older) throw error
+        dbCall("GET", "/api/db/connections/export")
+    }
+    return (res as? JsonObject) ?: buildJsonObject {}
+}
 
 /** `POST /api/db/connections/import` — import connections list. */
 suspend fun ApiClient.dbImportConnections(connections: JsonArray): JsonObject {

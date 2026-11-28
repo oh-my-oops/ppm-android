@@ -198,6 +198,9 @@ class DatabasePhase09eQueryStateTest {
         // Readonly refusal detection
         val roRun = failQueryRun(startQueryRun("r2"), "Connection is readonly: UPDATE is not allowed in readonly mode")
         assertTrue(refusedAsReadonly(roRun))
+        // A locked-out write-once run offers the action again too (`eab1476eb`).
+        assertTrue(refusedAsReadonly(failQueryRun(startQueryRun("r3"), "Too many wrong PPM passwords. Try again in 5 min.")))
+        assertFalse(refusedAsReadonly(failQueryRun(startQueryRun("r4"), "syntax error at or near")))
     }
 
     @Test
