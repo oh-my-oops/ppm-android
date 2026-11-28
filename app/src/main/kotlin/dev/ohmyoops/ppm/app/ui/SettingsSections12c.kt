@@ -142,7 +142,7 @@ import dev.ohmyoops.ppm.state.settings.JiraProjectOption
 import dev.ohmyoops.ppm.state.settings.JiraResultRow
 import dev.ohmyoops.ppm.state.settings.JiraWatcherRow
 import dev.ohmyoops.ppm.state.settings.NOTIFICATION_DELAY_OPTIONS
-import dev.ohmyoops.ppm.state.settings.NOTIFICATION_EVENT_DEFS
+import dev.ohmyoops.ppm.state.settings.shownEventDefs
 import dev.ohmyoops.ppm.state.settings.NamedTunnelState
 import dev.ohmyoops.ppm.state.settings.NotificationSettingsState
 import dev.ohmyoops.ppm.state.settings.NtfyStatusState
@@ -514,7 +514,7 @@ internal fun NotificationsSettingsContent(
         // Event Toggles & Idle Delay
         IntegrationCard {
             SettingsSectionTitle("Notification Events")
-            NOTIFICATION_EVENT_DEFS.forEachIndexed { idx, def ->
+            settings.shownEventDefs().forEachIndexed { idx, def ->
                 if (idx > 0) Separator()
                 val checked = settings.events[def.key] ?: true
                 SettingsToggleRow(

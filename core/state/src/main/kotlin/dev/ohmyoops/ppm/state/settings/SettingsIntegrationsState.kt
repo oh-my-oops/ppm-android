@@ -27,6 +27,11 @@ data class NotificationEventDef(
     val key: String,
     val label: String,
     val description: String,
+    /**
+     * Shown and saved only when the server's settings name it: a server older than the event
+     * refuses a save that carries an event key it does not know.
+     */
+    val onlyWhenServerHasIt: Boolean = false,
 )
 
 val NOTIFICATION_EVENT_DEFS: List<NotificationEventDef> = listOf(
@@ -37,6 +42,12 @@ val NOTIFICATION_EVENT_DEFS: List<NotificationEventDef> = listOf(
     NotificationEventDef("schedule_created", "AI scheduled a prompt", "A chat's AI set up a schedule that sends a prompt into that chat."),
     NotificationEventDef("jira", "Jira watcher", "When a Jira watcher pulls or debugs an issue"),
     NotificationEventDef("design_review", "Design review", "When a Design Canvas review needs input"),
+    NotificationEventDef(
+        "spec_review",
+        "Spec waiting for your approval",
+        "A spec chat submitted requirements, a design or tasks for you to approve. When the project's manager chat manages its specs, it gets 5 minutes to review the document first.",
+        onlyWhenServerHasIt = true,
+    ),
     NotificationEventDef("memory", "Low memory", "The machine is running out of memory (which chat is growing fastest), or PPM went down and could not be brought back."),
 )
 
@@ -49,7 +60,7 @@ val NOTIFICATION_DELAY_OPTIONS: List<Pair<Int, String>> = listOf(
 )
 
 data class NotificationSettingsState(
-    val events: Map<String, Boolean> = NOTIFICATION_EVENT_DEFS.associate { it.key to true },
+    val events: Map<String, Boolean> = NOTIFICATION_EVENT_DEFS.filterNot { it.onlyWhenServerHasIt }.associate { it.key to true },
     val delaySeconds: Int = 60,
     val telegram: Boolean = true,
     val ntfy: Boolean = true,
@@ -67,12 +78,16 @@ data class NotificationSettingsState(
     }
 }
 
+/** The event switches to show: every event, less those this server does not know ([NotificationEventDef.onlyWhenServerHasIt]). */
+fun NotificationSettingsState.shownEventDefs(): List<NotificationEventDef> =
+    NOTIFICATION_EVENT_DEFS.filter { !it.onlyWhenServerHasIt || it.key in events }
+
 fun parseNotificationSettings(element: JsonElement?): NotificationSettingsState {
     val root = element?.obj ?: return NotificationSettingsState()
     val evObj = root["events"]?.obj
-    val events = NOTIFICATION_EVENT_DEFS.associate { def ->
-        def.key to (evObj?.get(def.key)?.bool ?: true)
-    }
+    val events = NOTIFICATION_EVENT_DEFS
+        .filter { def -> !def.onlyWhenServerHasIt || evObj?.containsKey(def.key) == true }
+        .associate { def -> def.key to (evObj?.get(def.key)?.bool ?: true) }
     val rawDelay = root["delay_seconds"]?.int ?: 60
     val delaySeconds = if (NOTIFICATION_DELAY_OPTIONS.any { it.first == rawDelay }) rawDelay else 60
     return NotificationSettingsState(

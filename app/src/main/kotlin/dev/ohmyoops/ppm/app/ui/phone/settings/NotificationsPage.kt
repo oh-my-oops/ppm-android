@@ -78,7 +78,7 @@ import dev.ohmyoops.ppm.protocol.get
 import dev.ohmyoops.ppm.protocol.obj
 import dev.ohmyoops.ppm.protocol.string
 import dev.ohmyoops.ppm.state.settings.NOTIFICATION_DELAY_OPTIONS
-import dev.ohmyoops.ppm.state.settings.NOTIFICATION_EVENT_DEFS
+import dev.ohmyoops.ppm.state.settings.shownEventDefs
 import dev.ohmyoops.ppm.state.settings.NotificationSettingsState
 import dev.ohmyoops.ppm.state.settings.NtfyStatusState
 import dev.ohmyoops.ppm.state.settings.PushStatusState
@@ -421,7 +421,7 @@ fun PhoneNotificationsContent(
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    NOTIFICATION_EVENT_DEFS.forEachIndexed { idx, def ->
+                    settings.shownEventDefs().forEachIndexed { idx, def ->
                         if (idx > 0) Separator()
                         val checked = settings.events[def.key] ?: true
                         SettingsToggleRow(
