@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -82,6 +83,15 @@ internal fun AssistantManagersPane(model: AppModel, api: ApiClient) {
     var menuFor by remember { mutableStateOf<ManagerTableRow?>(null) }
     var confirmBypass by remember { mutableStateOf(false) }
     var editingTemplate by remember { mutableStateOf(false) }
+    var specHistory by remember { mutableStateOf<String?>(null) }
+    // A manager given or refused the right to manage specs: its row's line follows.
+    val events = model.events
+    androidx.compose.runtime.DisposableEffect(events, store) {
+        val off = events?.onAssistantEvent { type, _ ->
+            if (type == dev.ohmyoops.ppm.client.MANAGER_SPEC_ACTIONS_CHANGED_EVENT) store?.refreshManagers()
+        }
+        onDispose { off?.invoke() }
+    }
 
     LaunchedEffect(api) {
         // Each visit asks again: whether a chat's tools still wait for its next start is not announced.
@@ -175,6 +185,7 @@ internal fun AssistantManagersPane(model: AppModel, api: ApiClient) {
                         onAssign = { assigning = row.projectName },
                         onMenu = { menuFor = row },
                         onPatch = ::patch,
+                        onSpecHistory = { specHistory = row.projectName },
                     )
                 }
             }
@@ -216,6 +227,9 @@ internal fun AssistantManagersPane(model: AppModel, api: ApiClient) {
         }
     }
     editingRules?.let { project -> ManagerRulesDialog(model, api, project) { editingRules = null } }
+    specHistory?.let { project ->
+        ManagerSpecHistoryDialog(model, api, project, onChanged = { store?.refreshManagers() }) { specHistory = null }
+    }
     if (editingTemplate && d != null) {
         ManagerTemplateDialog(model, api, d.template, d.builtIn, onSaved = { defaults = d.copy(template = it) }) { editingTemplate = false }
     }
@@ -261,6 +275,7 @@ private fun ManagerRow(
     onAssign: () -> Unit,
     onMenu: () -> Unit,
     onPatch: (ManagerChatSummary, Boolean?, String?) -> Unit,
+    onSpecHistory: () -> Unit = {},
 ) {
     val tokens = LocalPpmTokens.current
     val mobile = LocalPpmMobile.current
@@ -287,6 +302,8 @@ private fun ManagerRow(
                 overflow = TextOverflow.Ellipsis,
             )
             if (m.toolsPending) BasicText(MANAGER_TOOLS_NEXT_START, style = ppmText(12f).copy(color = tokens.warning.color))
+            // Whether it manages the project's specs, and its history; a server that does not say shows nothing.
+            m.approves?.let { approves -> ManagerSpecsLine(row.projectName, approves, onSpecHistory) }
         }
     }
     val mode = @Composable { BasicText(managerModeLabel(m.permissionMode), style = asstBody().copy(color = tokens.text2.color)) }
@@ -342,5 +359,29 @@ private fun Cell(label: String, content: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
         BasicText(label, style = asstNote())
         content()
+    }
+}
+
+/** "Manages specs for you · History · Revoke", or "Specs: asks you first · History" (manager-chat-row.tsx). */
+@Composable
+private fun ManagerSpecsLine(projectName: String, approves: Boolean, onSpecHistory: () -> Unit) {
+    val tokens = LocalPpmTokens.current
+    val mobile = LocalPpmMobile.current
+    Row(
+        Modifier.testTag("asst-manager-specs-" + projectName + if (approves) ":on" else ":off"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        BasicText(if (approves) "Manages specs for you" else "Specs: asks you first", style = asstNote())
+        BasicText("·", style = asstNote())
+        BasicText(
+            if (approves) "History · Revoke" else "History",
+            Modifier
+                .heightIn(min = if (mobile) 44.dp else 0.dp)
+                .ppmClickable(onClickLabel = "Spec history of the $projectName manager chat", onClick = onSpecHistory)
+                .testTag("asst-manager-spec-history-" + projectName)
+                .wrapContentHeight(),
+            ppmText(12f, lineHeight = 17f).copy(color = tokens.accent.color),
+        )
     }
 }

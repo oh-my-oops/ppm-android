@@ -225,6 +225,8 @@ data class SpecView(
     val runLive: Boolean,
     val sessionId: String?,
     val updatedAt: Instant?,
+    /** Documents the project's manager chat approved for the user (`approvals[phase].by`); none from an older server. */
+    val approvedBy: Map<String, SpecApprovalBy> = emptyMap(),
 ) {
     val thorough: Boolean get() = checks == "thorough"
 
@@ -279,6 +281,11 @@ data class SpecView(
                 runLive = json["runLive"].bool ?: false,
                 sessionId = json["sessionId"].string,
                 updatedAt = WireDate.parse(json["updatedAt"]),
+                approvedBy = json["approvals"].obj.orEmpty().mapNotNull { (phase, a) ->
+                    val by = a["by"]
+                    if (by["kind"].string != "manager") return@mapNotNull null
+                    phase to SpecApprovalBy(by["sessionId"].string.orEmpty(), by["reason"].string.orEmpty())
+                }.toMap(),
             )
         }
 
@@ -305,6 +312,9 @@ data class SpecView(
         }
     }
 }
+
+/** Who approved a document when it was not the user (`SpecApprovalBy`): the project's manager chat, and why. */
+data class SpecApprovalBy(val sessionId: String, val reason: String)
 
 /** What an act answers (`SpecActionResult`): what to tell the user, and the spec as it is now. */
 data class SpecActionResult(val message: String, val spec: SpecView)
@@ -367,6 +377,10 @@ suspend fun ApiClient.setSpecChecks(project: String, slug: String, checks: Strin
 /** Approves a document (or the drawing); the spec's chat is told to go on. */
 suspend fun ApiClient.approveSpec(project: String, slug: String, phase: String): SpecActionResult =
     result(call("POST", "${specPath(project, slug)}/approve/${ApiClient.escape(phase)}", body = buildJsonObject { put("continue", true) }))
+
+/** Takes back the manager chat's approval of a document: it waits for the user again. */
+suspend fun ApiClient.undoManagerSpecApproval(project: String, slug: String, phase: String): SpecActionResult =
+    result(call("POST", "${specPath(project, slug)}/undo-manager-approval/${ApiClient.escape(phase)}", body = buildJsonObject {}))
 
 /** Sends [note] about a document to the spec's chat, which is asked to change it and submit it again. */
 suspend fun ApiClient.requestSpecChanges(project: String, slug: String, phase: String, note: String): SpecView =

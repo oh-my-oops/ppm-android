@@ -214,4 +214,20 @@ class SpecsApiTest {
         assertEquals("""{"chatHistoryViewMode":"tree"}""", put.body?.utf8())
         assertNull(api.chatHistoryViewMode())
     }
+
+    @Test
+    fun `a document the manager approved names it, and Undo takes the approval back`() = withServer(
+        ok(view.replace(""""approvals":{}""", """"approvals":{"requirements":{"at":"x","by":{"kind":"manager","sessionId":"m1","reason":"Matches the plan"}},"design":{"at":"y"}}""")),
+        ok("""{"message":"requirements.md waits for your review again.","spec":$view}"""),
+    ) { server, api ->
+        val spec = api.spec("ppm", "login")
+        server.takeRequest()
+        assertEquals(mapOf("requirements" to SpecApprovalBy("m1", "Matches the plan")), spec.approvedBy)
+        val r = api.undoManagerSpecApproval("ppm", "login", SpecPhases.REQUIREMENTS)
+        val req = server.takeRequest()
+        assertEquals("POST", req.method)
+        assertEquals("/api/project/ppm/specs/login/undo-manager-approval/requirements", req.target)
+        assertEquals("requirements.md waits for your review again.", r.message)
+        assertTrue(r.spec.approvedBy.isEmpty())
+    }
 }

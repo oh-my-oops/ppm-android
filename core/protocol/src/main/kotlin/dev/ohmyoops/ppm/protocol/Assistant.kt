@@ -384,6 +384,8 @@ data class ManagerChatSummary(
     val telegramDetail: String = "full",
     /** The chat's stream started before it became the manager: its tools arrive at its next start. */
     val toolsPending: Boolean = false,
+    /** The user allowed the manager to manage the project's specs; null from a server older than that. */
+    val approves: Boolean? = null,
 ) {
     companion object {
         fun from(json: JsonElement?): ManagerChatSummary? {
@@ -402,6 +404,7 @@ data class ManagerChatSummary(
                 digest = json["digest"].bool ?: true,
                 telegramDetail = json["telegramDetail"].string?.takeIf { it == "full" || it == "title" } ?: "full",
                 toolsPending = json["toolsPending"].bool ?: false,
+                approves = json["approves"].bool,
             )
         }
 

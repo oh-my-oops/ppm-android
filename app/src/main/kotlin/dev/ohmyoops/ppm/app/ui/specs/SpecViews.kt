@@ -88,6 +88,7 @@ import dev.ohmyoops.ppm.client.setSpecChecks
 import dev.ohmyoops.ppm.client.spec
 import dev.ohmyoops.ppm.client.specs
 import dev.ohmyoops.ppm.client.stopSpec
+import dev.ohmyoops.ppm.client.undoManagerSpecApproval
 import dev.ohmyoops.ppm.design.FontKind
 import dev.ohmyoops.ppm.design.LocalPpmMobile
 import dev.ohmyoops.ppm.design.LocalPpmTokens
@@ -327,6 +328,8 @@ internal fun SpecDetail(
                         busy,
                         Modifier.weight(1f),
                         onApprove = { phase -> act("approve-$phase", "Not approved") { it.approveSpec(project, slug, phase) } },
+                        // A manager chat's approval, taken back: the document waits for the user's review again.
+                        onUndoManager = { phase -> act("undo-$phase", "Could not take it back") { it.undoManagerSpecApproval(project, slug, phase) } },
                         onOpenDrawing = { design -> model.openDesignTab(design, design, projectName = project) },
                         onRequestChanges = { phase, note, done ->
                             act("changes-$phase", "Could not send") {
@@ -551,10 +554,13 @@ private fun SpecDocumentPane(
     onApprove: (String) -> Unit,
     onOpenDrawing: (designSlug: String) -> Unit,
     onRequestChanges: (phase: String, note: String, done: () -> Unit) -> Unit,
+    onUndoManager: (String) -> Unit = {},
 ) {
     val tokens = LocalPpmTokens.current
     val width = LocalSpecPaneWidth.current
     val ph = view.phases[phase] ?: return
+    // Approved by the project's manager chat (`by: manager`): its reason, and Undo.
+    val byManager = if (ph.status == "approved") view.approvedBy[phase] else null
     var noteOpen by remember(view.slug, phase) { mutableStateOf(false) }
     val note = remember(view.slug, phase) { TextFieldState() }
     Column(
@@ -630,8 +636,8 @@ private fun SpecDocumentPane(
     // A narrow pane puts the status on a line of its own, as the web's flex-wrap does.
     val status: @Composable (Modifier) -> Unit = { m ->
         BasicText(
-            SpecWorkflowCopy.phaseState(ph),
-            m,
+            byManager?.let { "Approved by manager — ${it.reason}" } ?: SpecWorkflowCopy.phaseState(ph),
+            m.testTag("${LocalSpecTag.current}-status"),
             style = ppmText(11.5f, lineHeight = 15f).copy(color = tokens.text3.color),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -643,6 +649,18 @@ private fun SpecDocumentPane(
     val openDrawing = designSlug != null && (phase == "design" || phase == "requirements")
     val approveDrawing = designSlug != null && phase == "design" && view.drawing != "approved"
     val buttons: @Composable () -> Unit = {
+        if (byManager != null) {
+            CompactButton(
+                "Undo",
+                if (busy == "undo-$phase") ProductIcon.Loader2 else ProductIcon.Undo2,
+                ButtonStyle.OUTLINE,
+                enabled = busy == null,
+                testTag = "${LocalSpecTag.current}-undo-manager",
+                height = 32.dp,
+                spinning = busy == "undo-$phase",
+                description = "Undo: the document waits for your review again; refused once a later document was approved",
+            ) { onUndoManager(phase) }
+        }
         if (openDrawing && designSlug != null) {
             CompactButton("Open drawing", ProductIcon.Palette, ButtonStyle.GHOST, enabled = true, testTag = "${LocalSpecTag.current}-open-drawing", height = 32.dp) {
                 onOpenDrawing(designSlug)
@@ -680,7 +698,7 @@ private fun SpecDocumentPane(
         .fillMaxWidth()
         .cssBorder(tokens.borderSoft.color, sides = dev.ohmyoops.ppm.design.CssSides.Top)
         .padding(horizontal = 12.dp, vertical = 10.dp)
-    if (width >= PANE_MD || !(ph.canAct || openDrawing || approveDrawing)) {
+    if (width >= PANE_MD || !(ph.canAct || openDrawing || approveDrawing || byManager != null)) {
         Row(footer, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             status(Modifier.weight(1f))
             buttons()

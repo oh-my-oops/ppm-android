@@ -155,6 +155,8 @@ fun needsYouPillLabel(request: ApprovalRequest): String = when (request.waitingC
             is SessionCollabApprovalInput.Schedule -> collab.heading
             // A chat asking for PPM's web browser names it, as its card's heading does.
             is SessionCollabApprovalInput.Browser -> "The AI wants to use PPM's web browser"
+            // A manager chat asking to manage the project's specs names it, as its card's heading does.
+            is SessionCollabApprovalInput.SpecManager -> "The manager chat asks to manage specs in " + collab.projectName
             else -> "Waiting for approval · ${request.tool.trim().ifEmpty { "Tool" }}"
         }
     }

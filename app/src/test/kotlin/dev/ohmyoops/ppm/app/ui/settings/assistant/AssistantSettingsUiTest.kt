@@ -86,8 +86,12 @@ class AssistantSettingsUiTest {
         // The rules once the default delegate rule was added to "Keep it tidy".
         "PUT /api/assistant/managers/web/rules" to """{"rules":{"approved":$withRule,"accepted":$withRule,"proposed":null,"pendingHash":null,"approvedAt":3,"addedSince":[],"proposedDiff":null}}""",
         "POST /api/assistant/managers/web/rules/decision" to """{"rules":{"approved":"Keep it tidy","accepted":"Keep it tidy","proposed":null,"pendingHash":null,"approvedAt":2,"addedSince":[],"proposedDiff":null}}""",
-        "GET /api/assistant/managers" to """{"managers":[{"projectName":"web","projectPath":"/w","sessionId":"m1","providerId":"claude","title":"QL web","phase":"idle","permissionMode":"default","waiting":0,"rulesPending":true,"digest":true,"telegramDetail":"full","toolsPending":true}]}""",
+        "GET /api/assistant/managers" to """{"managers":[{"projectName":"web","projectPath":"/w","sessionId":"m1","providerId":"claude","title":"QL web","phase":"idle","permissionMode":"default","waiting":0,"rulesPending":true,"digest":true,"telegramDetail":"full","toolsPending":true,"approves":true}]}""",
         "PATCH /api/assistant/managers/web" to "{}",
+        "GET /api/assistant/managers/web/spec-actions" to """{"approves":true,"actions":[
+            {"id":5,"specSlug":"login","action":"approve","phase":"design","summary":"Approved design.md","reason":"Matches the agreed scope","at":1764300000000,"undoneAt":null},
+            {"id":4,"specSlug":"login","action":"run_task","phase":null,"summary":"Ran task 2","reason":"Next in the wave","at":1764290000000,"undoneAt":null}]}""",
+        "POST /api/assistant/managers/web/spec-actions/5/undo" to """{"message":"design.md waits for your review again."}""",
         "GET /api/assistant/main-session" to """{"main":{"sessionId":"a1","providerId":"claude"}}""",
         "PUT /api/assistant/main-session" to "{}",
         "GET /api/assistant/telegram" to """{"enabled":true,"running":true,"quietWhileInPpm":true,"chats":[{"chatId":"42","name":"My phone","sessionId":"a1","sessionTitle":null}]}""",
@@ -264,6 +268,30 @@ class AssistantSettingsUiTest {
         node("Save or undo your edits first.").assertExists()
         assertFalse(asked.any { it.startsWith("PUT /api/assistant/managers/web/rules") })
     }
+
+    /** A manager that manages its project's specs (web fce1bed5e): the row says so, and its history undoes and revokes. */
+    private fun specHistory(mobile: Boolean) {
+        start(mobile = mobile, tab = "managers")
+        waitTag("asst-manager-specs-web:on")
+        node("Manages specs for you").assertExists()
+        composeRule.onNodeWithTag("asst-manager-spec-history-web", useUnmergedTree = true).performScrollTo().performClick()
+        waitTag("manager-spec-action:5")
+        node("Spec history — web").assertExists()
+        node("“Matches the agreed scope”").assertExists()
+        // Only an approval can be taken back.
+        assertTrue(composeRule.onAllNodesWithTag("manager-spec-undo:4", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+        composeRule.onNodeWithTag("manager-spec-undo:5", useUnmergedTree = true).performClick()
+        waitAsked("POST /api/assistant/managers/web/spec-actions/5/undo")
+        composeRule.onNodeWithTag("manager-spec-revoke", useUnmergedTree = true).performClick()
+        composeRule.waitUntil(5_000) { bodies.any { it.first.startsWith("PATCH /api/assistant/managers/web") && it.second == """{"approves":false}""" } }
+    }
+
+    @Test
+    fun `a manager that manages specs shows it, and its history undoes and revokes (tablet)`() = specHistory(mobile = false)
+
+    @Test
+    @Config(qualifiers = "w400dp-h840dp-xhdpi")
+    fun `a manager that manages specs shows it, and its history undoes and revokes (phone)`() = specHistory(mobile = true)
 
     @Test
     fun `a manager's digest switch saves for that project (phone)`() {
