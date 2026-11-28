@@ -76,7 +76,14 @@ data class CardWithdrawal(val sessionId: String, val reason: String, val superse
     }
 }
 
-data class CardFollowUp(val text: String, val truncated: Boolean, val at: Long, val newCards: List<Pair<String, String>>) {
+data class CardFollowUp(
+    val text: String,
+    val truncated: Boolean,
+    val at: Long,
+    val newCards: List<Pair<String, String>>,
+    /** The start of the user's reply this answers, as plain text; absent on older servers and on a reply of images only. */
+    val reply: String? = null,
+) {
     companion object {
         fun from(json: JsonElement?): CardFollowUp? {
             if (json?.obj == null) return null
@@ -88,6 +95,7 @@ data class CardFollowUp(val text: String, val truncated: Boolean, val at: Long, 
                     val id = c["id"].string ?: return@mapNotNull null
                     id to (c["title"].string ?: "")
                 },
+                reply = json["reply"].string,
             )
         }
     }
