@@ -57,6 +57,7 @@ fun TabBody(model: AppModel, tab: WorkspaceTab) {
         "logs" -> dev.ohmyoops.ppm.app.ui.logs.LogsTabBody(model, tab)
         "schedules" -> dev.ohmyoops.ppm.app.ui.schedules.SchedulesApp(model)
         "org-chart" -> dev.ohmyoops.ppm.app.ui.org.OrgChartApp(model)
+        "org-rules" -> dev.ohmyoops.ppm.app.ui.orgrules.OrgRulesTab(model, tab)
         "remote-desktop" -> dev.ohmyoops.ppm.app.ui.remotedesktop.RemoteDesktopTab(model, tab.id)
         "web-browser" -> dev.ohmyoops.ppm.app.ui.webbrowser.WebBrowserTab(model, tab.id)
         "android" -> dev.ohmyoops.ppm.app.ui.androiddevice.AndroidTabBody(model, tab)
@@ -219,6 +220,7 @@ fun tabTypeIcon(type: String): ImageVector = when (type) {
     "logs" -> ProductIcon.ScrollText.vector
     "schedules" -> ProductIcon.CalendarClock.vector
     "org-chart" -> ProductIcon.Users.vector
+    "org-rules" -> ProductIcon.ScrollText.vector
     "remote-desktop" -> ProductIcon.Monitor.vector
     "web-browser" -> ProductIcon.Globe.vector
     else -> ProductIcon.Puzzle.vector

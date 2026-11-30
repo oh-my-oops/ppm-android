@@ -27,6 +27,7 @@ import dev.ohmyoops.ppm.app.PrefsStore
 import dev.ohmyoops.ppm.app.tasks
 import dev.ohmyoops.ppm.app.openAssistant
 import dev.ohmyoops.ppm.app.org
+import dev.ohmyoops.ppm.app.orgRules
 import dev.ohmyoops.ppm.app.ui.phone.notifications.NotificationsSheet
 import dev.ohmyoops.ppm.app.ui.phone.onboarding.PhoneOnboardingController
 import dev.ohmyoops.ppm.app.ui.phone.onboarding.PhoneOnboardingHost
@@ -116,6 +117,12 @@ fun PhoneShell(
     }
 
     // `openSpecs()` / `openSpec()` from anywhere (a chat's Spec chip, a notification): show the Specs area.
+    // The Rules screen opened from anywhere (the team's "View merged rules", a rules card): show its tab.
+    val rulesRequested = dev.ohmyoops.ppm.app.orgRulesRequestStamp(model)
+    LaunchedEffect(rulesRequested) {
+        if (rulesRequested != null && model.orgRules.takePhoneVisit()) nav.visitTab(dev.ohmyoops.ppm.app.AppOrgRules.TAB_ID)
+    }
+
     val specsRequested = model.specs.showRequested
     LaunchedEffect(specsRequested) {
         if (specsRequested) {
@@ -745,6 +752,7 @@ internal fun phoneTabIconVector(type: String): ImageVector = when (type) {
     "logs" -> ProductIcon.ScrollText.vector
     "schedules" -> ProductIcon.CalendarClock.vector
     "org-chart" -> ProductIcon.Users.vector
+    "org-rules" -> ProductIcon.ScrollText.vector
     "ports", "port-forwarding" -> ProductIcon.Plug.vector
     "tunnels", "cloud-share" -> ProductIcon.Cloud.vector
     "extension" -> ProductIcon.Puzzle.vector

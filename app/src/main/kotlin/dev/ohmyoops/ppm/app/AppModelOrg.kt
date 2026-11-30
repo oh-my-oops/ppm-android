@@ -92,12 +92,12 @@ class AppOrg internal constructor(private val model: AppModel) {
     var pending by mutableStateOf<OrgOpenRequest?>(null)
 
     /**
-     * Opens the Rules screen on what a node receives — package 3b (the Rules screen) sets it. The
-     * argument is the chat's session id, or null for the Assistant root, meaning the global layer
-     * (the web's `openOrgRules({ sessionId })` / `openOrgRules({ layer: { kind: "global", id: "*" } })`).
-     * While it is null "View merged rules" stays off with a note that the view is coming.
+     * Opens the Rules screen on what a node receives ([AppOrgRules.openFor]). The argument is the
+     * chat's session id, or null for the Assistant root, meaning the global layer (the web's
+     * `openOrgRules({ sessionId })` / `openOrgRules({ layer: { kind: "global", id: "*" } })`).
+     * Were it null, "View merged rules" would stay off with a note.
      */
-    var openMergedRules by mutableStateOf<((sessionId: String?) -> Unit)?>(null)
+    var openMergedRules by mutableStateOf<((sessionId: String?) -> Unit)?>({ sessionId -> model.orgRules.openFor(sessionId) })
 
     /** The chart's project filter, this device's (`ppm:org-chart-project`); null for all projects. */
     var savedProject by mutableStateOf<String?>(null)

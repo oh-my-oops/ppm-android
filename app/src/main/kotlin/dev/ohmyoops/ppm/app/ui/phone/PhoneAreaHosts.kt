@@ -60,7 +60,12 @@ internal fun PhoneWorkspaceAreaBody(
             tab = tab,
         )
         PhoneArea.SCHEDULES -> dev.ohmyoops.ppm.app.ui.schedules.SchedulesApp(model, phone = true)
-        PhoneArea.ORG_CHART -> dev.ohmyoops.ppm.app.ui.org.OrgChartApp(model, phone = true)
+        // An `org-rules` tab (a node's "View merged rules", a rules card, the manager rules dialog) shows the Rules screen.
+        PhoneArea.ORG_CHART -> if (tab?.type == "org-rules") {
+            dev.ohmyoops.ppm.app.ui.orgrules.OrgRulesTab(model, tab, phone = true)
+        } else {
+            dev.ohmyoops.ppm.app.ui.org.OrgChartApp(model, phone = true)
+        }
         // "Open in a tab" makes a `web-preview` tab: it shows the forwarded page itself, as `TabBody` does.
         PhoneArea.PORT_FORWARDING -> if (tab?.type == "web-preview") {
             TabBody(model = model, tab = tab)

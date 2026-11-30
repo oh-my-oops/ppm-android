@@ -167,8 +167,10 @@ class OrgChartUiTest {
         waitForTag("org-detail-s2")
         composeRule.onNode(hasText("Reports to") and hasAnyAncestor(hasTestTag("org-detail-s2")), useUnmergedTree = true).assertExists()
         composeRule.onNode(hasText("Reviewer") and hasAnyAncestor(hasTestTag("org-detail-s2")), useUnmergedTree = true).assertExists()
-        // Until the rules screen provides its opener, the button is off and says why.
-        composeRule.onNodeWithTag("org-merged-rules-note", useUnmergedTree = true).assertExists()
+        // The rules screen provides the opener, so the button is on with no note; without one it is off and says why.
+        assertTrue(noTag("org-merged-rules-note"))
+        composeRule.runOnIdle { m.org.openMergedRules = null }
+        waitForTag("org-merged-rules-note")
         var opened: String? = "none"
         composeRule.runOnIdle { m.org.openMergedRules = { opened = it } }
         composeRule.waitUntil(5_000L) { noTag("org-merged-rules-note") }

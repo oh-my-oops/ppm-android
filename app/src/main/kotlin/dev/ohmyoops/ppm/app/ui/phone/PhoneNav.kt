@@ -98,7 +98,8 @@ enum class PhoneArea(
             "task", "tasks" -> TASKS
             "journal" -> JOURNAL
             "assistant" -> ASSISTANT
-            "org-chart" -> ORG_CHART
+            // The Rules screen opens from the team (a node's merged rules): it shows in the same area.
+            "org-chart", "org-rules" -> ORG_CHART
             "jira" -> JIRA
             "design", "designs" -> DESIGNS
             "group", "teams" -> TEAMS

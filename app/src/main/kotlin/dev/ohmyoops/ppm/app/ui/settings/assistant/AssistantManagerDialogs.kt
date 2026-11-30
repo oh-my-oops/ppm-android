@@ -25,6 +25,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.ohmyoops.ppm.app.AppModel
 import dev.ohmyoops.ppm.app.assistant
+import dev.ohmyoops.ppm.app.orgRules
+import dev.ohmyoops.ppm.app.rememberOrgFeed
+import dev.ohmyoops.ppm.client.ORG_RULES_LAYER_MAX_BYTES
 import dev.ohmyoops.ppm.app.ErrorToastMessage
 import dev.ohmyoops.ppm.app.ui.SettingsTextInput
 import dev.ohmyoops.ppm.app.ui.assistant.CardButton
@@ -70,13 +73,13 @@ import java.util.Locale
 
 private fun errorText(e: Exception) = e.message ?: e.toString()
 
-/** "3.2 KB / 16 KB", red past the cap (`SizeCounter`). */
+/** "3.2 KB / 16 KB", red past the cap (`SizeCounter`; [max], 16 KB unless the caller holds the text to less). */
 @Composable
-private fun SizeCounter(bytes: Int) {
-    val over = bytes > RULES_FILE_MAX_BYTES
+private fun SizeCounter(bytes: Int, max: Int = RULES_FILE_MAX_BYTES) {
+    val over = bytes > max
     val tokens = LocalPpmTokens.current
     BasicText(
-        String.format(Locale.US, "%.1f KB / %d KB", bytes / 1024.0, RULES_FILE_MAX_BYTES / 1024) + if (over) " — too large to save" else "",
+        String.format(Locale.US, "%.1f KB / %d KB", bytes / 1024.0, max / 1024) + if (over) " — too large to save" else "",
         Modifier.testTag("asst-size-counter"),
         ppmText(12f).copy(color = (if (over) tokens.error else tokens.text3).color),
     )
@@ -230,18 +233,34 @@ internal fun ManagerRulesDialog(model: AppModel, api: ApiClient, projectName: St
     }
     val r = rules
     val bytes = utf8Bytes(text)
+    // With the agent org chart on these rules are also one layer of every agent's rules, held to a
+    // layer's limit; text already over it may still be shortened.
+    val orgOn = rememberOrgFeed(model).enabled
+    val limit = if (orgOn) ORG_RULES_LAYER_MAX_BYTES else RULES_FILE_MAX_BYTES
+    val tooBig = bytes > limit && (!orgOn || bytes > utf8Bytes(r?.inForce.orEmpty()))
     AsstDialog(
         title = "$projectName manager rules",
         description = RULES_GUARD_HINT,
         onClose = onClose,
         footer = {
+            if (orgOn) {
+                CardButton(
+                    "View all layers",
+                    {
+                        model.orgRules.openProject(projectName)
+                        onClose()
+                    },
+                    Modifier.weight(1f).testTag("manager-rules-view-layers"),
+                    icon = ProductIcon.Layers,
+                )
+            }
             CardButton("Cancel", onClose, Modifier.weight(1f))
             CardButton(
                 if (busy) "Saving…" else "Save",
                 { run("Rules saved", close = true) { api.putManagerRules(projectName, text) } },
                 Modifier.weight(1f).testTag("asst-rules-save"),
                 variant = CardButtonVariant.PRIMARY,
-                enabled = r != null && !busy && bytes <= RULES_FILE_MAX_BYTES && text != r.inForce,
+                enabled = r != null && !busy && !tooBig && text != r.inForce,
             )
         },
     ) {
@@ -261,7 +280,7 @@ internal fun ManagerRulesDialog(model: AppModel, api: ApiClient, projectName: St
                 }
             }
             RulesTextarea(".ppm/manager.md", text, !busy, "asst-rules-text") { text = it }
-            SizeCounter(bytes)
+            SizeCounter(bytes, limit)
             if (r.addedSince.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     BasicText("Added by the manager since", style = ppmText(12f, FontWeight.Medium).copy(color = tokens.text3.color))
