@@ -10,6 +10,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import dev.ohmyoops.ppm.state.workspace.deriveTabId
+import kotlinx.serialization.json.JsonObject
 import org.junit.Test
 
 /** The web's `org-tree`, `org-levels`, `org-superiors`, `org-reparent`, `org-agent-index` and `org-store` rules. */
@@ -210,5 +212,10 @@ class OrgTreeTest {
         assertEquals(500L, nextLiveDelay(now = 11_500, lastRead = 10_000))
         assertEquals(0L, nextLiveDelay(now = 20_000, lastRead = 10_000))
         assertEquals(2_000L, nextLiveDelay(now = 0, lastRead = 10_000))
+    }
+
+    @Test
+    fun `the chart is one tab, whatever opens it`() {
+        assertEquals("org-chart", deriveTabId("org-chart", JsonObject(emptyMap())) { "random" })
     }
 }

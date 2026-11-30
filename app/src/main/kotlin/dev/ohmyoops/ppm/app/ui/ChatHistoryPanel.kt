@@ -279,6 +279,7 @@ private fun ChatHistoryRow(
                         overflow = TextOverflow.Ellipsis,
                     )
                     dev.ohmyoops.ppm.app.ui.assistant.ManagerChatBadge(model, session.id)
+                    dev.ohmyoops.ppm.app.ui.org.OrgAgentBadge(model, session.id)
                 }
                 HistoryRowActionIcon(
                     icon = if (session.pinned) ProductIcon.PinOff else ProductIcon.Pin,

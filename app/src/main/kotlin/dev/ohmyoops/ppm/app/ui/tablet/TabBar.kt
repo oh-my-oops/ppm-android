@@ -639,7 +639,7 @@ internal fun AllTabsPopupCard(
                                     TypingDots(tokens.warning, Modifier.align(Alignment.Center))
                                 } else {
                                     val iconTint = if (isPanelActive) tokens.accent else tokens.text2
-                                    TabIcon(tab, iconTint, line = IconLine(13f, 18f))
+                                    TabIcon(tab, iconTint, line = IconLine(13f, 18f), agentIcon = dev.ohmyoops.ppm.app.ui.org.orgAgentTabIcon(model, tab.takeIf { it.type == "chat" }?.metaString("sessionId")))
                                     if (unreadEntry != null) {
                                         Box(
                                             Modifier
@@ -897,7 +897,7 @@ private fun TabChip(
                         PpmIcon(ProductIcon.MessageCircle, 16.dp, tokens.warning.color)
                         TypingDots(tokens.warning, Modifier.align(Alignment.Center))
                     } else {
-                        TabIcon(tab, color, line = IconLine(12f, 16f))
+                        TabIcon(tab, color, line = IconLine(12f, 16f), agentIcon = dev.ohmyoops.ppm.app.ui.org.orgAgentTabIcon(model, tab.takeIf { it.type == "chat" }?.metaString("sessionId")))
                         if (unread != null && (!active || unread.manual)) {
                             Box(Modifier.align(Alignment.TopEnd).offset(4.dp, (-4).dp).size(8.dp).clip(CircleShape).background(tokens.notification(unread.type).color))
                         }

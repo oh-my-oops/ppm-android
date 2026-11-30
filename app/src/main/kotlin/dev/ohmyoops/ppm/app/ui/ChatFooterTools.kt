@@ -495,6 +495,13 @@ fun ChatFooterTools(
                                 export()
                             }
                         },
+                        org = e.org?.let { o ->
+                            dev.ohmyoops.ppm.app.ui.org.OrgChatMenu(
+                                o.agentTitle,
+                                o.onShowAgent?.let { show -> { close(); show() } },
+                                o.onTurnIntoAgent?.let { turn -> { close(); turn() } },
+                            )
+                        },
                     )
                 },
                 onOpenBookmarks = { moreView = MoreView.Bookmarks },

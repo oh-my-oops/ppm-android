@@ -60,6 +60,7 @@ internal fun PhoneWorkspaceAreaBody(
             tab = tab,
         )
         PhoneArea.SCHEDULES -> dev.ohmyoops.ppm.app.ui.schedules.SchedulesApp(model, phone = true)
+        PhoneArea.ORG_CHART -> dev.ohmyoops.ppm.app.ui.org.OrgChartApp(model, phone = true)
         // "Open in a tab" makes a `web-preview` tab: it shows the forwarded page itself, as `TabBody` does.
         PhoneArea.PORT_FORWARDING -> if (tab?.type == "web-preview") {
             TabBody(model = model, tab = tab)

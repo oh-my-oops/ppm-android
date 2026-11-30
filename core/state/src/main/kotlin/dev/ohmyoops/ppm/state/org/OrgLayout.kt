@@ -16,7 +16,7 @@ object OrgLayoutSizes {
     const val ASSISTANT_W = 196f
     const val CHAT_W = 136f
     const val NODE_H = 72f
-    const val CHAT_H = 56f
+    const val CHAT_H = 58f
     const val STEM = 18f
     const val DEPT_STEM = 14f
     const val SIBLING = 10f

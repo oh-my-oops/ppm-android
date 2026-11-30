@@ -45,6 +45,9 @@ enum class PhoneArea(
     /** The PPM Assistant's tab, full screen. */
     ASSISTANT("assistant", "PPM Assistant", "assistant"),
 
+    /** The agent team chart (the web's phone `org-chart` tab), one level at a time, while the chart is on. */
+    ORG_CHART("org-chart", "Agent team", "org-chart"),
+
     /** The Jira section (the web's sidebar Jira panel), offered while Jira is turned on. */
     JIRA("jira", "Jira", "jira"),
 
@@ -95,6 +98,7 @@ enum class PhoneArea(
             "task", "tasks" -> TASKS
             "journal" -> JOURNAL
             "assistant" -> ASSISTANT
+            "org-chart" -> ORG_CHART
             "jira" -> JIRA
             "design", "designs" -> DESIGNS
             "group", "teams" -> TEAMS

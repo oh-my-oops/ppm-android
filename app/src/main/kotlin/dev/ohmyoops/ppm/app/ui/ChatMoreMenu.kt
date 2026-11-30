@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.ohmyoops.ppm.design.LocalPpmMobile
 import dev.ohmyoops.ppm.design.LocalPpmTokens
@@ -199,6 +200,8 @@ fun ChatMoreMenu(
                 )
             }
 
+            extras?.org?.let { org -> ChatMoreOrgRows(org) }
+
             if (managerRole != null) {
                 MoreMenuRow(
                     icon = { PpmIcon(if (managerRole.unset) ProductIcon.X else ProductIcon.Bot, 16.dp, tokens.text3.color) },
@@ -318,6 +321,37 @@ private fun ChatMoreExtraRows(extras: ChatMoreExtras, onOpenBookmarks: () -> Uni
             label = "Export as Markdown",
             testTag = "more-export-markdown",
             onClick = export,
+        )
+    }
+}
+
+/** The chat's agent row ("Agent" beside its title, shows it on the chart) or "Turn into agent". */
+@Composable
+private fun ChatMoreOrgRows(org: dev.ohmyoops.ppm.app.ui.org.OrgChatMenu) {
+    val tokens = LocalPpmTokens.current
+    val show = org.onShowAgent
+    if (org.agentTitle != null && show != null) {
+        MoreMenuRow(
+            icon = { PpmIcon(ProductIcon.Users, 16.dp, tokens.text3.color) },
+            label = org.agentTitle,
+            testTag = "more-org-agent",
+            onClick = show,
+            hint = {
+                BasicText(
+                    "Agent",
+                    Modifier.background(tokens.accent2.opacity(0.15).color, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp),
+                    style = ppmText(10.5f, FontWeight.SemiBold).copy(color = tokens.accent2.color),
+                    maxLines = 1,
+                )
+            },
+        )
+    }
+    org.onTurnIntoAgent?.let { turn ->
+        MoreMenuRow(
+            icon = { PpmIcon(ProductIcon.UserPlus, 16.dp, tokens.text3.color) },
+            label = "Turn into agent",
+            testTag = "more-org-turn-into-agent",
+            onClick = turn,
         )
     }
 }
