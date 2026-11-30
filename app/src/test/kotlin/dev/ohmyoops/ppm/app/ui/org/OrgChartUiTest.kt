@@ -223,6 +223,22 @@ class OrgChartUiTest {
     }
 
     @Test
+    fun `an agent's chat tab carries the agent's icon, any other chat its usual one`() {
+        val m = model()
+        show(false) {
+            Column {
+                val agent = orgAgentTabIcon(m, "s1")
+                if (agent != null && agent == orgIconVector("bug")) Box(Modifier.testTag("icon-s1"))
+                if (orgAgentTabIcon(m, "x1") != null) Box(Modifier.testTag("icon-x1"))
+                OrgAgentBadge(m, "s1")
+            }
+        }
+        waitForTag("org-agent-badge-s1")
+        waitForTag("icon-s1")
+        assertTrue(noTag("icon-x1"))
+    }
+
+    @Test
     fun `the agent mark shows for an agent, not for a chat outside the team`() {
         val m = model()
         show(false) { Column { OrgAgentBadge(m, "s1"); OrgAgentBadge(m, "x1") } }

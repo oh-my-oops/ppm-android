@@ -27,6 +27,7 @@ class PpmToolCardCoverageTest {
                 "ppm_task_list", "ppm_task_get", "ppm_task_project", "ppm_task_create", "ppm_task_update", "ppm_task_close",
                 "ppm_task_reorder", "ppm_task_undo", "ppm_task_project_update", "ppm_task_notify_manager",
                 "manager_spec_status", "manager_spec_review", "manager_spec_task", "manager_spec_run", "manager_spec_setup",
+                "org_member_update", "org_rules_propose",
             ),
         ),
         Server(
@@ -38,7 +39,7 @@ class PpmToolCardCoverageTest {
         ),
         Server("ppm-db", "ppm_db", listOf("db_query", "open_query", "db_execute")),
         Server("ppm-design", "ppm_design", listOf("design_check")),
-        Server("ppm-assistant", "ppm_assistant", listOf("git_status", "chats_attention", "chat_answer_approval", "ppm_cli_reference", "projects_list"), namedOnly = true),
+        Server("ppm-assistant", "ppm_assistant", listOf("git_status", "chats_attention", "chat_answer_approval", "ppm_cli_reference", "projects_list", "org_overview"), namedOnly = true),
     )
 
     /** An input every own card reads, so a tool with one is routed to it. */

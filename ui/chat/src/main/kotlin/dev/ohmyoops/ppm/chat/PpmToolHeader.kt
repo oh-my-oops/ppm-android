@@ -74,6 +74,7 @@ internal fun ppmToolChipStyle(icon: PpmToolIcon, t: ThemeTokens): ToolChipStyle 
         PpmToolIcon.DESIGN -> tinted(ProductIcon.Palette, t.accent2)
         PpmToolIcon.JOURNAL -> ToolChipStyle(ProductIcon.BookOpen, t.accentWash, t.accent)
         PpmToolIcon.SPEC -> ToolChipStyle(ProductIcon.ClipboardList, t.accentWash, t.accent)
+        PpmToolIcon.ORG -> tinted(ProductIcon.Users, t.accent2)
         PpmToolIcon.TOOL -> ToolChipStyle(ProductIcon.Wrench, t.panel2, t.text2)
     }
 }

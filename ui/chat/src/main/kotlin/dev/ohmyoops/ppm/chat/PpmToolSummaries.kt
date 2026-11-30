@@ -56,7 +56,7 @@ data class PpmToolSummary(
 data class PpmToolJournalLink(val day: String, val project: String? = null)
 
 /** The icon family a PPM tool's chip shows. */
-enum class PpmToolIcon { TASK, SEARCH, TURNS, SCHEDULE, REPORT, ASSISTANT, DESIGN, JOURNAL, SPEC, TOOL }
+enum class PpmToolIcon { TASK, SEARCH, TURNS, SCHEDULE, REPORT, ASSISTANT, DESIGN, JOURNAL, SPEC, ORG, TOOL }
 
 /** Each server under Claude's name (hyphen) and Codex's (underscore: a hyphen is not safe in its config key). */
 private val SERVERS = mapOf(
@@ -117,7 +117,7 @@ internal class PpmToolContext(
 /** Whether a PPM tool has a line of its own read from its input and output. */
 fun ppmToolHasOwnLine(tool: String): Boolean {
     val ctx = PpmToolContext(tool, JsonObject(emptyMap()), "", isError = false, ok = false)
-    return (taskToolSummary(ctx) ?: sessionToolSummary(ctx) ?: browserToolSummary(ctx) ?: journalToolSummary(ctx) ?: managerSpecToolSummary(ctx)) != null
+    return (taskToolSummary(ctx) ?: sessionToolSummary(ctx) ?: browserToolSummary(ctx) ?: journalToolSummary(ctx) ?: managerSpecToolSummary(ctx) ?: orgToolSummary(ctx)) != null
 }
 
 /** Arguments that name what a call is about, in the order a generic line prefers them. */
@@ -145,7 +145,7 @@ fun ppmToolSummary(toolName: String, input: JsonElement?, output: String?, isErr
     return try {
         val text = output?.let(::tabToolResultText).orEmpty()
         val ctx = PpmToolContext(name.tool, ppmToolArgs(input), text, isError, ok = output != null && !isError)
-        taskToolSummary(ctx) ?: sessionToolSummary(ctx) ?: browserToolSummary(ctx) ?: journalToolSummary(ctx) ?: managerSpecToolSummary(ctx)
+        taskToolSummary(ctx) ?: sessionToolSummary(ctx) ?: browserToolSummary(ctx) ?: journalToolSummary(ctx) ?: managerSpecToolSummary(ctx) ?: orgToolSummary(ctx)
             ?: genericSummary(ctx)
     } catch (_: RuntimeException) {
         PpmToolSummary(humanizeToolName(name.tool))
@@ -164,6 +164,7 @@ fun ppmToolIcon(toolName: String): PpmToolIcon? {
         t == "report_to_assistant" || t == "report_withdraw" -> PpmToolIcon.REPORT
         t.startsWith("journal_") || t == "work_stats" -> PpmToolIcon.JOURNAL
         t.startsWith("manager_spec_") -> PpmToolIcon.SPEC
+        t.startsWith("org_") -> PpmToolIcon.ORG
         name.server == PpmToolServer.DESIGN || t.startsWith("design_") -> PpmToolIcon.DESIGN
         name.server == PpmToolServer.ASSISTANT -> PpmToolIcon.ASSISTANT
         else -> PpmToolIcon.TOOL
@@ -206,7 +207,7 @@ internal fun str(v: JsonElement?): String? =
     (v as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()?.takeIf { it.isNotEmpty() }
 
 /** A positive whole number, or null. */
-private fun posInt(v: JsonElement?): Long? {
+internal fun posInt(v: JsonElement?): Long? {
     val d = (v as? JsonPrimitive)?.takeIf { !it.isString && it !is JsonNull }?.doubleOrNull ?: return null
     return if (d > 0 && d == Math.floor(d) && d < 9e15) d.toLong() else null
 }
