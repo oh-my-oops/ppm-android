@@ -3,7 +3,27 @@ package dev.ohmyoops.ppm.app.ui.files
 import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import dev.ohmyoops.ppm.app.PrefsStore
+import dev.ohmyoops.ppm.design.LocalPpmMobile
+import dev.ohmyoops.ppm.design.LocalPpmTokens
+import dev.ohmyoops.ppm.media.QualityToggle
+import dev.ohmyoops.ppm.state.media.QualityToggleState
+import dev.ohmyoops.ppm.state.media.VideoQuality
+import dev.ohmyoops.ppm.state.media.explorerQualityToggle
+import dev.ohmyoops.ppm.state.media.readVideoQuality
+import dev.ohmyoops.ppm.state.media.writeVideoQuality
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -63,7 +83,32 @@ fun FileMediaView(model: AppModel, tab: WorkspaceTab) {
         try { picker.launch(filename.ifBlank { "media" }) }
         catch (_: Exception) { pending = null; model.toast(ErrorToastMessage("The system file picker is unavailable.")) }
     })
-    MediaFilePlayer(api, source, Modifier.fillMaxSize(), visible = LocalWindowContentVisible.current) { failure, retry ->
+    // Original / Smooth (video-preview.tsx), remembered on this device: a phone starts on Smooth, a tablet on Original.
+    val mobile = LocalPpmMobile.current
+    val prefs = remember(context) { PrefsStore(context) }
+    var quality by remember(prefs, mobile) { mutableStateOf(readVideoQuality(prefs, mobile)) }
+    MediaFilePlayer(api, source, Modifier.fillMaxSize(), visible = LocalWindowContentVisible.current,
+        smooth = source.kind == MediaKind.VIDEO && quality == VideoQuality.SMOOTH,
+        toolbar = if (source.kind == MediaKind.VIDEO) { state ->
+            explorerQualityToggle(state)?.let { toggle ->
+                MediaQualityBar(toggle) { picked -> writeVideoQuality(prefs, picked); quality = picked }
+            }
+        } else null,
+    ) { failure, retry ->
         MediaFailureView(failure, download, retry)
+    }
+}
+
+/** The bar over a video the device plays itself, holding Original / Smooth at its end (`video-preview.tsx`). */
+@Composable
+internal fun MediaQualityBar(toggle: QualityToggleState, onPick: (VideoQuality) -> Unit) {
+    val tokens = LocalPpmTokens.current
+    Column(Modifier.fillMaxWidth().testTag("video-quality-bar")) {
+        Row(
+            Modifier.fillMaxWidth().background(tokens.panel.color).padding(horizontal = 8.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically,
+        ) { QualityToggle(toggle, onPick) }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(tokens.border.color))
     }
 }
