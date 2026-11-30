@@ -14,6 +14,8 @@ import dev.ohmyoops.ppm.client.assistantTelegram
 import dev.ohmyoops.ppm.client.assistantWaiting
 import dev.ohmyoops.ppm.client.chooseAssistantCardOption
 import dev.ohmyoops.ppm.client.decideRulesChange
+import dev.ohmyoops.ppm.client.decideOrgRulesLayer
+import dev.ohmyoops.ppm.client.OrgRuleScope
 import dev.ohmyoops.ppm.client.dismissAssistantCard
 import dev.ohmyoops.ppm.client.managerChats
 import dev.ohmyoops.ppm.client.okAssistantCard
@@ -279,10 +281,15 @@ class AssistantStore(
     suspend fun dismiss(card: AssistantCard): String? = act { api.dismissAssistantCard(card.id) }
 
     suspend fun decideRules(card: AssistantCard, approve: Boolean): String? {
-        val project = card.projectName ?: return "This card names no project."
         val hash = card.payload.rulesHash ?: return "This change can only be decided in Settings."
+        // A layer of the agent org chart other than a managed project's is decided through the org rules;
+        // the manager's own change through its project.
+        val scope = card.payload.rulesScope
+        val project = card.projectName
+        if (scope == null && project == null) return "This card names no project."
         return try {
-            api.decideRulesChange(project, approve, hash)
+            if (scope != null) api.decideOrgRulesLayer(OrgRuleScope(scope.kind, scope.id), approve, hash)
+            else api.decideRulesChange(project!!, approve, hash)
             null
         } catch (e: CancellationException) {
             throw e
