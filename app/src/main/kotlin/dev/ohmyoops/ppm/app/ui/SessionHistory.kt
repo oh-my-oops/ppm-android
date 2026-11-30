@@ -291,7 +291,10 @@ fun SessionHistoryPanel(model: AppModel, list: HistoryList, search: ChatSearch, 
                         project?.let { model.openLinkedSession(it, root.id, root.children.firstOrNull()?.session?.providerId ?: "", title) }
                         onNavigate()
                     },
-                    spawnedBadge = { session -> project?.let { SpawnedSessionBadge(model, session, it) } },
+                    spawnedBadge = { session ->
+                        project?.let { SpawnedSessionBadge(model, session, it) }
+                        dev.ohmyoops.ppm.app.ui.org.OrgAgentBadge(model, session.id)
+                    },
                     groups = groups,
                     unreadTypes = unread.mapValues { it.value.type },
                     tags = model.tags.tags,
@@ -538,6 +541,7 @@ internal fun SidebarSessionRow(
             ProviderBadge(session.providerId)
             session.tag?.let { TagDot(it.color) }
             badge?.invoke()
+            dev.ohmyoops.ppm.app.ui.org.OrgAgentBadge(model, session.id)
             if (renaming) {
                 InlineRename(model, session, RenameField.HistoryList, Modifier.weight(1f)) { renaming = false }
             } else {

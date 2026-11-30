@@ -93,6 +93,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import dev.ohmyoops.ppm.app.AppModel
 import dev.ohmyoops.ppm.app.schedules
+import dev.ohmyoops.ppm.app.org
 import dev.ohmyoops.ppm.app.LocalRedesign
 import dev.ohmyoops.ppm.app.openAssistant
 import dev.ohmyoops.ppm.app.liftsAsTap
@@ -235,7 +236,9 @@ fun CommandPalette(model: AppModel, initialQuery: String, onDismiss: () -> Unit)
         val arr = raw?.get("designs")?.array ?: raw?.array.orEmpty()
         designs = arr.mapNotNull { DesignSummary.fromJson(it) }
     }
-    val actions = remember(model, bindings, extContribs, mobile, showDesktopOnlyActions, lspEnabled, project, designs) {
+    // "Open Org Chart" is listed only while the agent team is on.
+    val orgEnabled = dev.ohmyoops.ppm.app.rememberOrgFeed(model).enabled
+    val actions = remember(model, bindings, extContribs, mobile, showDesktopOnlyActions, lspEnabled, project, designs, orgEnabled) {
         fun run(action: () -> Unit): () -> Unit = {
             onDismiss()
             action()
@@ -309,6 +312,9 @@ fun CommandPalette(model: AppModel, initialQuery: String, onDismiss: () -> Unit)
             add(action("Open File Explorer", ProductIcon.AppWindow, words = "open file explorer finder browse files folders disk drive window", run = run { model.openExplorer() }))
             add(action("System Monitor", ProductIcon.Cpu, words = "task manager activity monitor cpu memory ram disk network gpu processes services apps performance resources", run = run { model.openSystemMonitor() }))
             add(action("Schedules", ProductIcon.CalendarClock, words = "schedules cron reminders timers scheduled prompts runs bypass next run", run = run { model.schedules.open() }))
+            if (orgEnabled) {
+                add(action("Open Org Chart", ProductIcon.Users, words = "org chart agents team hierarchy reports superior department manager roles", run = run { model.org.open() }))
+            }
             add(action("Logs", ProductIcon.ScrollText, words = "logs server errors warnings debug tail ppm.log browser console cloudflared", run = run { model.openLogs() }))
             add(action("Report a Bug", ProductIcon.Bug, words = "report bug issue github feedback problem crash", run = run { model.openLogs("report") }))
         }

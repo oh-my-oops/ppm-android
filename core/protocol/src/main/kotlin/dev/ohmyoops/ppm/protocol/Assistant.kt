@@ -142,6 +142,9 @@ data class CardQuestion(
 
 data class RulesLine(val add: Boolean, val line: String)
 
+/** The layer of the agent org chart's rules a held change belongs to (`rulesScope`), decided at `/api/org/rules/layer/decision`. */
+data class CardRulesScope(val kind: String, val id: String)
+
 data class DigestProject(val name: String, val answered: Boolean, val items: List<String>, val waitingSummary: String?)
 
 data class CardTaskChange(val ref: String?, val summary: String)
@@ -187,6 +190,10 @@ data class CardPayload(
     val rulesComplete: Boolean = false,
     val rulesHash: String? = null,
     val rulesReason: String? = null,
+    /** A held change of an org rules layer other than a managed project's: the layer its buttons decide. */
+    val rulesScope: CardRulesScope? = null,
+    /** A rules note that opens the agent org chart's Rules screen for this project (`openRules`). */
+    val openRulesProject: String? = null,
     val detected: Boolean = false,
     val tasks: List<CardTask> = emptyList(),
     val taskChanges: List<CardTaskChange> = emptyList(),
@@ -275,6 +282,8 @@ data class CardPayload(
                 rulesComplete = json["rulesComplete"].bool ?: false,
                 rulesHash = json["rulesHash"].string,
                 rulesReason = json["rulesReason"].string,
+                rulesScope = json["rulesScope"]["kind"].string?.let { kind -> json["rulesScope"]["id"].string?.let { CardRulesScope(kind, it) } },
+                openRulesProject = json["openRules"]["project"].string,
                 detected = json["detected"].bool ?: false,
                 tasks = json["tasks"].array.orEmpty().mapNotNull { t ->
                     val taskId = t["taskId"].string ?: return@mapNotNull null

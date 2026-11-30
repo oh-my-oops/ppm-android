@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.ohmyoops.ppm.app.AppModel
 import dev.ohmyoops.ppm.app.assistant
+import dev.ohmyoops.ppm.app.orgRules
 import dev.ohmyoops.ppm.app.ui.contextMenuGesture
 import dev.ohmyoops.ppm.chat.CardVoiceTarget
 import dev.ohmyoops.ppm.chat.MarkdownView
@@ -148,7 +149,7 @@ fun AssistantCardView(model: AppModel, card: AssistantCard) {
         "done", "failed" -> OutcomeCardView(model, card)
         "budget" -> BudgetCardView(model, card)
         "digest" -> DigestFold(card)
-        "rules_note" -> RulesNoteCard(card)
+        "rules_note" -> RulesNoteCard(card, onOpenRules = { model.orgRules.openProject(it) })
         "rules_change" -> RulesChangeCard(model, card)
     }
 }
@@ -819,9 +820,12 @@ private fun DigestCardBody(card: AssistantCard) {
     }
 }
 
-/** A manager rules note: one muted line (`RulesNoteCard`). */
+/**
+ * A manager rules note: one muted line (`RulesNoteCard`). A note that points at the agent org
+ * chart's Rules screen ("project rules now apply to its agents") carries Open rules.
+ */
 @Composable
-fun RulesNoteCard(card: AssistantCard) {
+fun RulesNoteCard(card: AssistantCard, onOpenRules: ((project: String) -> Unit)? = null) {
     val tokens = LocalPpmTokens.current
     var open by remember(card.id) { mutableStateOf(false) }
     val lines = card.payload.removed.map { "- $it" } + card.payload.added.map { "+ $it" }
@@ -836,6 +840,12 @@ fun RulesNoteCard(card: AssistantCard) {
             BasicText(cardTime(card.createdAt), style = ppmText(12f).copy(color = tokens.text3.color))
         }
         if (card.body.isNotEmpty()) BasicText(card.body, Modifier.padding(start = 20.dp), style = ppmText(12f).copy(color = tokens.text3.color))
+        val rulesProject = card.payload.openRulesProject
+        if (rulesProject != null && onOpenRules != null) {
+            Box(Modifier.padding(start = 20.dp, top = 4.dp)) {
+                CardButton("Open rules", { onOpenRules(rulesProject) }, Modifier.testTag("rules-note-open-rules"), icon = ProductIcon.Layers)
+            }
+        }
         if (lines.isNotEmpty()) {
             BasicText(if (open) "Hide the lines" else "Show the lines", Modifier.padding(start = 20.dp, top = 4.dp).ppmClickable { open = !open }, style = ppmText(12f).copy(color = tokens.text3.color))
             if (open) DiffLines(card.payload.removed.map { false to it } + card.payload.added.map { true to it })

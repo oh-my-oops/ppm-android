@@ -273,6 +273,7 @@ private fun collabHeading(input: SessionCollabApprovalInput): String = when (inp
     is SessionCollabApprovalInput.PairLimit -> "These sessions reached their message limit"
     is SessionCollabApprovalInput.Escalation -> "The AI wants to message a session with more rights"
     is SessionCollabApprovalInput.Schedule -> input.heading
+    is SessionCollabApprovalInput.Org -> input.heading
     is SessionCollabApprovalInput.Message -> "The Assistant wants to message a chat in ${input.projectName}"
     is SessionCollabApprovalInput.Browser -> "The AI wants to use PPM's web browser"
     is SessionCollabApprovalInput.SpecManager -> specManagerHeading(input)
@@ -407,6 +408,7 @@ private fun CollabApprovalBody(input: SessionCollabApprovalInput) {
         }
         // The server's own summary of the schedule, as the Assistant's schedule cards show it.
         is SessionCollabApprovalInput.Schedule -> ApprovalSummaryBody(input.summary)
+        is SessionCollabApprovalInput.Org -> ApprovalSummaryBody(input.summary)
         is SessionCollabApprovalInput.Browser -> CollabBrowserBody(input)
         is SessionCollabApprovalInput.SpecManager -> CollabSpecManagerBody()
     }

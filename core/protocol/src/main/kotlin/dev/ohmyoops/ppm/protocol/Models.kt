@@ -281,6 +281,8 @@ data class SessionInfo(
     val archive: String? = null,
     /** The project's manager chat: never archived. */
     val manager: Boolean = false,
+    /** The design a Design chat belongs to; null for any other chat. */
+    val designSlug: String? = null,
 ) {
     /** When the session was last active, for sorting and display. */
     val lastActive: Instant? get() = updatedAt ?: createdAt
@@ -300,6 +302,7 @@ data class SessionInfo(
                 parentTitle = json["parentTitle"].string,
                 archive = json["archive"].string?.takeIf { it == "archived" || it == "kept" },
                 manager = json["manager"].bool ?: false,
+                designSlug = json["designSlug"].string?.takeIf { it.isNotEmpty() },
             )
         }
     }

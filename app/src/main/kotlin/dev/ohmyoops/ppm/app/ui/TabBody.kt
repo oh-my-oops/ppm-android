@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -55,6 +56,8 @@ fun TabBody(model: AppModel, tab: WorkspaceTab) {
         "system-monitor" -> dev.ohmyoops.ppm.app.ui.sysmon.SystemMonitorTabBody(model, tab)
         "logs" -> dev.ohmyoops.ppm.app.ui.logs.LogsTabBody(model, tab)
         "schedules" -> dev.ohmyoops.ppm.app.ui.schedules.SchedulesApp(model)
+        "org-chart" -> dev.ohmyoops.ppm.app.ui.org.OrgChartApp(model)
+        "org-rules" -> dev.ohmyoops.ppm.app.ui.orgrules.OrgRulesTab(model, tab)
         "remote-desktop" -> dev.ohmyoops.ppm.app.ui.remotedesktop.RemoteDesktopTab(model, tab.id)
         "web-browser" -> dev.ohmyoops.ppm.app.ui.webbrowser.WebBrowserTab(model, tab.id)
         "android" -> dev.ohmyoops.ppm.app.ui.androiddevice.AndroidTabBody(model, tab)
@@ -151,7 +154,14 @@ data class IconLine(val font: Float, val line: Float)
  * bar's 12/16 at 2x, 2.25 px above where a glyph, which is a block there, is centred.
  */
 @Composable
-fun TabIcon(tab: WorkspaceTab, tint: Rgba, size: Dp = 16.dp, line: IconLine? = null) {
+fun TabIcon(
+    tab: WorkspaceTab,
+    tint: Rgba,
+    size: Dp = 16.dp,
+    line: IconLine? = null,
+    /** An agent's own icon, drawn for its chat tab in place of the provider's logo. */
+    agentIcon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+) {
     if (tab.type in FILE_TAB_TYPES) {
         val path = tab.metaString("filePath")?.takeIf { it.isNotEmpty() } ?: tab.title
         if (path.isNotEmpty()) {
@@ -160,7 +170,9 @@ fun TabIcon(tab: WorkspaceTab, tint: Rgba, size: Dp = 16.dp, line: IconLine? = n
         }
     }
     val provider = tab.metaString("providerId") ?: "claude"
-    if (tab.type == "chat" && ProviderLogos.has(provider)) {
+    if (tab.type == "chat" && agentIcon != null) {
+        PpmIcon(agentIcon, size, tint.color, Modifier.testTag("tab-agent-icon"))
+    } else if (tab.type == "chat" && ProviderLogos.has(provider)) {
         ProviderLogo(provider, size, tint.color)
     } else if (tab.type == "extension") {
         PpmIcon(ExtensionIcons.viewTypeIcon(null, tab.metaString("viewType")), size, tint.color)
@@ -207,6 +219,8 @@ fun tabTypeIcon(type: String): ImageVector = when (type) {
     "web-preview" -> ProductIcon.Globe.vector
     "logs" -> ProductIcon.ScrollText.vector
     "schedules" -> ProductIcon.CalendarClock.vector
+    "org-chart" -> ProductIcon.Users.vector
+    "org-rules" -> ProductIcon.ScrollText.vector
     "remote-desktop" -> ProductIcon.Monitor.vector
     "web-browser" -> ProductIcon.Globe.vector
     else -> ProductIcon.Puzzle.vector

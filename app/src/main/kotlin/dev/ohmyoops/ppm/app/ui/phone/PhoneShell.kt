@@ -26,6 +26,8 @@ import dev.ohmyoops.ppm.app.phoneSearch
 import dev.ohmyoops.ppm.app.PrefsStore
 import dev.ohmyoops.ppm.app.tasks
 import dev.ohmyoops.ppm.app.openAssistant
+import dev.ohmyoops.ppm.app.org
+import dev.ohmyoops.ppm.app.orgRules
 import dev.ohmyoops.ppm.app.ui.phone.notifications.NotificationsSheet
 import dev.ohmyoops.ppm.app.ui.phone.onboarding.PhoneOnboardingController
 import dev.ohmyoops.ppm.app.ui.phone.onboarding.PhoneOnboardingHost
@@ -115,6 +117,12 @@ fun PhoneShell(
     }
 
     // `openSpecs()` / `openSpec()` from anywhere (a chat's Spec chip, a notification): show the Specs area.
+    // The Rules screen opened from anywhere (the team's "View merged rules", a rules card): show its tab.
+    val rulesRequested = dev.ohmyoops.ppm.app.orgRulesRequestStamp(model)
+    LaunchedEffect(rulesRequested) {
+        if (rulesRequested != null && model.orgRules.takePhoneVisit()) nav.visitTab(dev.ohmyoops.ppm.app.AppOrgRules.TAB_ID)
+    }
+
     val specsRequested = model.specs.showRequested
     LaunchedEffect(specsRequested) {
         if (specsRequested) {
@@ -496,6 +504,12 @@ fun PhoneShell(
                     nav.closeDrawer()
                     handleDrawerSelection(model, PhoneArea.SCHEDULES.id, openTabs, nav)
                 },
+            ) + listOfNotNull(
+                // The agent team, one level at a time, while the chart is on.
+                dev.ohmyoops.ppm.app.ui.org.orgDrawerTile(model) {
+                    nav.closeDrawer()
+                    handleDrawerSelection(model, PhoneArea.ORG_CHART.id, openTabs, nav)
+                },
             ) + dev.ohmyoops.ppm.app.ui.phone.areas.phoneFeatureDrawerTiles(model) { id ->
                 nav.closeDrawer()
                 dev.ohmyoops.ppm.app.ui.phone.areas.openPhoneFeatureItem(model, id, nav)
@@ -737,6 +751,8 @@ internal fun phoneTabIconVector(type: String): ImageVector = when (type) {
     "system-monitor", "monitor" -> ProductIcon.Cpu.vector
     "logs" -> ProductIcon.ScrollText.vector
     "schedules" -> ProductIcon.CalendarClock.vector
+    "org-chart" -> ProductIcon.Users.vector
+    "org-rules" -> ProductIcon.ScrollText.vector
     "ports", "port-forwarding" -> ProductIcon.Plug.vector
     "tunnels", "cloud-share" -> ProductIcon.Cloud.vector
     "extension" -> ProductIcon.Puzzle.vector
@@ -858,6 +874,10 @@ private fun handleDrawerSelection(
         }
         PhoneArea.ASSISTANT -> {
             model.openAssistant()
+            model.activeTabId?.let(nav::visitTab)
+        }
+        PhoneArea.ORG_CHART -> {
+            model.org.open()
             model.activeTabId?.let(nav::visitTab)
         }
         null -> Unit

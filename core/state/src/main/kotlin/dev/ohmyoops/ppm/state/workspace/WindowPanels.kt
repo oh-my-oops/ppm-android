@@ -28,6 +28,8 @@ private val POPPABLE_TAB_TYPES = setOf(
     "terminal", "chat", "editor", "database", "db-structure", "db-sql", "db-query", "db-impexp", "db-connection",
     "sqlite", "git-diff", "branch-review", "session-review", "git-review", "extension", "extension-webview",
     "conflict-editor", "git-log", "ai-resource", "group", "design", "android", "web-preview",
+    // The Rules screen is a page of text and forms: it reads as well in a window as in the grid.
+    "org-rules",
 )
 
 fun isPoppableTabType(type: String): Boolean = type in POPPABLE_TAB_TYPES

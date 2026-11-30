@@ -183,4 +183,20 @@ class AssistantStoreTest {
         assertTrue(refused is SendOutcome.Failed)
         assertEquals("c9", store.view.value.replyTarget?.id)
     }
+
+    @Test
+    fun `a held change of an org rules layer is decided at that layer, a manager's own through its project`() = withStore(
+        base + mapOf("POST /api/org/rules/layer/decision" to """{"layer":null}""", "POST /api/assistant/managers/web/rules/decision" to "{}"),
+    ) { store, routes ->
+        fun card(payload: String) = dev.ohmyoops.ppm.protocol.AssistantCard.from(
+            WireJson.parse("""{"id":"r1","kind":"rules_change","projectName":"web","sessionId":"m1","title":"T","body":"","payload":$payload,"status":"open","okOffered":false,"createdAt":1,"updatedAt":1}"""),
+        )!!
+        val layered = card("""{"rulesHash":"h1","rulesScope":{"kind":"self","id":"s1"}}""")
+        assertEquals(dev.ohmyoops.ppm.protocol.CardRulesScope("self", "s1"), layered.payload.rulesScope)
+        assertNull(store.decideRules(layered, approve = true))
+        assertTrue(routes.asked.contains("POST /api/org/rules/layer/decision"))
+        assertNull(store.decideRules(card("""{"rulesHash":"h2"}"""), approve = false))
+        assertTrue(routes.asked.contains("POST /api/assistant/managers/web/rules/decision"))
+        assertEquals("This change can only be decided in Settings.", store.decideRules(card("{}"), approve = true))
+    }
 }

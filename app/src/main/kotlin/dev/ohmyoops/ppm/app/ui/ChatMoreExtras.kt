@@ -64,6 +64,8 @@ data class ChatMoreExtras(
     val onCycleView: () -> Unit,
     val bookmarks: Bookmarks? = null,
     val onExport: (() -> Unit)? = null,
+    /** The chat's place on the agent team: its agent row, or "Turn into agent"; null while the chart is off. */
+    val org: dev.ohmyoops.ppm.app.ui.org.OrgChatMenu? = null,
 ) {
     /**
      * [count] is the chat's bookmarks; [content] the drill-in, given Back, "jumped" (close the menu)
@@ -92,7 +94,9 @@ internal fun rememberChatMoreExtras(model: AppModel, tab: ChatTab): ChatMoreExtr
     val lists by store.lists.collectAsState()
     val list = sessionId?.let { lists[SessionBookmarks.key(project, it)] }
     val export = rememberMarkdownExport(model)
+    val org = dev.ohmyoops.ppm.app.ui.org.rememberChatOrgMenu(model, tab)
     return ChatMoreExtras(
+        org = org,
         viewMode = model.chatPrefs.viewMode,
         onCycleView = model.chatPrefs::cycleViewMode,
         bookmarks = if (canExport && sessionId != null && list != null) {

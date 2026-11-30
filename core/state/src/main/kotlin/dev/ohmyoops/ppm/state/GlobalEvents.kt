@@ -135,6 +135,7 @@ class GlobalEvents(
     /** `presence:input`, throttled: call on real input (a tap, a key, typing). */
     val presence = PresenceInput(::sendIfOpen)
     private val assistantListeners = LinkedHashSet<(type: String, frame: JsonElement) -> Unit>()
+    private val orgListeners = LinkedHashSet<(live: Boolean) -> Unit>()
     private val jiraListeners = LinkedHashSet<(type: String, frame: JsonElement) -> Unit>()
     private var socket: SocketConnection? = null
 
@@ -337,6 +338,17 @@ class GlobalEvents(
         return { journalListeners -= listener }
     }
 
+    /**
+     * The agent org chart should be read again: [live] false for a change to the chart itself
+     * (`org:*`), true when only what it shows of its chats moved (a turn started or ended, a card
+     * appeared or cleared, a chat was started: `session:phase_changed`, `session:created`,
+     * `session:link_changed`, `session:collab_approval`, `approvals:*`), which readers throttle.
+     */
+    fun onOrgEvent(listener: (live: Boolean) -> Unit): () -> Unit {
+        orgListeners += listener
+        return { orgListeners -= listener }
+    }
+
     /** Every PPM Assistant event (`assistant:card`, `assistant:waiting_changed`, …), with its type. */
     fun onAssistantEvent(listener: (type: String, frame: JsonElement) -> Unit): () -> Unit {
         assistantListeners += listener
@@ -389,6 +401,15 @@ class GlobalEvents(
         frame["type"].string?.takeIf { it.startsWith("assistant:") }?.let { type -> assistantListeners.toList().forEach { it(type, frame) } }
         frame["type"].string?.takeIf { it.startsWith("jira:") }?.let { type -> jiraListeners.toList().forEach { it(type, frame) } }
         frame["type"].string?.takeIf { it.startsWith("journal:") }?.let { type -> journalListeners.toList().forEach { it(type, frame) } }
+        frame["type"].string?.let { type ->
+            val live = when {
+                type.startsWith("org:") -> false
+                type == "session:phase_changed" || type == "session:created" || type == "session:link_changed" ||
+                    type == "session:collab_approval" || type.startsWith("approvals:") -> true
+                else -> null
+            }
+            if (live != null) orgListeners.toList().forEach { it(live) }
+        }
         when (frame["type"].string) {
             "global_ready" -> {
                 failures = 0

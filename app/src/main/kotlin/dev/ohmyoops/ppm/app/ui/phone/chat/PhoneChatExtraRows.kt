@@ -58,6 +58,34 @@ internal fun PhoneChatExtraRows(extras: ChatMoreExtras, onOpenBookmarks: () -> U
                 },
             )
         }
+        extras.org?.let { org ->
+            val show = org.onShowAgent
+            if (org.agentTitle != null && show != null) {
+                SessionInfoActionRow(
+                    icon = ProductIcon.Users,
+                    label = org.agentTitle,
+                    showTopBorder = true,
+                    hint = "Agent",
+                    testTag = "phone-more-org-agent",
+                    onClick = {
+                        onDismiss()
+                        show()
+                    },
+                )
+            }
+            org.onTurnIntoAgent?.let { turn ->
+                SessionInfoActionRow(
+                    icon = ProductIcon.UserPlus,
+                    label = "Turn into agent",
+                    showTopBorder = true,
+                    testTag = "phone-more-org-turn-into-agent",
+                    onClick = {
+                        onDismiss()
+                        turn()
+                    },
+                )
+            }
+        }
     }
 }
 

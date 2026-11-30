@@ -153,6 +153,7 @@ fun needsYouPillLabel(request: ApprovalRequest): String = when (request.waitingC
         // A schedule card names what it asks, as its heading does.
         when (val collab = SessionCollabApprovalInput.from(request.tool, request.input)) {
             is SessionCollabApprovalInput.Schedule -> collab.heading
+            is SessionCollabApprovalInput.Org -> collab.heading
             // A chat asking for PPM's web browser names it, as its card's heading does.
             is SessionCollabApprovalInput.Browser -> "The AI wants to use PPM's web browser"
             // A manager chat asking to manage the project's specs names it, as its card's heading does.

@@ -58,7 +58,15 @@ import kotlinx.serialization.json.JsonObject
 
 /** A call of `create_session`, `send_to_session` or `session_status` (`SessionCollabToolCall`). */
 internal sealed interface SessionCollabToolCall {
-    data class Create(val title: String, val task: String, val provider: String?, val model: String?, val wait: Boolean) : SessionCollabToolCall
+    data class Create(
+        val title: String,
+        val task: String,
+        val provider: String?,
+        val model: String?,
+        val wait: Boolean,
+        /** The role asked for: the new chat becomes an agent of the project's team. */
+        val role: CollabCreateRole? = null,
+    ) : SessionCollabToolCall
 
     data class Send(val sessionId: String, val message: String, val wait: Boolean) : SessionCollabToolCall
 
@@ -71,6 +79,9 @@ internal sealed interface SessionCollabToolCall {
             is Status -> false
         }
 }
+
+/** The role a create asked for (`CreateRole`). */
+internal data class CollabCreateRole(val title: String, val department: String? = null, val rules: String? = null)
 
 /** One session as `session_status` reports it (`SessionStatus`), the fields the card shows. */
 internal data class CollabSessionStatus(
@@ -115,6 +126,10 @@ internal data class SessionCollabToolResult(
     val sessions: List<CollabSessionStatus>? = null,
     /** The session's project, when it is not the caller's (the PPM Assistant's calls). */
     val project: String? = null,
+    /** A create with a role: the agent's title. Null when the role did not go through. */
+    val agentTitle: String? = null,
+    /** What did not go through (the role, its rules), as the server told the AI. */
+    val note: String? = null,
 )
 
 /** Where a card stands (`SessionCollabCardState`). */
@@ -141,10 +156,17 @@ internal fun sessionCollabToolCall(name: String, input: JsonElement?): SessionCo
             provider = args["provider"].nonBlank(),
             model = args["model"].nonBlank(),
             wait = wait,
+            role = readRole(args["role"]),
         )
         "send_to_session" -> args["session_id"].nonBlank()?.let { SessionCollabToolCall.Send(it, args["message"].string ?: "", wait) }
         else -> SessionCollabToolCall.Status((args["session_ids"] as? JsonArray).orEmpty().mapNotNull { it.nonBlank() })
     }
+}
+
+private fun readRole(value: JsonElement?): CollabCreateRole? {
+    if (value !is JsonObject) return null
+    val title = value["title"].nonBlank() ?: return null
+    return CollabCreateRole(title, value["department"].nonBlank(), value["rules"].nonBlank())
 }
 
 private fun readStatus(value: JsonElement?): CollabSessionStatus? {
@@ -200,6 +222,8 @@ internal fun sessionCollabToolResult(output: String): SessionCollabToolResult? {
         reply = readReply(parsed["reply"]),
         sessions = sessions,
         project = parsed["project"].nonBlank(),
+        agentTitle = (parsed["agent"] as? JsonObject)?.get("title").nonBlank(),
+        note = parsed["note"].nonBlank(),
     )
     return result.takeIf { it != SessionCollabToolResult() }
 }
@@ -293,7 +317,7 @@ internal fun SessionCollabToolCard(
     val interrupted = reply is CollabReply.Interrupted
     val stopper = LocalCollabWaitStopper.current
     val (verb, icon) = when (call) {
-        is SessionCollabToolCall.Create -> "Created" to ProductIcon.UserPlus
+        is SessionCollabToolCall.Create -> (if (call.role != null) "Created agent" else "Created") to ProductIcon.UserPlus
         is SessionCollabToolCall.Send -> "Message to" to ProductIcon.MessageSquare
         is SessionCollabToolCall.Status -> "Session status" to ProductIcon.Search
     }
@@ -391,11 +415,19 @@ internal fun SessionCollabToolCard(
         }
         if (expanded) {
             Column(note, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                val role = (call as? SessionCollabToolCall.Create)?.role
+                if (role != null) {
+                    val roleLine = "Agent role: " + role.title + (role.department?.let { " · $it" } ?: "") +
+                        (if (result != null && result.agentTitle == null) " · not made an agent" else "")
+                    BasicText(roleLine, Modifier.testTag("collab-role"), style = xs.copy(color = tokens.text3.color))
+                }
                 when (call) {
                     is SessionCollabToolCall.Create -> if (call.task.isNotEmpty()) Excerpt("Task", call.task)
                     is SessionCollabToolCall.Send -> if (call.message.isNotEmpty()) Excerpt("Message", call.message)
                     is SessionCollabToolCall.Status -> Unit
                 }
+                role?.rules?.let { Excerpt("Rules", it) }
+                result?.note?.let { BasicText(it, Modifier.testTag("collab-note"), style = xs.copy(color = tokens.warning.color)) }
                 if (call !is SessionCollabToolCall.Status) result?.status?.let { StatusLine(it, null) }
                 result?.sessions?.forEach { status ->
                     StatusLine(status, if (opener != null) ({ open(status.sessionId, status.providerId, status.title) }) else null)

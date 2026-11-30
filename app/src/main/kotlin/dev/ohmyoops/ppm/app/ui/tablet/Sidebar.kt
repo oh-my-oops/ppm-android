@@ -748,6 +748,7 @@ private fun NavSectionRail(model: AppModel, modifier: Modifier = Modifier, portr
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             dev.ohmyoops.ppm.app.ui.assistant.AssistantRailButton(model)
+            dev.ohmyoops.ppm.app.ui.org.OrgRailButton(model)
             dev.ohmyoops.ppm.app.ui.schedules.SchedulesRailButton(model)
             NotificationBell(model)
             if (foldFooter) {

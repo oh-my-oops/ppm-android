@@ -463,9 +463,16 @@ fun SessionContextMenu(
     onDelete: (() -> Unit)? = null,
     /** Whether the history list shows it archived; null leaves Archive out (the list's menu only). */
     archived: Boolean? = null,
+    /** The project the chat belongs to, for "Turn into agent". */
+    project: String? = model.selectedProject,
 ) {
     val tokens = LocalPpmTokens.current
     val unread = model.unreadSessions()[session.id] != null
+    // A manager chat keeps its own role; any other chat that is not a design chat or an agent can join the team.
+    val org = dev.ohmyoops.ppm.app.ui.org.rememberOrgChatMenu(
+        model, project, session.id, session.providerId, session.title,
+        design = session.designSlug != null, assistant = dev.ohmyoops.ppm.protocol.isAssistantProject(project), manager = session.manager,
+    )
     fun run(action: suspend () -> Unit) {
         onDismiss()
         model.scope.launch { action() }
@@ -494,6 +501,12 @@ fun SessionContextMenu(
                 onDismiss()
                 onRename()
             }, icon = { MenuIcon(ProductIcon.Pencil) })
+        }
+        org?.onTurnIntoAgent?.let { turn ->
+            MenuItem("Turn into agent", onClick = {
+                onDismiss()
+                turn()
+            }, icon = { MenuIcon(ProductIcon.UserPlus) })
         }
         if (model.tags.tags.isNotEmpty()) SetTagMenuItem(model, session, onDismiss)
         if (onDelete != null) {
