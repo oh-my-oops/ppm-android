@@ -391,7 +391,7 @@ enum class SessionCollabAnswer(val wire: String) {
 sealed interface SessionCollabApprovalInput {
     /** The answers a card of this kind offers (`sessionCollabAnswersFor`). */
     val answers: List<SessionCollabAnswer>
-        get() = if (this is PairLimit || this is Schedule || this is Message || this is SpecManager) listOf(SessionCollabAnswer.ALLOW_ONCE, SessionCollabAnswer.DENY) else SessionCollabAnswer.entries
+        get() = if (this is PairLimit || this is Schedule || this is Message || this is SpecManager || this is Org) listOf(SessionCollabAnswer.ALLOW_ONCE, SessionCollabAnswer.DENY) else SessionCollabAnswer.entries
 
     data class Create(val title: String, val providerId: String, val model: String?, val task: String, val depth: Int) : SessionCollabApprovalInput
 
@@ -418,6 +418,17 @@ sealed interface SessionCollabApprovalInput {
                 "enable" -> "The AI wants to turn on a schedule"
                 else -> "The AI wants to pause a schedule"
             }
+    }
+
+    /**
+     * A chat's AI asks to change the agent org chart (`SessionCollabOrgApproval`): create a chat as an
+     * agent (`create_session` with a role) or change an agent's title, icon, superior or department.
+     * The card is the server's [summary]. Answered once or not at all: an agent is a lasting role.
+     */
+    data class Org(val action: String, val summary: ApprovalSummary) : SessionCollabApprovalInput {
+        /** The card's heading (`heading` in collab-approval-card.tsx). */
+        val heading: String
+            get() = if (action == "create_agent") "The AI wants to create an agent" else "The AI wants to change an agent"
     }
 
     /**
@@ -459,6 +470,7 @@ sealed interface SessionCollabApprovalInput {
                 "escalation" -> Escalation(text("targetSessionId"), text("targetTitle"), text("senderMode"), text("targetMode"), text("message"))
                 // Only with a summary that has a headline, as the web narrows it.
                 "schedule" -> ApprovalSummary.from(input["summary"])?.let { Schedule(text("action"), it) }
+                "org" -> ApprovalSummary.from(input["summary"])?.let { Org(text("action"), it) }
                 "browser" -> Browser(input["url"].string?.takeIf { it.isNotEmpty() })
                 "spec_manager" -> input["projectName"].string?.let(::SpecManager)
                 "message" -> Message(text("targetSessionId"), text("targetTitle"), text("projectName"), text("providerId"), text("permissionMode"), text("message"))

@@ -52,6 +52,22 @@ class ApprovalSummaryTest {
     }
 
     @Test
+    fun `an org card heads with what it asks, shows the server's summary and is answered once or not at all`() {
+        fun card(action: String) = SessionCollabApprovalInput.from(
+            SESSION_COLLAB_APPROVAL,
+            WireJson.parse("""{"kind":"org","action":"$action","summary":{"headline":"Create agent \"Mail manager\" in ppm","facts":[{"label":"Reports to","value":"Manager"}]}}"""),
+        ) as SessionCollabApprovalInput.Org
+        val create = card("create_agent")
+        assertEquals("The AI wants to create an agent", create.heading)
+        assertEquals("The AI wants to change an agent", card("update_member").heading)
+        assertEquals(listOf(SessionCollabAnswer.ALLOW_ONCE, SessionCollabAnswer.DENY), create.answers)
+        assertEquals("Create agent \"Mail manager\" in ppm", create.summary.headline)
+        assertEquals(listOf("Reports to"), create.summary.facts.map { it.label })
+        // Without a summary headline it is no card, as the web narrows it.
+        assertNull(SessionCollabApprovalInput.from(SESSION_COLLAB_APPROVAL, WireJson.parse("""{"kind":"org","action":"create_agent"}""")))
+    }
+
+    @Test
     fun `a schedule card without a headline is not one`() {
         assertNull(SessionCollabApprovalInput.from(SESSION_COLLAB_APPROVAL, WireJson.parse("""{"kind":"schedule","action":"enable"}""")))
         assertNull(SessionCollabApprovalInput.from(SESSION_COLLAB_APPROVAL, WireJson.parse("""{"kind":"schedule","summary":{"facts":[]}}""")))
