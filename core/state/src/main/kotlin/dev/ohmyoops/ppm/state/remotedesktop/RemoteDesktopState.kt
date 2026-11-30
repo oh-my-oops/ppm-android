@@ -438,20 +438,37 @@ class SingleTrack(
     var last: RdPoint,
     var moved: Boolean,
     val rect: RdRect,
-)
+    /** Mouse mode: this touch followed a tap closely enough to drag with the left button down
+     *  (`remote-desktop-double-tap-drag.ts`). */
+    val drag: DoubleTapDrag? = null,
+) {
+    /** The finger was held still for [LONG_PRESS_MS] and that already right-clicked: lifting it
+     *  must not click again, and (touch mode) moving it must not start a drag. */
+    var longPressed: Boolean = false
+}
 
 data class SingleMoveResult(
     val message: JsonElement? = null,
     val cursor: RdFraction? = null,
     val sendCursorMove: Boolean = false,
+    /** Mouse mode: a double-tap drag just started moving, so its left button should go down
+     *  (the caller decides when; see [dragPressDelay]). */
+    val beginDrag: Boolean = false,
 )
 
-fun beginSingleTouch(x: Double, y: Double, rect: RdRect, nowMs: Long = System.currentTimeMillis()): SingleTrack =
+fun beginSingleTouch(
+    x: Double,
+    y: Double,
+    rect: RdRect,
+    nowMs: Long = System.currentTimeMillis(),
+    drag: DoubleTapDrag? = null,
+): SingleTrack =
     SingleTrack(
         start = PointerSample(x, y, nowMs),
         last = RdPoint(x, y),
         moved = false,
         rect = rect,
+        drag = drag,
     )
 
 fun advanceSingleTouch(
@@ -466,6 +483,10 @@ fun advanceSingleTouch(
     val tapThresholdPx = TAP_MOVE_THRESHOLD_PX * densityScale.coerceAtLeast(0.1)
     val dist = hypot(x - track.start.x, y - track.start.y)
     if (mode == "touch") {
+        if (track.longPressed) {
+            track.last = RdPoint(x, y)
+            return SingleMoveResult()
+        }
         if (!track.moved && dist > tapThresholdPx) {
             track.moved = true
             val start = fractionFromZoomedPoint(track.start.x, track.start.y, track.rect, transform)
@@ -481,15 +502,38 @@ fun advanceSingleTouch(
     val scale = if (transform.scale > 0.0) transform.scale else 1.0
     val dx = (x - track.last.x) / scale
     val dy = (y - track.last.y) / scale
+    val wasMoved = track.moved
     if (dist > tapThresholdPx) track.moved = true
     track.last = RdPoint(x, y)
     val next = RdFraction(
         xFrac = (cursor.xFrac + if (track.rect.width > 0.0) dx / track.rect.width else 0.0).coerceIn(0.0, 1.0),
         yFrac = (cursor.yFrac + if (track.rect.height > 0.0) dy / track.rect.height else 0.0).coerceIn(0.0, 1.0),
     )
-    return SingleMoveResult(cursor = next, sendCursorMove = true)
+    // A double-tap drag keeps the host cursor still until its press has gone out, so the button
+    // goes down where the drag started rather than wherever the finger had got to.
+    val drag = track.drag
+    return SingleMoveResult(
+        cursor = next,
+        sendCursorMove = drag == null || drag.downSent,
+        beginDrag = drag != null && !wasMoved && track.moved,
+    )
 }
 
+/** Where a click from one finger lands: the virtual cursor in MOUSE mode, the finger in TOUCH
+ *  mode (mapped back through zoom and pan). */
+fun singleTouchTarget(
+    track: SingleTrack,
+    x: Double,
+    y: Double,
+    mode: String,
+    transform: ZoomPanTransform,
+    cursor: RdFraction,
+): RdFraction = if (mode == "mouse") cursor else fractionFromZoomedPoint(x, y, track.rect, transform)
+
+/**
+ * [tapButton] is what a tap clicks: `"right"` while the toolbar's Right click button is armed.
+ * A drag never clicks, so the caller can tell from the result whether the armed button was used.
+ */
 fun resolveSingleTouchEnd(
     track: SingleTrack,
     x: Double,
@@ -499,18 +543,42 @@ fun resolveSingleTouchEnd(
     cursor: RdFraction,
     nowMs: Long = System.currentTimeMillis(),
     densityScale: Double = 1.0,
+    tapButton: String = "left",
 ): List<JsonElement> {
+    if (track.longPressed) return emptyList()
+    val drag = track.drag
+    if (mode == "mouse" && drag != null && track.moved) return releaseDragButton(drag, cursor)
     val tapThresholdPx = TAP_MOVE_THRESHOLD_PX * densityScale.coerceAtLeast(0.1)
     val end = PointerSample(x, y, nowMs)
     val tapped = isTapGesture(track.start, end, tapThresholdPx, TAP_MAX_DURATION_MS)
-    if (mode == "touch") {
-        val frac = fractionFromZoomedPoint(x, y, track.rect, transform)
-        if (!track.moved && tapped) return clickMessages(frac.xFrac, frac.yFrac, "left")
-        if (track.moved) return listOf(pointerJsonMessage(frac.xFrac, frac.yFrac, "left", false))
-        return emptyList()
-    }
-    if (!track.moved && tapped) return clickMessages(cursor.xFrac, cursor.yFrac, "left")
+    val target = singleTouchTarget(track, x, y, mode, transform, cursor)
+    if (!track.moved && tapped) return clickMessages(target.xFrac, target.yFrac, tapButton)
+    if (mode == "touch" && track.moved) return listOf(pointerJsonMessage(target.xFrac, target.yFrac, "left", false))
     return emptyList()
+}
+
+/** A long press that right-clicked, and where (for the ring that marks it). */
+data class LongPressResult(val messages: List<JsonElement>, val at: RdFraction)
+
+/**
+ * Called when the long-press timer fires: a right click at the cursor (MOUSE) or where the
+ * finger went down (TOUCH). Returns null when the finger has moved past the tap threshold
+ * since, because that touch is a drag, not a hold.
+ */
+fun resolveLongPress(
+    track: SingleTrack,
+    mode: String,
+    transform: ZoomPanTransform,
+    cursor: RdFraction,
+    densityScale: Double = 1.0,
+): LongPressResult? {
+    // A touch that followed a tap is a drag waiting to happen, not a hold.
+    if (track.moved || track.longPressed || track.drag != null) return null
+    val tapThresholdPx = TAP_MOVE_THRESHOLD_PX * densityScale.coerceAtLeast(0.1)
+    if (hypot(track.last.x - track.start.x, track.last.y - track.start.y) > tapThresholdPx) return null
+    track.longPressed = true
+    val at = singleTouchTarget(track, track.start.x, track.start.y, mode, transform, cursor)
+    return LongPressResult(clickMessages(at.xFrac, at.yFrac, "right"), at)
 }
 
 /**
@@ -673,17 +741,24 @@ class PointerMoveCoalescer(
     }
 }
 
+/**
+ * A two-finger tap is a right click, aimed by the same rule a one-finger tap uses in that mode:
+ * MOUSE clicks where the virtual cursor sits (the fingers only say "right click", like a
+ * trackpad), TOUCH clicks the point between the fingers. Aiming at the midpoint in mouse mode
+ * opened the menu wherever the fingers landed and moved the host cursor away from the marker.
+ */
 fun resolveTwoFingerEnd(
     track: TwoFingerTrack,
     rect: RdRect,
     transform: ZoomPanTransform,
     nowMs: Long = System.currentTimeMillis(),
+    mode: String = "touch",
+    cursor: RdFraction? = null,
 ): List<JsonElement> {
-    if (track.gesture == null && nowMs - track.startTime <= TAP_MAX_DURATION_MS) {
-        val frac = fractionFromZoomedPoint(track.lastMid.x, track.lastMid.y, rect, transform)
-        return clickMessages(frac.xFrac, frac.yFrac, "right")
-    }
-    return emptyList()
+    if (track.gesture != null || nowMs - track.startTime > TAP_MAX_DURATION_MS) return emptyList()
+    if (mode == "mouse" && cursor != null) return clickMessages(cursor.xFrac, cursor.yFrac, "right")
+    val frac = fractionFromZoomedPoint(track.lastMid.x, track.lastMid.y, rect, transform)
+    return clickMessages(frac.xFrac, frac.yFrac, "right")
 }
 
 // ── 5. Capabilities, Resolutions, Codec Labels & Stats ────────────────
@@ -1017,8 +1092,28 @@ val RD_COMBOS: List<RdComboItem> = listOf(
     RdComboItem("Ctrl+Z", listOf("ControlLeft", "KeyZ")),
     RdComboItem("Ctrl+A", listOf("ControlLeft", "KeyA")),
     RdComboItem("Alt+Tab", listOf("AltLeft", "Tab")),
+    RdComboItem("Alt+F4", listOf("AltLeft", "F4")),
+    RdComboItem("PrtSc", listOf("PrintScreen")),
+    // Task Manager: unlike Ctrl+Alt+Del, Windows accepts this one from SendInput.
+    RdComboItem("Ctrl+Shift+Esc", listOf("ControlLeft", "ShiftLeft", "Escape")),
+    // Windows blocks a synthetic Ctrl+Alt+Del (the Secure Attention Sequence) whatever the
+    // privilege; the button is best-effort.
     RdComboItem("Ctrl+Alt+Del", listOf("ControlLeft", "AltLeft", "Delete")),
 )
+
+/** Shown instead of [RD_FUNCTION_KEYS] while the key bar's Fn is on. */
+val RD_F_KEYS: List<RdKeyItem> = (1..12).map { RdKeyItem("F$it", "F$it") }
+
+/** One key pressed and let go. */
+fun keyTapMessages(code: String): List<JsonElement> = listOf(
+    buildJsonObject { put("type", "key"); put("code", code); put("down", true) },
+    buildJsonObject { put("type", "key"); put("code", code); put("down", false) },
+)
+
+/** A chord: pressed down in order, released in reverse, as fingers would (`sendCombo`). */
+fun comboMessages(codes: List<String>): List<JsonElement> =
+    codes.map { c -> buildJsonObject { put("type", "key"); put("code", c); put("down", true) } } +
+        codes.asReversed().map { c -> buildJsonObject { put("type", "key"); put("code", c); put("down", false) } }
 
 fun isCopyChord(codes: List<String>): Boolean {
     val mod = "ControlLeft" in codes || "MetaLeft" in codes || "ControlRight" in codes || "MetaRight" in codes
@@ -1043,20 +1138,8 @@ fun formatRemoteDesktopElapsed(totalSec: Int): String {
     return if (h > 0) "$h:${m.toString().padStart(2, '0')}:$sec" else "$m:$sec"
 }
 
-/**
- * Two zero-width spaces (`\u200B\u200B`) with the cursor placed at index 1 so a soft keyboard's
- * backward delete (`deleteSurroundingText(1, 0)`) removes index 0 and forward delete
- * (`deleteSurroundingText(0, 1)`) removes index 1.
- */
-const val SOFT_KEYBOARD_SENTINEL = "\u200B\u200B"
-
 /** Maximum Unicode characters per `{type:"text"}` message when chunking long soft-keyboard commits. */
 const val SOFT_KEYBOARD_TEXT_CHUNK_SIZE = 512
-
-private fun keyTapMessages(code: String): List<JsonElement> = listOf(
-    buildJsonObject { put("type", "key"); put("code", code); put("down", true) },
-    buildJsonObject { put("type", "key"); put("code", code); put("down", false) },
-)
 
 internal fun chunkByCodePoints(text: String, maxCodePoints: Int = SOFT_KEYBOARD_TEXT_CHUNK_SIZE): List<String> {
     if (text.isEmpty()) return emptyList()
@@ -1074,51 +1157,6 @@ internal fun chunkByCodePoints(text: String, maxCodePoints: Int = SOFT_KEYBOARD_
         index = end
     }
     return out
-}
-
-/**
- * Resolves an Android soft-keyboard `TextFieldValue` update (`use-remote-desktop-virtual-keyboard.ts`):
- * - While [hasActiveComposition] is `true` (Telex / CJK / predictive IME composition in flight),
- *   returns `null` so the caller keeps the composing buffer untouched and sends nothing yet.
- * - Once [hasActiveComposition] is `false` (`compositionend` or direct non-composing input),
- *   returns the committed `{type:"text"}` chunks (split on Unicode code-point boundaries) and/or
- *   `Enter` / `Backspace` / `Delete` key taps, after which the caller resets the field to
- *   [SOFT_KEYBOARD_SENTINEL] with cursor at 1.
- */
-fun resolveSoftKeyboardCommit(
-    text: String,
-    selectionStart: Int = 1,
-    hasActiveComposition: Boolean = false,
-    chunkSize: Int = SOFT_KEYBOARD_TEXT_CHUNK_SIZE,
-): List<JsonElement>? {
-    if (hasActiveComposition) return null
-    val committed = text.replace("\u200B", "")
-    if (committed.isNotEmpty()) {
-        val out = ArrayList<JsonElement>()
-        val normalized = committed.replace("\r\n", "\n").replace('\r', '\n')
-        val step = chunkSize.coerceAtLeast(1)
-        val parts = normalized.split('\n')
-        for ((idx, part) in parts.withIndex()) {
-            if (part.isNotEmpty()) {
-                for (chunk in chunkByCodePoints(part, step)) {
-                    out += buildJsonObject { put("type", "text"); put("text", chunk) }
-                }
-            }
-            if (idx < parts.lastIndex) {
-                out += keyTapMessages("Enter")
-            }
-        }
-        return out
-    }
-    val sentinelCount = text.count { it == '\u200B' }
-    if (sentinelCount < 2) {
-        return if (sentinelCount == 1 && selectionStart >= 1) {
-            keyTapMessages("Delete")
-        } else {
-            keyTapMessages("Backspace")
-        }
-    }
-    return emptyList()
 }
 
 /**

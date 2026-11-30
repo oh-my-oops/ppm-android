@@ -719,6 +719,10 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
     var remoteDesktopCodec by mutableStateOf<String?>(null)
         internal set
 
+    /** Device-local size of the phone viewer's virtual cursor in Mouse mode (`remoteDesktopCursorSize`). */
+    var remoteDesktopCursorSize by mutableStateOf("small")
+        internal set
+
     /** Requested Settings category when opened via deep link or `openSettings(category)`. */
     var requestedSettingsCategory by mutableStateOf<String?>(null)
         internal set
@@ -867,6 +871,12 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
     fun setRemoteDesktopClipboardSyncPref(enabled: Boolean) {
         remoteDesktopClipboardSync = enabled
         prefs.put("remoteDesktopClipboardSync.$serverKey", enabled.toString())
+    }
+
+    fun setRemoteDesktopCursorSizePref(size: String) {
+        val clean = dev.ohmyoops.ppm.state.remotedesktop.parseCursorSize(size)
+        remoteDesktopCursorSize = clean
+        prefs.put("remoteDesktopCursorSize.$serverKey", clean)
     }
 
     fun setRemoteDesktopCodecPref(encoder: String?) {
@@ -1901,6 +1911,7 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
         remoteDesktopShowCursor = prefs.get("remoteDesktopShowCursor.$serverKey")?.toBooleanStrictOrNull() ?: true
         remoteDesktopClipboardSync = prefs.get("remoteDesktopClipboardSync.$serverKey")?.toBooleanStrictOrNull() ?: true
         remoteDesktopCodec = prefs.get("remoteDesktopCodec.$serverKey")?.takeIf { it.isNotEmpty() }
+        remoteDesktopCursorSize = dev.ohmyoops.ppm.state.remotedesktop.parseCursorSize(prefs.get("remoteDesktopCursorSize.$serverKey"))
     }
 
     private fun saveUiPrefs() {

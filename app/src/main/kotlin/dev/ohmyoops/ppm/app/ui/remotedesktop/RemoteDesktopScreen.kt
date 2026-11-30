@@ -65,6 +65,12 @@ import dev.ohmyoops.ppm.state.remotedesktop.samplePicture
 import kotlinx.coroutines.CancellationException
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -151,6 +157,18 @@ import dev.ohmyoops.ppm.state.remotedesktop.IDENTITY_TRANSFORM
 import dev.ohmyoops.ppm.state.remotedesktop.QUALITY_PRESETS
 import dev.ohmyoops.ppm.state.remotedesktop.QUALITY_PRESET_ORDER
 import dev.ohmyoops.ppm.state.remotedesktop.RD_COMBOS
+import dev.ohmyoops.ppm.state.remotedesktop.KEYBOARD_PADDING
+import dev.ohmyoops.ppm.state.remotedesktop.RD_CURSOR_SIZE_DP
+import dev.ohmyoops.ppm.state.remotedesktop.RD_F_KEYS
+import dev.ohmyoops.ppm.state.remotedesktop.RdTimers
+import dev.ohmyoops.ppm.state.remotedesktop.RdTouchEngine
+import dev.ohmyoops.ppm.state.remotedesktop.RdTouchHost
+import dev.ohmyoops.ppm.state.remotedesktop.SoftKeyboardForwarder
+import dev.ohmyoops.ppm.state.remotedesktop.comboMessages
+import dev.ohmyoops.ppm.state.remotedesktop.keyTapMessages
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import dev.ohmyoops.ppm.state.remotedesktop.RD_FRAME_AUDIO
 import dev.ohmyoops.ppm.state.remotedesktop.RD_FRAME_KEY
 import dev.ohmyoops.ppm.state.remotedesktop.RD_FUNCTION_KEYS
@@ -162,8 +180,6 @@ import dev.ohmyoops.ppm.state.remotedesktop.RdSize
 import dev.ohmyoops.ppm.state.remotedesktop.RemoteDesktopCapabilities
 import dev.ohmyoops.ppm.state.remotedesktop.RemoteDesktopStats
 import dev.ohmyoops.ppm.state.remotedesktop.RemoteDesktopStatsSample
-import dev.ohmyoops.ppm.state.remotedesktop.SingleTrack
-import dev.ohmyoops.ppm.state.remotedesktop.TwoFingerTrack
 import dev.ohmyoops.ppm.state.remotedesktop.VIEW_STYLE_LABELS
 import dev.ohmyoops.ppm.state.remotedesktop.VIEW_STYLE_ORDER
 import dev.ohmyoops.ppm.state.remotedesktop.WHEEL_DELTA
@@ -171,13 +187,8 @@ import dev.ohmyoops.ppm.state.remotedesktop.WHEEL_PIXELS_PER_NOTCH
 import dev.ohmyoops.ppm.state.remotedesktop.ZoomPanTransform
 import dev.ohmyoops.ppm.state.remotedesktop.MAX_RECORDING_MS
 import dev.ohmyoops.ppm.state.remotedesktop.PointerMoveCoalescer
-import dev.ohmyoops.ppm.state.remotedesktop.SOFT_KEYBOARD_SENTINEL
-import dev.ohmyoops.ppm.state.remotedesktop.advanceSingleTouch
-import dev.ohmyoops.ppm.state.remotedesktop.advanceTwoFingerTouch
 import dev.ohmyoops.ppm.state.remotedesktop.androidKeyCodeToW3cCode
 import dev.ohmyoops.ppm.state.remotedesktop.androidMouseButtonToProtocol
-import dev.ohmyoops.ppm.state.remotedesktop.beginSingleTouch
-import dev.ohmyoops.ppm.state.remotedesktop.beginTwoFingerTouch
 import dev.ohmyoops.ppm.state.remotedesktop.canvasCssSize
 import dev.ohmyoops.ppm.state.remotedesktop.clampCustomFps
 import dev.ohmyoops.ppm.state.remotedesktop.clampCustomQualityPercent
@@ -198,16 +209,11 @@ import dev.ohmyoops.ppm.state.remotedesktop.parsePresetId
 import dev.ohmyoops.ppm.state.remotedesktop.pointerJsonMessage
 import dev.ohmyoops.ppm.state.remotedesktop.resolutionChoices
 import dev.ohmyoops.ppm.state.remotedesktop.resolutionLabel
-import dev.ohmyoops.ppm.state.remotedesktop.resolveSingleTouchCancel
-import dev.ohmyoops.ppm.state.remotedesktop.resolveSingleTouchEnd
-import dev.ohmyoops.ppm.state.remotedesktop.resolveSoftKeyboardCommit
-import dev.ohmyoops.ppm.state.remotedesktop.resolveTwoFingerEnd
 import dev.ohmyoops.ppm.state.remotedesktop.scalePercentToPos
 import dev.ohmyoops.ppm.state.remotedesktop.scalePosToPercent
 import dev.ohmyoops.ppm.state.remotedesktop.shortQualityLabel
 import dev.ohmyoops.ppm.state.remotedesktop.snapScalePos
 import dev.ohmyoops.ppm.state.remotedesktop.stepCustomScale
-import dev.ohmyoops.ppm.state.remotedesktop.wheelDeltaForTouchDrag
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -751,13 +757,14 @@ fun RemoteDesktopViewer(
     var keyBarOpen by remember { mutableStateOf(false) }
     var mobileSettingsOpen by remember { mutableStateOf(false) }
     var softInputValue by remember {
-        mutableStateOf(
-            TextFieldValue(
-                text = SOFT_KEYBOARD_SENTINEL,
-                selection = TextRange(1),
-            ),
-        )
+        mutableStateOf(TextFieldValue(text = KEYBOARD_PADDING, selection = TextRange(KEYBOARD_PADDING.length)))
     }
+    // The phone toolbar's Right click: on until the next one-finger tap (or hold) uses it.
+    var rightClickArmed by remember { mutableStateOf(false) }
+    var clickFeedback by remember { mutableStateOf<RdClickFeedback?>(null) }
+    var cursorSize by remember { mutableStateOf(model.remoteDesktopCursorSize) }
+    val stickyKeys = remember { RdStickyKeys() }
+    val haptics = LocalHapticFeedback.current
     val stageFocusRequester = remember { FocusRequester() }
     val keyboardFocusRequester = remember { FocusRequester() }
 
@@ -1089,6 +1096,21 @@ fun RemoteDesktopViewer(
             },
         )
     }
+    var clickFeedbackSeq by remember { mutableIntStateOf(0) }
+    SideEffect {
+        stageInput.rightClickArmed = rightClickArmed
+        stageInput.onRightClick = { at, usedArmed ->
+            clickFeedbackSeq++
+            clickFeedback = RdClickFeedback(at, clickFeedbackSeq)
+            if (usedArmed) rightClickArmed = false
+        }
+        stageInput.onLongPress = { haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
+    }
+    DisposableEffect(stageInput) {
+        onDispose { stageInput.dispose() }
+    }
+    // The soft keyboard is a mirror of the hidden field: every change goes out at once, in order.
+    val softKeyboard = remember { SoftKeyboardForwarder(send = { sendJson(it) }, comboHeld = stickyKeys::comboHeld) }
 
     val windowFocused = LocalWindowInfo.current.isWindowFocused
     LaunchedEffect(windowFocused, stageInput) {
@@ -1295,19 +1317,25 @@ fun RemoteDesktopViewer(
                     modifier = surfaceSizeModifier.testTag("remote-desktop-surface"),
                 )
 
-                // Virtual cursor marker in mobile mouse mode
+                // Virtual cursor marker in mobile mouse mode, at the chosen pointer size
                 if (mobile && inputMode == "mouse") {
-                    val cursorX = (stageVideoRect.left + virtualCursor.xFrac * stageVideoRect.width).roundToInt()
-                    val cursorY = (stageVideoRect.top + virtualCursor.yFrac * stageVideoRect.height).roundToInt()
-                    Box(
-                        Modifier
-                            .align(Alignment.TopStart)
-                            .offset { IntOffset(cursorX - 7, cursorY - 7) }
-                            .size(14.dp)
-                            .clip(CircleShape)
-                            .background(tokens.accent.color)
-                            .cssBorder(Color.White, CircleShape, width = 2.dp)
-                            .testTag("remote-desktop-virtual-cursor"),
+                    RdVirtualCursorMarker(
+                        cursor = { virtualCursor },
+                        videoRect = { stageVideoRect },
+                        zoom = { transform.scale },
+                        sizeDp = RD_CURSOR_SIZE_DP[cursorSize] ?: 14,
+                        modifier = Modifier.align(Alignment.TopStart),
+                    )
+                }
+                // Where a right click landed: confirms a long press, and shows where a two-finger
+                // tap or the armed button actually clicked.
+                clickFeedback?.let { fb ->
+                    RdClickFeedbackRing(
+                        feedback = fb,
+                        videoRect = { stageVideoRect },
+                        zoom = { transform.scale },
+                        onDone = { if (clickFeedback?.id == fb.id) clickFeedback = null },
+                        modifier = Modifier.align(Alignment.TopStart),
                     )
                 }
             }
@@ -1316,20 +1344,15 @@ fun RemoteDesktopViewer(
             BasicTextField(
                 value = softInputValue,
                 onValueChange = { next ->
-                    val msgs = resolveSoftKeyboardCommit(
-                        text = next.text,
-                        selectionStart = next.selection.start,
-                        hasActiveComposition = next.composition != null,
-                    )
-                    if (msgs == null) {
-                        // IME composition still in flight (e.g. Telex / CJK); preserve composing buffer
-                        softInputValue = next
-                    } else {
-                        for (m in msgs) sendJson(m)
-                        softInputValue = TextFieldValue(
-                            text = SOFT_KEYBOARD_SENTINEL,
-                            selection = TextRange(1),
-                        )
+                    val composing = next.composition != null
+                    val rewrite = softKeyboard.input(next.text, composing)
+                    softInputValue = when {
+                        // Only ever outside a composition: rewriting inside one resets the IME.
+                        rewrite != null -> TextFieldValue(rewrite, TextRange(rewrite.length))
+                        // Typing is diffed at the end, so the caret stays there.
+                        !composing && next.selection != TextRange(next.text.length) ->
+                            next.copy(selection = TextRange(next.text.length))
+                        else -> next
                     }
                 },
                 modifier = Modifier
@@ -1338,6 +1361,9 @@ fun RemoteDesktopViewer(
                     .onFocusChanged { state ->
                         if (softKeyboardFocused && !state.isFocused) {
                             stageInput.releaseAll()
+                        }
+                        if (!softKeyboardFocused && state.isFocused) {
+                            softInputValue = softKeyboard.reset().let { TextFieldValue(it, TextRange(it.length)) }
                         }
                         softKeyboardFocused = state.isFocused
                     }
@@ -1511,6 +1537,11 @@ fun RemoteDesktopViewer(
                             model.setRemoteDesktopShowCursorPref(show)
                             sendJson(buildJsonObject { put("type", "cursor"); put("show", show) })
                         },
+                        cursorSize = cursorSize,
+                        onSetCursorSize = { size ->
+                            cursorSize = size
+                            model.setRemoteDesktopCursorSizePref(size)
+                        },
                         clipboardEnabled = clipboardSync,
                         onSetClipboardEnabled = { enabled ->
                             clipboardSync = enabled
@@ -1544,6 +1575,7 @@ fun RemoteDesktopViewer(
                     RemoteDesktopMobileKeyBarView(
                         onSendMessage = ::sendJson,
                         onCopyCombo = { if (clipboardSync) requestHostClipboard() },
+                        onHeldChange = { stickyKeys.held = it },
                     )
                 }
                 RemoteDesktopMobileToolbarView(
@@ -1563,6 +1595,8 @@ fun RemoteDesktopViewer(
                     onNextQuality = { selectQuality(nextQualityChoice(qualityChoice)) },
                     mode = inputMode,
                     onToggleMode = { inputMode = if (inputMode == "mouse") "touch" else "mouse" },
+                    rightClickArmed = rightClickArmed,
+                    onToggleRightClick = { rightClickArmed = !rightClickArmed },
                     onOpenKeyboard = {
                         keyBarOpen = !keyBarOpen
                         if (keyBarOpen) {
@@ -1659,20 +1693,65 @@ internal fun stopAndSaveRecordingAsync(
     }
 }
 
+/** [RdTimers] on the main looper: the long press and the drag's held-back press. */
+internal fun mainLooperTimers(): RdTimers {
+    val handler = Handler(Looper.getMainLooper())
+    return RdTimers { delayMs, block ->
+        val r = Runnable { block() }
+        handler.postDelayed(r, delayMs)
+        ({ handler.removeCallbacks(r) })
+    }
+}
+
 internal class StageInputController(
     private val moveCoalescer: PointerMoveCoalescer,
     private val onRequestStageFocus: () -> Unit = {},
+    timers: RdTimers = mainLooperTimers(),
+    clock: () -> Long = { SystemClock.uptimeMillis() },
 ) {
-    private var singleTrack: SingleTrack? = null
-    private var twoTrack: TwoFingerTrack? = null
     private val mouseHeldButtons = linkedSetOf<String>()
     private var lastMouseFrac: RdFraction = RdFraction(0.5, 0.5)
     private var lastTouchMode: String = "mouse"
     private var lastTransform: ZoomPanTransform = IDENTITY_TRANSFORM
     private var lastVirtualCursor: RdFraction = RdFraction(0.5, 0.5)
     private var lastDensityScale: Double = 1.0
+    private var lastOnTransformChange: (ZoomPanTransform) -> Unit = {}
+    private var lastOnVirtualCursorChange: (RdFraction) -> Unit = {}
     private var stageFocused: Boolean = false
     private var windowFocused: Boolean = true
+
+    /** The phone toolbar's Right click is on: the next one-finger tap right-clicks. */
+    var rightClickArmed: Boolean = false
+
+    /** A right click went out at a fraction of the capture; `true` when the armed button made it one. */
+    var onRightClick: (RdFraction, Boolean) -> Unit = { _, _ -> }
+
+    /** A long press registered: a short buzz. */
+    var onLongPress: () -> Unit = {}
+
+    private val touch = RdTouchEngine(
+        host = object : RdTouchHost {
+            override val mode: String get() = lastTouchMode
+            override val transform: ZoomPanTransform get() = lastTransform
+            override val cursor: RdFraction get() = lastVirtualCursor
+            override val rightClickArmed: Boolean get() = this@StageInputController.rightClickArmed
+            override val densityScale: Double get() = lastDensityScale
+            override fun applyTransform(transform: ZoomPanTransform) {
+                lastTransform = transform
+                lastOnTransformChange(transform)
+            }
+            override fun applyCursor(cursor: RdFraction) {
+                lastVirtualCursor = cursor
+                lastOnVirtualCursorChange(cursor)
+            }
+            override fun onRightClick(at: RdFraction, usedArmed: Boolean) = this@StageInputController.onRightClick(at, usedArmed)
+            override fun onLongPress() = this@StageInputController.onLongPress()
+        },
+        send = moveCoalescer::sendImmediate,
+        enqueueMove = moveCoalescer::enqueueMove,
+        timers = timers,
+        clock = clock,
+    )
 
     fun onStageFocusChanged(isFocused: Boolean) {
         val wasFocused = stageFocused
@@ -1690,6 +1769,9 @@ internal class StageInputController(
         }
     }
 
+    /** The viewer is going away: a pending long press or drag press must not fire. */
+    fun dispose() = touch.dispose()
+
     fun releaseAll() {
         val held = mouseHeldButtons.toList()
         mouseHeldButtons.clear()
@@ -1698,19 +1780,7 @@ internal class StageInputController(
                 pointerJsonMessage(lastMouseFrac.xFrac, lastMouseFrac.yFrac, btn, false),
             )
         }
-        val st = singleTrack
-        if (st != null) {
-            val msgs = resolveSingleTouchCancel(
-                track = st,
-                mode = lastTouchMode,
-                transform = lastTransform,
-                cursor = lastVirtualCursor,
-                densityScale = lastDensityScale,
-            )
-            moveCoalescer.sendImmediateAll(msgs)
-        }
-        singleTrack = null
-        twoTrack = null
+        touch.cancel()
         moveCoalescer.sendImmediate(buildJsonObject { put("type", "releaseAll") })
     }
 
@@ -1741,10 +1811,13 @@ internal class StageInputController(
         onVirtualCursorChange: (RdFraction) -> Unit = {},
     ): Boolean {
         val curDensityScale = densityScale.coerceAtLeast(0.1)
+        // A tablet has no Mouse mode: a finger there is always direct touch.
         lastTouchMode = if (mobile) inputMode else "touch"
         lastTransform = transform
         lastVirtualCursor = virtualCursor
         lastDensityScale = curDensityScale
+        lastOnTransformChange = onTransformChange
+        lastOnVirtualCursorChange = onVirtualCursorChange
         val videoRect = computeStageVideoRect(
             containerWidthPx = containerSize.width.toDouble(),
             containerHeightPx = containerSize.height.toDouble(),
@@ -1854,112 +1927,41 @@ internal class StageInputController(
         when (motion.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 onRequestStageFocus()
-                twoTrack = null
-                singleTrack = beginSingleTouch(motion.x.toDouble(), motion.y.toDouble(), videoRect)
+                touch.down(
+                    motion.x.toDouble(),
+                    motion.y.toDouble(),
+                    videoRect,
+                    RdRect(0.0, 0.0, containerSize.width.toDouble(), containerSize.height.toDouble()),
+                )
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 if (pointerCount == 2) {
-                    singleTrack = null
-                    twoTrack = beginTwoFingerTouch(
+                    touch.secondFinger(
                         RdPoint(motion.getX(0).toDouble(), motion.getY(0).toDouble()),
                         RdPoint(motion.getX(1).toDouble(), motion.getY(1).toDouble()),
-                        transform.scale,
                     )
                 } else {
-                    singleTrack = null
-                    twoTrack = null
+                    touch.extraFingers()
                 }
             }
             MotionEvent.ACTION_MOVE -> {
-                val st = singleTrack
-                val tt = twoTrack
-                if (st != null && pointerCount == 1) {
-                    val effectiveMode = if (mobile) inputMode else "touch"
-                    val r = advanceSingleTouch(
-                        track = st,
-                        x = motion.x.toDouble(),
-                        y = motion.y.toDouble(),
-                        mode = effectiveMode,
-                        transform = transform,
-                        cursor = virtualCursor,
-                        densityScale = curDensityScale,
+                if (touch.tracksOneFinger && pointerCount == 1) {
+                    touch.moveOne(motion.x.toDouble(), motion.y.toDouble())
+                } else if (touch.tracksTwoFingers && pointerCount == 2) {
+                    touch.moveTwo(
+                        RdPoint(motion.getX(0).toDouble(), motion.getY(0).toDouble()),
+                        RdPoint(motion.getX(1).toDouble(), motion.getY(1).toDouble()),
                     )
-                    r.message?.let { msg ->
-                        val obj = msg.jsonObject
-                        if (obj.containsKey("button")) {
-                            moveCoalescer.sendImmediate(msg)
-                        } else {
-                            val xf = obj["xFrac"].double ?: 0.0
-                            val yf = obj["yFrac"].double ?: 0.0
-                            moveCoalescer.enqueueMove(xf, yf)
-                        }
-                    }
-                    r.cursor?.let { cur ->
-                        onVirtualCursorChange(cur)
-                        if (r.sendCursorMove) {
-                            moveCoalescer.enqueueMove(cur.xFrac, cur.yFrac)
-                        }
-                    }
-                } else if (tt != null && pointerCount == 2) {
-                    val r = advanceTwoFingerTouch(
-                        track = tt,
-                        pa = RdPoint(motion.getX(0).toDouble(), motion.getY(0).toDouble()),
-                        pb = RdPoint(motion.getX(1).toDouble(), motion.getY(1).toDouble()),
-                        currentTransform = transform,
-                        densityScale = curDensityScale,
-                    )
-                    r.transform?.let(onTransformChange)
-                    r.wheelDeltaPx?.let { wPx ->
-                        if (wPx != 0.0) {
-                            val dy = wheelDeltaForTouchDrag(wPx, curDensityScale)
-                            moveCoalescer.sendImmediate(
-                                buildJsonObject {
-                                    put("type", "wheel")
-                                    put("dy", dy)
-                                },
-                            )
-                        }
-                    }
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
-                val st = singleTrack
-                val tt = twoTrack
-                if (st != null && pointerCount == 1) {
-                    val effectiveMode = if (mobile) inputMode else "touch"
-                    val msgs = resolveSingleTouchEnd(
-                        track = st,
-                        x = motion.x.toDouble(),
-                        y = motion.y.toDouble(),
-                        mode = effectiveMode,
-                        transform = transform,
-                        cursor = virtualCursor,
-                        densityScale = curDensityScale,
-                    )
-                    moveCoalescer.sendImmediateAll(msgs)
-                    singleTrack = null
-                } else if (tt != null) {
-                    val msgs = resolveTwoFingerEnd(tt, videoRect, transform)
-                    moveCoalescer.sendImmediateAll(msgs)
-                    twoTrack = null
+                if (touch.tracksOneFinger && pointerCount == 1) {
+                    touch.upOne(motion.x.toDouble(), motion.y.toDouble())
+                } else if (touch.tracksTwoFingers) {
+                    touch.upTwo(videoRect)
                 }
             }
-            MotionEvent.ACTION_CANCEL -> {
-                val st = singleTrack
-                if (st != null) {
-                    val effectiveMode = if (mobile) inputMode else "touch"
-                    val msgs = resolveSingleTouchCancel(
-                        track = st,
-                        mode = effectiveMode,
-                        transform = transform,
-                        cursor = virtualCursor,
-                        densityScale = curDensityScale,
-                    )
-                    moveCoalescer.sendImmediateAll(msgs)
-                }
-                singleTrack = null
-                twoTrack = null
-            }
+            MotionEvent.ACTION_CANCEL -> touch.cancel()
         }
         return true
     }
@@ -2803,13 +2805,23 @@ fun RemoteDesktopMobileToolbarView(
     settingsOpen: Boolean,
     onToggleSettings: () -> Unit,
     onClose: () -> Unit,
+    rightClickArmed: Boolean = false,
+    onToggleRightClick: () -> Unit = {},
 ) {
-    Row(
+    Column(
         Modifier
             .fillMaxWidth()
             .background(Color.Black.copy(alpha = 0.90f))
             .edge(Edge.Top, Color.White.copy(alpha = 0.10f))
-            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+    ) {
+    // The next one-finger tap right-clicks (at the cursor in Mouse mode, at the finger in Touch).
+    Row(Modifier.padding(bottom = 4.dp)) {
+        RdRightClickChip(armed = rightClickArmed, onToggle = onToggleRightClick)
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
             .testTag("remote-desktop-mobile-toolbar"),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -2868,6 +2880,7 @@ fun RemoteDesktopMobileToolbarView(
             modifier = Modifier.weight(1f),
         )
     }
+    }
 }
 
 @Composable
@@ -2902,14 +2915,23 @@ private fun MobileToolbarButton(
     }
 }
 
+/**
+ * The key row above the toolbar while the soft keyboard is open (`remote-desktop-mobile-key-bar.tsx`).
+ * Ctrl/Alt/Shift/Win are sticky (tap to hold, tap again to let go); Fn swaps the Esc/Tab/arrow group
+ * for F1–F12; a combo sends its whole chord. Buttons take the phone's 26 dp text-control height.
+ */
 @Composable
 fun RemoteDesktopMobileKeyBarView(
     onSendMessage: (JsonElement) -> Unit,
     onCopyCombo: () -> Unit = {},
+    /** The sticky modifiers now held, so letters typed on the soft keyboard can become a chord. */
+    onHeldChange: (Set<String>) -> Unit = {},
 ) {
-    val tokens = LocalPpmTokens.current
     var held by remember { mutableStateOf(setOf<String>()) }
+    var fnOn by remember { mutableStateOf(false) }
+    val heldChange by rememberUpdatedState(onHeldChange)
 
+    // A modifier left on must not stay held on the host once this bar goes away.
     DisposableEffect(Unit) {
         onDispose {
             for (code in held) {
@@ -2921,6 +2943,7 @@ fun RemoteDesktopMobileKeyBarView(
                     },
                 )
             }
+            heldChange(emptySet())
         }
     }
 
@@ -2937,87 +2960,62 @@ fun RemoteDesktopMobileKeyBarView(
     ) {
         for (mod in RD_MODIFIERS) {
             val isHeld = mod.code in held
-            val shape = RoundedCornerShape(6.dp)
-            Box(
-                Modifier
-                    .heightIn(min = 44.dp)
-                    .widthIn(min = 44.dp)
-                    .clip(shape)
-                    .background(if (isHeld) tokens.accent.color else Color.Transparent)
-                    .ppmClickable(shape = shape) {
-                        val nextDown = !isHeld
-                        onSendMessage(
-                            buildJsonObject {
-                                put("type", "key")
-                                put("code", mod.code)
-                                put("down", nextDown)
-                            },
-                        )
-                        held = if (isHeld) held - mod.code else held + mod.code
-                    }
-                    .padding(horizontal = 10.dp)
-                    .testTag("rd-key-${mod.label}"),
-                contentAlignment = Alignment.Center,
-            ) {
-                BasicText(
-                    mod.label,
-                    style = ppmText(12f, FontWeight.Medium, lineHeight = 16f)
-                        .copy(color = if (isHeld) tokens.accentFg.color else Color.White.copy(alpha = 0.85f)),
+            RdKeyBarButton(mod.label, active = isHeld, tag = "rd-key-${mod.label}") {
+                onSendMessage(
+                    buildJsonObject {
+                        put("type", "key")
+                        put("code", mod.code)
+                        put("down", !isHeld)
+                    },
                 )
+                val next = if (isHeld) held - mod.code else held + mod.code
+                held = next
+                heldChange(next)
             }
         }
 
-        Box(Modifier.width(1.dp).height(24.dp).background(Color.White.copy(alpha = 0.12f)))
+        Box(Modifier.width(1.dp).height(20.dp).background(Color.White.copy(alpha = 0.10f)))
 
-        for (fn in RD_FUNCTION_KEYS) {
-            val shape = RoundedCornerShape(6.dp)
-            Box(
-                Modifier
-                    .heightIn(min = 44.dp)
-                    .widthIn(min = 44.dp)
-                    .clip(shape)
-                    .ppmClickable(shape = shape) {
-                        onSendMessage(buildJsonObject { put("type", "key"); put("code", fn.code); put("down", true) })
-                        onSendMessage(buildJsonObject { put("type", "key"); put("code", fn.code); put("down", false) })
-                    }
-                    .padding(horizontal = 10.dp)
-                    .testTag("rd-key-${fn.label}"),
-                contentAlignment = Alignment.Center,
-            ) {
-                BasicText(
-                    fn.label,
-                    style = ppmText(12f, FontWeight.Medium, lineHeight = 16f).copy(color = Color.White.copy(alpha = 0.85f)),
-                )
+        RdKeyBarButton("Fn", active = fnOn, tag = "rd-key-Fn") { fnOn = !fnOn }
+        for (key in if (fnOn) RD_F_KEYS else RD_FUNCTION_KEYS) {
+            RdKeyBarButton(key.label, tag = "rd-key-${key.label}") {
+                for (m in keyTapMessages(key.code)) onSendMessage(m)
             }
         }
 
-        Box(Modifier.width(1.dp).height(24.dp).background(Color.White.copy(alpha = 0.12f)))
+        Box(Modifier.width(1.dp).height(20.dp).background(Color.White.copy(alpha = 0.10f)))
 
         for (combo in RD_COMBOS) {
-            val shape = RoundedCornerShape(6.dp)
-            Box(
-                Modifier
-                    .heightIn(min = 44.dp)
-                    .clip(shape)
-                    .ppmClickable(shape = shape) {
-                        for (c in combo.codes) {
-                            onSendMessage(buildJsonObject { put("type", "key"); put("code", c); put("down", true) })
-                        }
-                        for (c in combo.codes.asReversed()) {
-                            onSendMessage(buildJsonObject { put("type", "key"); put("code", c); put("down", false) })
-                        }
-                        if (isCopyChord(combo.codes)) onCopyCombo()
-                    }
-                    .padding(horizontal = 10.dp)
-                    .testTag("rd-combo-${combo.label}"),
-                contentAlignment = Alignment.Center,
-            ) {
-                BasicText(
-                    combo.label,
-                    style = ppmText(12f, FontWeight.Medium, lineHeight = 16f).copy(color = Color.White.copy(alpha = 0.85f)),
-                )
+            RdKeyBarButton(combo.label, tag = "rd-combo-${combo.label}") {
+                for (m in comboMessages(combo.codes)) onSendMessage(m)
+                if (isCopyChord(combo.codes)) onCopyCombo()
             }
         }
+    }
+}
+
+@Composable
+private fun RdKeyBarButton(label: String, active: Boolean = false, tag: String, onClick: () -> Unit) {
+    val tokens = LocalPpmTokens.current
+    val shape = RoundedCornerShape(6.dp)
+    Box(
+        Modifier
+            .height(RD_PHONE_TEXT_CONTROL_HEIGHT)
+            .widthIn(min = RD_PHONE_TEXT_CONTROL_HEIGHT)
+            .clip(shape)
+            .background(if (active) tokens.accent.color else Color.Transparent)
+            .ppmClickable(shape = shape, pressedColor = Color.White.copy(alpha = 0.15f), onClick = onClick)
+            .semantics { selected = active }
+            .padding(horizontal = 8.dp)
+            .testTag(tag),
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicText(
+            label,
+            style = ppmText(11.5f, FontWeight.Medium, lineHeight = 15f)
+                .copy(color = if (active) tokens.accentFg.color else Color.White.copy(alpha = 0.8f)),
+            maxLines = 1,
+        )
     }
 }
 
@@ -3043,6 +3041,9 @@ internal fun RemoteDesktopMobileSettingsPanel(
     recording: Boolean,
     onToggleRecording: () -> Unit,
     onScreenshot: () -> Unit,
+    /** Size of the virtual cursor drawn in Mouse mode; null hides the row. */
+    cursorSize: String? = null,
+    onSetCursorSize: (String) -> Unit = {},
 ) {
     val tokens = LocalPpmTokens.current
     val context = LocalContext.current
@@ -3078,6 +3079,9 @@ internal fun RemoteDesktopMobileSettingsPanel(
             onToggle = { onSetShowCursor(!showCursor) },
             tag = "remote-desktop-mobile-cursor-toggle",
         )
+        if (cursorSize != null) {
+            RdPointerSizeRow(size = cursorSize, onSetSize = onSetCursorSize)
+        }
         MobileSettingSwitchRow(
             label = "Sync clipboard",
             hint = "Off: Ctrl+V pastes the host's own clipboard",
