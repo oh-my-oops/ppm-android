@@ -272,6 +272,7 @@ private fun DecisionTabBody(model: AppModel, store: AssistantStore, card: Assist
     BasicText(card.title, Modifier.testTag("assistant-card-title"), style = ppmText(15f, FontWeight.SemiBold, lineHeight = 20f).copy(color = tokens.text.color))
     if (card.body.isNotEmpty()) CardText(card.body, fold = false)
     CardImages(model, card.payload.images)
+    CardFiles(model, card.payload.files)
     card.payload.draft?.let { draft ->
         CardDraftView(draft)
         if (tiles.isNotEmpty()) BasicText("Bound to this draft (sha256 ${draft.sha256.take(8)}…)", style = ppmText(11f, kind = FontKind.MONO).copy(color = tokens.text3.color))

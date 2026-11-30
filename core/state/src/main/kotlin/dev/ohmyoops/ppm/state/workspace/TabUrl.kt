@@ -28,7 +28,14 @@ data class UrlState(
     val openSettings: SettingsDeepLink? = null,
     /** `?openVault=<item id|all>`: Settings → Vault, on that item when it names one. */
     val openVault: VaultDeepLink? = null,
+    /** `/card-file/<id>` (a report card's file, as a Telegram card links to it): its viewer, over whatever is open. */
+    val cardFileId: String? = null,
 )
+
+/** `cardFileIdFromLocation`: the file id a `/card-file/<id>` address names, or null. */
+fun cardFileIdFromLocation(path: String): String? = CARD_FILE_PATH.matchEntire(path)?.groupValues?.get(1)
+
+private val CARD_FILE_PATH = Regex("""^/card-file/([0-9a-f]{32})/?$""")
 
 /** The tab types an address can name (`VALID_TAB_TYPES`). */
 val URL_TAB_TYPES = setOf(
@@ -162,6 +169,7 @@ fun parsePpmLink(link: String): PpmLink? {
         ?.substringAfter('=', "")?.let { vaultDeepLinkOf(decodeQueryValue(it)) }
     val state = parseUrlState(path, openChat).let { it.copy(tabIdentifier = it.tabIdentifier?.let(::decodePathSegment), openTask = openTask, openSettings = openSettings, openVault = openVault) }
         .let { s -> if (path.trimEnd('/') != "/assistant") s else s.copy(assistant = assistantLinkOf(query)) }
+        .let { s -> cardFileIdFromLocation(path)?.let { s.copy(cardFileId = it) } ?: s }
     return PpmLink(host.lowercase(), port.toIntOrNull(), state)
 }
 

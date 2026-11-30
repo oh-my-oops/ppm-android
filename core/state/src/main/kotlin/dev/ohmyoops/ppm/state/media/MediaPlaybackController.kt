@@ -1,6 +1,7 @@
 package dev.ohmyoops.ppm.state.media
 
 import dev.ohmyoops.ppm.client.ApiClient
+import dev.ohmyoops.ppm.client.cardFileUrl
 import dev.ohmyoops.ppm.client.PpmError
 import dev.ohmyoops.ppm.client.newMediaSessionId
 import dev.ohmyoops.ppm.client.probeMedia
@@ -31,6 +32,10 @@ internal interface MediaBackend {
     fun transcode(source: MediaSource, start: Double, sid: String): HttpUrl
     suspend fun probe(source: MediaSource): MediaProbeInfo
     suspend fun stop(source: MediaSource, sid: String)
+    /** [smooth]: a card file's smooth copy; a project or host file has one raw address. */
+    fun raw(source: MediaSource, smooth: Boolean): HttpUrl = raw(source)
+    /** [smooth]: the stream held to ~4 Mbit/s (`quality=smooth`), the File Explorer's Smooth. */
+    fun transcode(source: MediaSource, start: Double, sid: String, smooth: Boolean): HttpUrl = transcode(source, start, sid)
 }
 
 /**
@@ -45,8 +50,12 @@ class MediaPlaybackController internal constructor(
     private val newSession: () -> String = ::newMediaSessionId,
 ) : AutoCloseable {
     constructor(api: ApiClient, parent: CoroutineScope) : this(object : MediaBackend {
-        override fun raw(source: MediaSource) = api.rawMediaUrl(source.project, source.path)
-        override fun transcode(source: MediaSource, start: Double, sid: String) = api.transcodeMediaUrl(source.project, source.path, start, sid)
+        override fun raw(source: MediaSource) = raw(source, false)
+        override fun raw(source: MediaSource, smooth: Boolean) =
+            source.cardFileId?.let { api.cardFileUrl(it, smooth = smooth) } ?: api.rawMediaUrl(source.project, source.path)
+        override fun transcode(source: MediaSource, start: Double, sid: String) = transcode(source, start, sid, false)
+        override fun transcode(source: MediaSource, start: Double, sid: String, smooth: Boolean) =
+            api.transcodeMediaUrl(source.project, source.path, start, sid, smooth)
         override suspend fun probe(source: MediaSource) = api.probeMedia(source.project, source.path)
         override suspend fun stop(source: MediaSource, sid: String) { api.stopMediaTranscode(source.project, source.path, sid) }
     }, parent)
@@ -64,6 +73,7 @@ class MediaPlaybackController internal constructor(
     private var generation = 0L
     private var playbackId = 0L
     private var probing: Job? = null
+    private var smoothProbing: Job? = null
     private data class Session(val source: MediaSource, val id: String)
     private var session: Session? = null
 
@@ -79,9 +89,9 @@ class MediaPlaybackController internal constructor(
         mutable.value = MediaPlaybackState(source = source,
             mode = when {
                 source == null -> MediaMode.IDLE
-                source.kind == MediaKind.AUDIO || isNativeVideo(source.path) -> MediaMode.NATIVE
+                source.cardFileId != null || source.kind == MediaKind.AUDIO || isNativeVideoPath(source.path) -> MediaMode.NATIVE
                 else -> MediaMode.PROBING
-            }, playWhenReady = source?.kind == MediaKind.VIDEO)
+            }, playWhenReady = source?.kind == MediaKind.VIDEO, smooth = current.smooth)
         activate()
     }
 
@@ -93,6 +103,30 @@ class MediaPlaybackController internal constructor(
         if (value) activate() else deactivate()
     }
     fun setPlayWhenReady(value: Boolean) { if (alive()) mutable.value = current.copy(playWhenReady = value) }
+
+    /**
+     * Original / Smooth. A card file switches between its two copies where it was. A project or host
+     * video the device plays itself moves to the server's live stream held to ~4 Mbit/s, once a probe
+     * says the server can make it (playing the original meanwhile), and back to the original where it
+     * was. A file that needed ffmpeg anyway has no choice. May be called before [setSource]; a new
+     * source keeps the choice.
+     */
+    fun setSmooth(value: Boolean) {
+        if (!alive() || current.smooth == value) return
+        mutable.value = current.copy(smooth = value)
+        val source = current.source ?: return
+        if (!current.active || source.kind != MediaKind.VIDEO) return
+        if (source.cardFileId != null) {
+            if (current.mode == MediaMode.NATIVE && current.playback != null) issueNative()
+            return
+        }
+        if (!isNativeVideoPath(source.path) || current.nativeFallback) return
+        when {
+            value && current.mode == MediaMode.NATIVE && current.error == null -> smoothOrOriginal()
+            !value && current.mode == MediaMode.TRANSCODE -> { stopSession(); issueNative() }
+            !value && current.mode == MediaMode.NATIVE && current.playback == null && current.error == null -> issueNative()
+        }
+    }
 
     /** Local stream seconds from Media3; transcode display time is streamStart + elapsed. */
     fun onProgress(id: Long, elapsedSeconds: Double, durationSeconds: Double? = null,
@@ -117,7 +151,12 @@ class MediaPlaybackController internal constructor(
      */
     fun onPlayerError(id: Long, httpStatus: Int? = null, message: String? = null) {
         if (!accepts(id)) return
-        if (current.mode == MediaMode.NATIVE && current.source?.kind == MediaKind.VIDEO) {
+        if (current.mode == MediaMode.NATIVE && current.source?.cardFileId != null) {
+            // A card's copy is what PPM stored: there is nothing to probe or transcode.
+            mutable.value = current.copy(mode = MediaMode.UNSUPPORTED, playback = null, playing = false, waiting = false,
+                error = MediaPlaybackError(CARD_VIDEO_FAILURE_LINE, httpStatus))
+        } else if (current.mode == MediaMode.NATIVE && current.source?.kind == MediaKind.VIDEO) {
+            mutable.value = current.copy(nativeFallback = true)
             startProbe()
         } else {
             stopSession()
@@ -150,6 +189,7 @@ class MediaPlaybackController internal constructor(
     /** Web transcode retry nudges the previous stream start by 0.001, not the elapsed position. */
     fun retry() {
         if (!alive() || !current.active) return
+        if (current.source?.cardFileId != null) { issueNative(); return }
         when (current.mode) {
             MediaMode.TRANSCODE -> issueTranscode(current.streamStartSeconds + 0.001)
             MediaMode.UNSUPPORTED, MediaMode.PROBING -> startProbe()
@@ -173,9 +213,9 @@ class MediaPlaybackController internal constructor(
     private fun activate() {
         if (!alive() || !visible || !foreground || current.source == null) return
         mutable.value = current.copy(active = true)
-        if (current.playback != null || probing != null) return
+        if (current.playback != null || probing != null || smoothProbing != null) return
         when (current.mode) {
-            MediaMode.NATIVE -> if (current.error == null) issueNative()
+            MediaMode.NATIVE -> if (current.error == null) { if (wantsSmoothStream()) smoothOrOriginal() else issueNative() }
             MediaMode.PROBING -> startProbe()
             MediaMode.TRANSCODE -> if (current.error == null) issueTranscode(current.positionSeconds)
             else -> Unit
@@ -185,8 +225,10 @@ class MediaPlaybackController internal constructor(
     private fun deactivate() {
         generation++
         probing?.cancel(); probing = null
+        smoothProbing?.cancel(); smoothProbing = null
         stopSession()
-        mutable.value = current.copy(active = false, playback = null, playing = false, waiting = false)
+        mutable.value = current.copy(active = false, playback = null, playing = false, waiting = false,
+            smoothProbe = if (current.smoothProbe == SmoothProbe.PENDING) SmoothProbe.NOT_ASKED else current.smoothProbe)
     }
 
     private fun startProbe() {
@@ -216,14 +258,14 @@ class MediaPlaybackController internal constructor(
     private fun issueNative() {
         val source = current.source ?: return
         mutable.value = current.copy(mode = MediaMode.NATIVE, error = null, waiting = true, playing = false,
-            playback = MediaPlayback(++playbackId, backend.raw(source), MediaMode.NATIVE,
+            playback = MediaPlayback(++playbackId, backend.raw(source, current.smooth && source.cardFileId != null), MediaMode.NATIVE,
                 initialPositionSeconds = current.positionSeconds))
     }
 
     private fun issueTranscode(start: Double) {
         val source = current.source ?: return
         val owned = session ?: Session(source, newSession().also(::requireValidMediaSessionId)).also { session = it }
-        val playback = MediaPlayback(++playbackId, backend.transcode(source, start, owned.id), MediaMode.TRANSCODE,
+        val playback = MediaPlayback(++playbackId, backend.transcode(source, start, owned.id, wantsSmoothStream()), MediaMode.TRANSCODE,
             owned.id, start, preload = MediaPreload.AUTO)
         mutable.value = current.copy(mode = MediaMode.TRANSCODE, playback = playback, streamStartSeconds = start,
             positionSeconds = start, bufferedSeconds = start, durationSeconds = current.probe?.duration,
@@ -244,15 +286,57 @@ class MediaPlaybackController internal constructor(
         job.start()
     }
 
-    private companion object {
-        val nativeContainers = setOf("mp4", "m4v", "webm", "ogg", "ogv", "mov")
-        fun isNativeVideo(path: String): Boolean {
-            val name = path.substringAfterLast('/').substringAfterLast('\\')
-            val dot = name.lastIndexOf('.')
-            return dot > 0 && name.substring(dot + 1).lowercase() in nativeContainers
+    /** A project or host video the device plays itself, asked for Smooth: played as the server's held stream. */
+    private fun wantsSmoothStream(): Boolean {
+        val source = current.source ?: return false
+        return current.smooth && source.cardFileId == null && source.kind == MediaKind.VIDEO &&
+            isNativeVideoPath(source.path) && !current.nativeFallback
+    }
+
+    /** Smooth when the server is known to make it, the original when it is known not to, else ask it first. */
+    private fun smoothOrOriginal() {
+        when (current.smoothProbe) {
+            SmoothProbe.READY -> issueTranscode(current.positionSeconds)
+            SmoothProbe.UNAVAILABLE -> if (current.playback == null) issueNative()
+            SmoothProbe.NOT_ASKED, SmoothProbe.PENDING -> probeSmooth()
         }
     }
+
+    /**
+     * Asks whether the server can make Smooth (`NativeWithSmooth`'s probe) without stopping what plays:
+     * a switch made mid-play keeps the original going until the answer. Opened on Smooth, nothing plays
+     * until it comes, so a slow link never starts on the original it was meant to spare.
+     */
+    private fun probeSmooth() {
+        val source = current.source ?: return
+        if (smoothProbing != null) return
+        current.probe?.let { known -> onSmoothProbe(known.transcodable); return }
+        mutable.value = current.copy(smoothProbe = SmoothProbe.PENDING, waiting = current.waiting || current.playback == null)
+        val token = generation
+        lateinit var job: Job
+        job = owner.launch(start = CoroutineStart.LAZY) {
+            try {
+                val transcodable = try {
+                    backend.probe(source).also { if (alive() && generation == token) mutable.value = current.copy(probe = it) }.transcodable
+                } catch (error: CancellationException) { throw error }
+                catch (_: Exception) { false }
+                if (alive() && generation == token) { smoothProbing = null; onSmoothProbe(transcodable) }
+            } finally { if (smoothProbing === job) smoothProbing = null }
+        }
+        smoothProbing = job
+        job.start()
+    }
+
+    private fun onSmoothProbe(transcodable: Boolean) {
+        mutable.value = current.copy(smoothProbe = if (transcodable) SmoothProbe.READY else SmoothProbe.UNAVAILABLE)
+        if (!current.active || current.mode != MediaMode.NATIVE || current.error != null) return
+        if (transcodable && wantsSmoothStream()) issueTranscode(current.positionSeconds)
+        else if (current.playback == null) issueNative()
+    }
 }
+
+/** What a card's video says when this device cannot play the copy PPM kept. */
+const val CARD_VIDEO_FAILURE_LINE = "This video cannot be played here. Use Download to save it."
 
 /** Web clampSeek: leave half a second before EOF, including native seeks. */
 fun clampMediaSeek(seconds: Double, duration: Double?): Double =

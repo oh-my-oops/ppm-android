@@ -16,13 +16,25 @@ internal fun mediaRequest(api: ApiClient, url: HttpUrl): Request {
     val prefix = base.encodedPath.trimEnd('/') + "/api/"
     val route = url.encodedPath.removePrefix(prefix)
     val allowedRoute = route == "fs/raw" || route == "fs/transcode" ||
-        Regex("project/[^/]+/files/(raw|transcode)").matches(route)
+        Regex("project/[^/]+/files/(raw|transcode)").matches(route) || isCardFileRoute(route)
     require(url.scheme == base.scheme && url.host == base.host && url.port == base.port &&
         url.username.isEmpty() && url.password.isEmpty() && url.fragment == null &&
         url.encodedPath.startsWith(prefix) && allowedRoute) { "Invalid media source." }
     return Request.Builder().url(url.newBuilder().removeAllQueryParameters("token").build())
         .apply { if (api.token.isNotEmpty()) header("Authorization", "Bearer ${api.token}") }.build()
 }
+
+/** A report card's file (`card-files/<id>`): an id the server made, never a path. */
+private val CARD_FILE_ROUTE = Regex("card-files/[0-9a-f]{32}")
+
+private fun isCardFileRoute(route: String) = CARD_FILE_ROUTE.matches(route)
+
+/**
+ * Whether [request] is for a card file, which the server answers with HTTP Range (`rangeFileResponse`):
+ * a seek in an 83 MB clip is then one small request rather than the whole file again.
+ */
+internal fun isCardFileRequest(api: ApiClient, request: Request): Boolean =
+    isCardFileRoute(request.url.encodedPath.removePrefix(api.baseUrl.encodedPath.trimEnd('/') + "/api/"))
 
 /** Kept separate for a wire test. OkHttpDataSource skips locally on a 200 response to a seek. */
 internal class WholeMediaResponse : Interceptor {
@@ -35,6 +47,21 @@ internal val mediaHttp: OkHttpClient = OkHttpClient.Builder()
     .readTimeout(30, TimeUnit.SECONDS)
     .addInterceptor(WholeMediaResponse())
     .build()
+
+/** Card files keep the player's Range; only the encoding is held to the bytes as stored. */
+internal class IdentityMediaResponse : Interceptor {
+    override fun intercept(chain: Interceptor.Chain) = chain.proceed(chain.request().newBuilder()
+        .removeHeader("Accept-Encoding").header("Accept-Encoding", "identity").build())
+}
+
+internal val rangeMediaHttp: OkHttpClient = OkHttpClient.Builder()
+    .followRedirects(false).followSslRedirects(false)
+    .readTimeout(30, TimeUnit.SECONDS)
+    .addInterceptor(IdentityMediaResponse())
+    .build()
+
+/** The transport for [request]: Range for a card file, the whole-file compatibility one otherwise. */
+internal fun mediaHttpFor(api: ApiClient, request: Request): OkHttpClient = if (isCardFileRequest(api, request)) rangeMediaHttp else mediaHttp
 
 internal fun mediaStatus(error: Throwable): Int? {
     var cause: Throwable? = error

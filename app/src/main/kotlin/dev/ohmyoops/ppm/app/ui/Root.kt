@@ -258,6 +258,8 @@ fun PpmRoot(model: AppModel, beforeIme: (android.view.KeyEvent) -> Unit = {}) {
                 model.agentSheet?.let { AgentSessionSheet(model, it) }
                 model.tasks.peek?.let { key(it.id) { dev.ohmyoops.ppm.app.ui.tasks.TaskPeekHost(model, it) } }
                 dev.ohmyoops.ppm.app.ui.tasks.TaskConfirmHost(model)
+                // A report card file full screen (a card's Open, or a `ppm://…/card-file/<id>` link).
+                dev.ohmyoops.ppm.app.ui.assistant.CardFileViewerHost(model)
                 model.paletteQuery?.let { CommandPalette(model, it, model::closePalette) }
                 if (mobile && model.cloudShareOpen) {
                     BottomSheet(onDismiss = { model.cloudShareOpen = false }) {

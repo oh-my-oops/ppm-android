@@ -99,7 +99,7 @@ internal class NativeMediaPlayer(
             next.setPlaybackSpeed(speed)
             next.volume = volume
             texture?.let(next::setVideoTextureView)
-            val factory = OkHttpDataSource.Factory(mediaHttp).setDefaultRequestProperties(request.headers.toMap())
+            val factory = OkHttpDataSource.Factory(mediaHttpFor(api, request)).setDefaultRequestProperties(request.headers.toMap())
             val media = ProgressiveMediaSource.Factory(factory).setLoadErrorHandlingPolicy(NoRetryOnHttpError())
                 .createMediaSource(MediaItem.fromUri(request.url.toString()))
             next.setMediaSource(media, (playback.initialPositionSeconds * 1000).toLong())

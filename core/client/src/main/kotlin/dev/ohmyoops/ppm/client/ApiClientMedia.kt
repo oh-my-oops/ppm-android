@@ -11,13 +11,17 @@ import java.util.UUID
 fun ApiClient.rawMediaUrl(project: String?, path: String): HttpUrl =
     url("${mediaPrefix(project, path)}/raw", mediaQuery(path))
 
-/** The player GET opens the live fMP4 stream. Never preflight it with a second GET. */
-fun ApiClient.transcodeMediaUrl(project: String?, path: String, startSeconds: Double = 0.0, sessionId: String): HttpUrl {
+/**
+ * The player GET opens the live fMP4 stream. Never preflight it with a second GET. [smooth] holds it to
+ * ~4 Mbit/s (`quality=smooth`, the File Explorer's Smooth); a server from before that ignores it.
+ */
+fun ApiClient.transcodeMediaUrl(project: String?, path: String, startSeconds: Double = 0.0, sessionId: String, smooth: Boolean = false): HttpUrl {
     require(startSeconds.isFinite() && startSeconds >= 0) { "Transcode start must be finite and non-negative." }
     requireValidMediaSessionId(sessionId)
     val query = mutableListOf("path" to path)
     if (startSeconds > 0) query += "start" to String.format(Locale.ROOT, "%.3f", startSeconds)
     query += "sid" to sessionId
+    if (smooth) query += "quality" to "smooth"
     if (token.isNotEmpty()) query += "token" to token
     return url("${mediaPrefix(project, path)}/transcode", query)
 }
