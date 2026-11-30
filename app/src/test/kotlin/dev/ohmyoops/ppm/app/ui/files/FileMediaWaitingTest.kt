@@ -9,6 +9,8 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
 import dev.ohmyoops.ppm.app.AppModel
@@ -41,7 +43,8 @@ import java.util.concurrent.TimeUnit
 /**
  * A video waiting for its stream, opened through the file tab with the real ExoPlayer against a
  * server that holds the stream back: the web's spinner is in the middle of the stage, above the
- * controls, and takes no touch (`pointer-events-none`), so a tap on it still plays or pauses.
+ * controls, and takes no touch (`pointer-events-none`), so a mouse click on it still plays or pauses.
+ * A touch tap on the picture does neither (web 5f345b46d: the control bar's buttons do it on a touch screen).
  * Drawn for real (native graphics, 3 pixels to the dp); the spinner's own timing and look are in
  * [VideoWaitingSpinnerTest].
  *
@@ -132,16 +135,30 @@ class FileMediaWaitingTest {
         assertEquals("centred down the stage", (rows.last + 1) / 2.0, (box[1] + box[3]) / 2.0, 8.0)
     }
 
+    @OptIn(ExperimentalTestApi::class)
     @Test
-    fun `a tap on the spinner goes through to the video and pauses it`() {
+    fun `a click on the spinner goes through to the video and pauses it`() {
         showWaiting()
         assertEquals("the video is wanted playing", 1, describedAs("Pause"))
         val image = picture()
         val box = image.inkBox(stage(image))!!
 
-        compose.onRoot().performTouchInput { click(Offset((box[0] + box[2]) / 2f, (box[1] + box[3]) / 2f)) }
+        compose.onRoot().performMouseInput { click(Offset((box[0] + box[2]) / 2f, (box[1] + box[3]) / 2f)) }
 
         compose.waitUntil(10_000) { compose.waitForIdle(); describedAs("Play") == 1 }
-        assertEquals("the tap was taken by the spinner", 0, describedAs("Pause"))
+        assertEquals("the click was taken by the spinner", 0, describedAs("Pause"))
+    }
+
+    @Test
+    fun `a touch tap on the picture leaves it playing, as the web's player does`() {
+        showWaiting()
+        val image = picture()
+        val box = image.inkBox(stage(image))!!
+
+        compose.onRoot().performTouchInput { click(Offset((box[0] + box[2]) / 2f, (box[1] + box[3]) / 2f)) }
+        compose.waitForIdle()
+
+        assertEquals("a tap is not a pause", 1, describedAs("Pause"))
+        assertEquals(0, describedAs("Play"))
     }
 }

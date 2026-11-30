@@ -122,6 +122,27 @@ internal class PdfPages private constructor(private val file: File, private val 
     }
 
     companion object {
+        /** Where a PDF being drawn is kept while it is open. */
+        fun cacheDir(cache: File): File = File(cache, "pdf-render").apply { mkdirs() }
+
+        /**
+         * Worker thread only. Pages from a PDF already on disk (a card file streamed there, never held whole in
+         * memory); [file] is theirs from now on, deleted when they close, or at once if it does not open.
+         */
+        fun openFile(file: File): PdfPages {
+            var descriptor: ParcelFileDescriptor? = null
+            var renderer: PdfRenderer? = null
+            try {
+                descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+                renderer = PdfRenderer(descriptor)
+                return PdfPages(file, renderer)
+            } catch (error: Throwable) {
+                if (renderer != null) renderer.close() else descriptor?.close()
+                file.delete()
+                throw error
+            }
+        }
+
         /** Worker thread only. Every failed constructor releases both descriptor and cache file. */
         fun open(cache: File, bytes: ByteArray): PdfPages {
             val dir = File(cache, "pdf-render").apply { mkdirs() }

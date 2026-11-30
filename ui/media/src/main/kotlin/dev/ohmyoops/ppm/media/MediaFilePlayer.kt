@@ -23,6 +23,8 @@ import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -43,6 +45,9 @@ import kotlinx.coroutines.delay
  * A file that cannot be played ([mediaFailure]) is drawn by [failure], given what Retry does: in
  * place of the player, or over the video's area for a transcode that stopped, the controls still
  * under it. A video being probed is a spinner alone, as the web shows it.
+ *
+ * [smooth] asks for the smooth copy (Original / Smooth, `MediaPlaybackController.setSmooth`), and
+ * [toolbar] is a bar drawn above the player from its state (the File Explorer's toggle), never in full screen.
  */
 @Composable
 fun MediaFilePlayer(
@@ -50,20 +55,24 @@ fun MediaFilePlayer(
     source: MediaSource,
     modifier: Modifier = Modifier,
     visible: Boolean = true,
+    smooth: Boolean = false,
+    toolbar: (@Composable (MediaPlaybackState) -> Unit)? = null,
     failure: @Composable (MediaFailure, onRetry: () -> Unit) -> Unit,
 ) {
-    key(api, source) { MediaOwner(api, source, modifier, visible, failure) }
+    key(api, source) { MediaOwner(api, source, modifier, visible, smooth, toolbar, failure) }
 }
 
 @Composable
 private fun MediaOwner(
-    api: ApiClient, source: MediaSource, modifier: Modifier, visible: Boolean,
+    api: ApiClient, source: MediaSource, modifier: Modifier, visible: Boolean, smooth: Boolean,
+    toolbar: (@Composable (MediaPlaybackState) -> Unit)?,
     failure: @Composable (MediaFailure, onRetry: () -> Unit) -> Unit,
 ) {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val controller = remember { MediaPlaybackController(api, scope).apply { setSource(source) } }
+    val controller = remember { MediaPlaybackController(api, scope).apply { setSmooth(smooth); setSource(source) } }
+    SideEffect { controller.setSmooth(smooth) }
     val native = remember { NativeMediaPlayer(context, api, controller, scope) }
     val state by controller.state.collectAsState()
     var speed by remember { mutableFloatStateOf(1f) }
@@ -129,9 +138,16 @@ private fun MediaOwner(
             action, { volume = volume.slider(it) }, { speed = it }, { transform = it }, onScrub, onSeek,
             { controller.retry() }, failure)
     }
-    Box(modifier) {
-        if (!fullscreen) content(Modifier.fillMaxSize())
-        else Box(Modifier.fillMaxSize().background(Color.Black))
+    val area: @Composable (Modifier) -> Unit = { m ->
+        Box(m) {
+            if (!fullscreen) content(Modifier.fillMaxSize())
+            else Box(Modifier.fillMaxSize().background(Color.Black))
+        }
+    }
+    if (toolbar == null) area(modifier)
+    else Column(modifier) {
+        toolbar(state)
+        area(Modifier.weight(1f).fillMaxWidth())
     }
     if (fullscreen) Dialog(onDismissRequest = { fullscreen = false },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
@@ -192,9 +208,19 @@ private fun MediaContent(
                         scaleX = if (transform.flipH) -1f else 1f
                         scaleY = if (transform.flipV) -1f else 1f
                     }, update = { native.attach(it) }, onRelease = { native.detach(it) })
+                // A mouse click on the picture plays or pauses and a double click goes full screen; a tap does
+                // neither (video-player.tsx: on a touch screen the control bar's buttons do it).
+                var lastPointer by remember { mutableStateOf(PointerType.Mouse) }
                 Box(Modifier.fillMaxSize().pointerInput(Unit) {
-                    detectTapGestures(onTap = { focus.requestFocus(); action(MediaAction.Play) },
-                        onDoubleTap = { focus.requestFocus(); action(MediaAction.Fullscreen) })
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            event.changes.firstOrNull { it.pressed && !it.previousPressed }?.let { lastPointer = it.type }
+                        }
+                    }
+                }.pointerInput(Unit) {
+                    detectTapGestures(onTap = { focus.requestFocus(); if (lastPointer == PointerType.Mouse) action(MediaAction.Play) },
+                        onDoubleTap = { focus.requestFocus(); if (lastPointer == PointerType.Mouse) action(MediaAction.Fullscreen) })
                 })
             } else Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 // audio-preview.tsx: `flex flex-col items-center gap-4 p-4`, a `size-16 text-text-subtle` note over the file's name, never its tags.

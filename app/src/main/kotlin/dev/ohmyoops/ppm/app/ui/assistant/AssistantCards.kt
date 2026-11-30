@@ -478,6 +478,7 @@ fun DecisionCardView(model: AppModel, card: AssistantCard) {
         CardTitle(card.title)
         if (card.body.isNotEmpty()) CardText(card.body, fold = card.status != "open")
         CardImages(model, card.payload.images)
+        CardFiles(model, card.payload.files)
         if (options.isNotEmpty()) {
             CardChoices(options, pressable = open && card.okOffered, chosenId = card.answer?.choice?.id, disabled = action.busy) { id -> action.run { store?.choose(card, id) } }
             if (!card.okOffered && open) Subtle("These choices are too long or hold a hidden value, so they cannot be pressed here. Answer with Reply, or open the manager chat.")
@@ -733,6 +734,7 @@ fun OutcomeCardView(model: AppModel, card: AssistantCard) {
             }
         }
         CardImages(model, card.payload.images)
+        CardFiles(model, card.payload.files)
         if (card.payload.taskChangesMore > 0) Subtle("…and ${card.payload.taskChangesMore} more: see each task's History in PPM.")
         if (card.payload.detected) Subtle("Seen by PPM: the manager chat has not reported on it.")
     }

@@ -169,6 +169,8 @@ data class CardPayload(
     val projects: List<DigestProject> = emptyList(),
     val resurfaced: List<Triple<String, String, String>> = emptyList(),
     val images: List<CardImage> = emptyList(),
+    /** Report cards: files from the manager's disk (`report_to_assistant { files }`); none from an older server. */
+    val files: List<CardFile> = emptyList(),
     val subagent: Boolean = false,
     val urgentCapped: Boolean = false,
     val requestId: String? = null,
@@ -243,6 +245,7 @@ data class CardPayload(
                     val id = i["id"].string ?: return@mapNotNull null
                     CardImage(id, i["designTitle"].string.orEmpty(), i["file"].string.orEmpty(), i["label"].string.orEmpty())
                 },
+                files = CardFile.listFrom(json["files"]),
                 subagent = json["subagent"].bool ?: false,
                 urgentCapped = json["urgentCapped"].bool ?: false,
                 requestId = json["requestId"].string,

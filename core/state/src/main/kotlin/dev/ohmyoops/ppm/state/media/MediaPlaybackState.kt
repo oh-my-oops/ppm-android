@@ -4,7 +4,16 @@ import dev.ohmyoops.ppm.protocol.MediaProbeInfo
 import okhttp3.HttpUrl
 
 enum class MediaKind { VIDEO, AUDIO }
-data class MediaSource(val project: String?, val path: String, val kind: MediaKind = MediaKind.VIDEO)
+/**
+ * A file to play. [cardFileId] names a report card's file (`/api/card-files/<id>`) instead of a
+ * project or host path; [path] is then only its name.
+ */
+data class MediaSource(val project: String?, val path: String, val kind: MediaKind = MediaKind.VIDEO, val cardFileId: String? = null) {
+    companion object {
+        /** A card's video: always played as it is (or as its smooth copy), never probed or transcoded. */
+        fun cardFile(id: String, name: String) = MediaSource(null, name, MediaKind.VIDEO, cardFileId = id)
+    }
+}
 enum class MediaMode { IDLE, NATIVE, PROBING, TRANSCODE, UNSUPPORTED }
 enum class MediaPreload { METADATA, AUTO }
 
@@ -44,6 +53,12 @@ data class MediaPlaybackState(
     val waiting: Boolean = false,
     val error: MediaPlaybackError? = null,
     val cleanupError: MediaCleanupError? = null,
+    /** Original / Smooth: whether this player was asked for the smooth copy (it plays only once there is one). */
+    val smooth: Boolean = false,
+    /** For a project or host file: whether the server can make the smooth stream. */
+    val smoothProbe: SmoothProbe = SmoothProbe.NOT_ASKED,
+    /** A video in a native container the device could not decode, now played transcoded with no choice of copy. */
+    val nativeFallback: Boolean = false,
 ) {
     val progress: Double? get() = durationSeconds?.takeIf { it > 0 }?.let { (positionSeconds / it).coerceIn(0.0, 1.0) }
 }
