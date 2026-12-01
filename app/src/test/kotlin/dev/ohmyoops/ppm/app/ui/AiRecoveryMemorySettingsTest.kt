@@ -92,7 +92,7 @@ class AiRecoveryMemorySettingsTest {
         composeRule.onNodeWithText("Recover lost Claude chats").assertExists()
         assertEquals("7.5", text("phone-ai-memory-warn"))
         assertEquals("unset reads as the default", "10", text("phone-ai-memory-block"))
-        assertEquals("60", text("phone-ai-idle-cli-release"))
+        assertEquals("10", text("phone-ai-idle-cli-release"))
 
         composeRule.onNodeWithTag("phone-ai-resume-recovery").performScrollTo().performClick()
         composeRule.waitUntil(5_000) { sent().size == 1 }

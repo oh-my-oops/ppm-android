@@ -69,7 +69,7 @@ class SessionRecoveryTest {
         val unset = AiSettings.from(json("""{"providers":{}}"""))!!
         assertEquals(15.0, MemoryGuardSettings.current(unset, MemoryGuardSettings.warn), 0.0)
         assertEquals(10.0, MemoryGuardSettings.current(unset, MemoryGuardSettings.block), 0.0)
-        assertEquals(60.0, MemoryGuardSettings.current(unset, MemoryGuardSettings.idleRelease), 0.0)
+        assertEquals("a quiet chat is released after 10 minutes by default", 10.0, MemoryGuardSettings.current(unset, MemoryGuardSettings.idleRelease), 0.0)
         val saved = AiSettings.from(json("""{"providers":{},"memory_warn_free_gb":7.5,"memory_block_free_gb":0.3,"idle_cli_release_minutes":0}"""))!!
         assertEquals(7.5, MemoryGuardSettings.current(saved, MemoryGuardSettings.warn), 0.0)
         // Not a half: invalid, so the default.

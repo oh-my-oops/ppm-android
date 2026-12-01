@@ -27,8 +27,11 @@ class ToolSwitchesTest {
         // Card withdrawal: on from the start, with no feature question (web 40bddac8d).
         assertEquals(listOf("report_withdraw"), group("Cards"))
         assertTrue(isPpmToolEnabled(emptyMap(), "report_withdraw"))
+        // Waiting for memory: on from the start too, in a group of its own (web 68778abce).
+        assertEquals(listOf("memory_wait"), group("Waiting for memory"))
+        assertTrue(isPpmToolEnabled(emptyMap(), "memory_wait"))
         assertEquals(
-            listOf("Tabs", "Terminal", "Session history", "Database", "Session collaboration", "Schedules", "Tasks", "Vault", "Cards", "Spec mode", "Journal", "Memory"),
+            listOf("Tabs", "Terminal", "Session history", "Database", "Session collaboration", "Schedules", "Tasks", "Vault", "Cards", "Waiting for memory", "Spec mode", "Journal", "Memory"),
             PPM_TOOL_GROUPS.map { it.title },
         )
     }

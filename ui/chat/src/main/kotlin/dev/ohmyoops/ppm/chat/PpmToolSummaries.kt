@@ -602,6 +602,35 @@ private fun openFileBrowser(ctx: PpmToolContext): PpmToolSummary {
     return PpmToolSummary(labelFor(ctx, "Open file browser", "Opened file browser"), shown?.let { oneLine(it, 80) })
 }
 
+/** A number of GB as the card shows it, JavaScript's `${Math.round(v * 10) / 10} GB`: `12 GB`, `10.4 GB`. */
+private fun gbText(v: JsonElement?): String? {
+    val d = (v as? JsonPrimitive)?.takeIf { !it.isString && it !is JsonNull }?.doubleOrNull ?: return null
+    if (!d.isFinite() || d < 0) return null
+    val tenths = Math.floor(d * 10 + 0.5) / 10
+    return (if (tenths == Math.floor(tenths) && tenths < 9e15) tenths.toLong().toString() else tenths.toString()) + " GB"
+}
+
+/**
+ * `memory_wait` (`collab-memory-wait.ts`): how much free memory the chat waits for and how much
+ * there is now, from the answer; the amount asked while it runs or when it was refused.
+ */
+private fun memoryWait(ctx: PpmToolContext): PpmToolSummary {
+    val answer = if (ctx.ok) jsonAnswer(ctx.text) else null
+    val asked = gbText(ctx.args["free_gb"])
+    val now = gbText(answer?.get("free_now_gb"))
+    return when (str(answer?.get("status"))) {
+        "waiting" -> PpmToolSummary("Waiting for memory", joinParts(asked?.let { "wake at $it free" }, now?.let { "$it now" }))
+        "free_now" -> PpmToolSummary("Memory already free", joinParts(now?.let { "$it free" }, asked?.let { "asked $it" }))
+        "cancelled" -> PpmToolSummary("Memory wait cancelled")
+        "not_waiting" -> PpmToolSummary("No memory wait to cancel")
+        // `free_gb: 0` is a cancel: no amount to show.
+        else -> PpmToolSummary(
+            labelFor(ctx, "Wait for memory", "Waited for memory"),
+            asked?.takeIf { (ctx.args["free_gb"] as? JsonPrimitive)?.doubleOrNull != 0.0 }?.let { "$it free" },
+        )
+    }
+}
+
 internal fun sessionToolSummary(ctx: PpmToolContext): PpmToolSummary? = when (ctx.tool) {
     "search_sessions" -> searchSessions(ctx)
     "list_session_turns" -> listTurns(ctx)
@@ -609,5 +638,6 @@ internal fun sessionToolSummary(ctx: PpmToolContext): PpmToolSummary? = when (ct
     "report_to_assistant" -> report(ctx)
     "ui_open_file_browser" -> openFileBrowser(ctx)
     "report_withdraw" -> withdraw(ctx)
+    "memory_wait" -> memoryWait(ctx)
     else -> if (ctx.tool.startsWith("session_schedule_")) schedule(ctx) else null
 }
