@@ -197,7 +197,7 @@ fun ChatTranscriptView(
     val built = remember(timeline, state.items) { timeline?.build?.invoke(state.items) }
     val hasExtension = built != null && built.items.isNotEmpty()
     Box(modifier.fillMaxSize()) {
-      CompositionLocalProvider(LocalTurnLinkContext provides turnLinks) {
+      CompositionLocalProvider(LocalTurnLinkContext provides turnLinks, LocalAiApprovedMarks provides state.aiApproved) {
         when {
             // A new chat has nothing to load until its first message makes the session.
             state.sessionId != null && !state.hasLoadedHistory && state.items.isEmpty() && state.historyError == null ->

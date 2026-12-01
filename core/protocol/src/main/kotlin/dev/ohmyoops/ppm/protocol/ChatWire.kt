@@ -187,6 +187,8 @@ data class SessionStateFrame(
     val streamSeq: Int? = null,
     /** The server's clock (epoch ms) when it sent this (`noteServerTime`); null from an older server. */
     val serverTime: Long? = null,
+    /** The calls Smart's judge let run, read back from the session trace; null when this greeting does not carry them. */
+    val aiApproved: List<AiApprovedMark>? = null,
 )
 
 /** A sent message's turn (`turn_started`): the client id it was sent under, and the turn it opened or joined. */
@@ -290,6 +292,12 @@ sealed interface ChatFrame {
     /** The git worktree the chat's CLI works in (`session_worktree`): once it made one, and to every client that connects after. */
     data class WorktreeChanged(val worktree: SessionWorktree) : ChatFrame
 
+    /**
+     * The chat's mode was changed from outside this tab (`permission_mode_changed`: the PPM Assistant,
+     * a manager chat, `ppm chat mode`): the tab takes it over, so its next message does not undo it.
+     */
+    data class PermissionModeChanged(val mode: String) : ChatFrame
+
     companion object {
         /** A list of server names; anything but an array is none (`Array.isArray(list) ? list : []`). */
         private fun names(json: JsonElement?): List<String> = json.array.orEmpty().mapNotNull { it.string }
@@ -315,6 +323,7 @@ sealed interface ChatFrame {
                         turnBindings = TurnBinding.list(json["turnBindings"]),
                         streamSeq = seq,
                         serverTime = json["serverTime"].long?.takeIf { it > 0 },
+                        aiApproved = if ((json as? JsonObject)?.containsKey("aiApproved") == true) AiApprovedMark.list(json["aiApproved"]) else null,
                         effortStatus = if ((json as? JsonObject)?.containsKey("effortStatus") == true) {
                             Reported.Value(EffortStatusReport.from(json["effortStatus"]))
                         } else {
@@ -363,6 +372,7 @@ sealed interface ChatFrame {
                 "background_tasks" -> BackgroundTasks(LiveBackgroundTask.list(json["tasks"]))
                 "prompt_suggestion" -> json["suggestion"].string?.let(::PromptSuggestion) ?: Event(ChatEvent.from(json), seq)
                 "session_worktree" -> SessionWorktree.from(json["worktree"])?.let(::WorktreeChanged) ?: Event(ChatEvent.from(json), seq)
+                "permission_mode_changed" -> json["mode"].string?.takeIf { it.isNotEmpty() }?.let(::PermissionModeChanged) ?: Event(ChatEvent.from(json), seq)
                 else -> Event(ChatEvent.from(json), seq)
             }
         }

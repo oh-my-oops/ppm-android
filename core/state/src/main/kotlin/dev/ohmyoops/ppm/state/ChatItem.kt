@@ -1,5 +1,6 @@
 package dev.ohmyoops.ppm.state
 
+import dev.ohmyoops.ppm.protocol.AiApprovedMark
 import dev.ohmyoops.ppm.protocol.ChatEvent
 import dev.ohmyoops.ppm.protocol.Compaction
 import dev.ohmyoops.ppm.protocol.HistoryMessage
@@ -28,6 +29,12 @@ data class ToolBlock(
     val bgStatus: String? = null,
     /** Agent/Task only: what the card keeps of its subagent's events, for its session window. */
     val children: AgentChildren? = null,
+    /**
+     * Smart's judge let this call run, as a live `auto_approved` without the call's id was guessed to
+     * belong to it (the newest call of that tool not yet marked). A mark by the call's own id
+     * ([ChatState.aiApproved]) wins over it.
+     */
+    val aiApproved: AiApprovedMark? = null,
 ) {
     val steps: Int get() = progress?.total ?: 0
     val lastStep: String? get() = progress?.lastStep
@@ -195,11 +202,27 @@ class TurnBuilder(
             }
             is ChatEvent.AccountRetry -> list += ChatBlock.Retry(event.reason ?: "Auth failed", event.accountLabel ?: "another account")
             is ChatEvent.SessionRecovered -> list += ChatBlock.Recovered(event)
-            is ChatEvent.AutoApproved -> list += ChatBlock.AutoApproved(event.label, event.ruleId)
+            is ChatEvent.AutoApproved -> if (!markApproved(event)) list += ChatBlock.AutoApproved(event.label, event.ruleId)
             is ChatEvent.SubagentStatus -> setBgStatus(event.toolUseId, event.status)
             is ChatEvent.Done, is ChatEvent.SessionMigrated, is ChatEvent.StatusUpdate, is ChatEvent.AccountInfo, is ChatEvent.BashOutput,
             is ChatEvent.TeamDetected, is ChatEvent.TeamInbox, is ChatEvent.Other -> Unit
         }
+    }
+
+    /**
+     * Smart's judge let a call run: a mark on that call's card rather than a line of its own, on the
+     * call it names, else the newest call of that tool the turn has not marked yet. False for a rule's approval, or when no
+     * card of the turn is that call, which then gets the line.
+     */
+    private fun markApproved(event: ChatEvent.AutoApproved): Boolean {
+        if (!event.byJudge) return false
+        // The call the server pinned it to when it could tell, else the web's guess.
+        val index = event.toolUseId?.let { toolIndex[it] }?.takeIf { (list[it] as? ChatBlock.Tool)?.tool?.name == event.tool } ?: list.indexOfLast { it is ChatBlock.Tool && it.tool.requestId == null && it.tool.name == event.tool && it.tool.aiApproved == null }
+        if (index < 0) return false
+        val block = (list[index] as ChatBlock.Tool).tool
+        val mark = AiApprovedMark(event.toolUseId ?: block.toolUseId ?: event.requestId, event.tool, event.reason ?: event.label, event.requestId)
+        list[index] = ChatBlock.Tool(block.copy(aiApproved = mark))
+        return true
     }
 
     /** This turn's own call [toolUseId] while it still waits for its result, or null. */

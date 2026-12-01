@@ -56,7 +56,7 @@ data class PpmToolSummary(
 data class PpmToolJournalLink(val day: String, val project: String? = null)
 
 /** The icon family a PPM tool's chip shows. */
-enum class PpmToolIcon { TASK, SEARCH, TURNS, SCHEDULE, REPORT, ASSISTANT, DESIGN, JOURNAL, SPEC, ORG, TOOL }
+enum class PpmToolIcon { TASK, SEARCH, TURNS, SCHEDULE, REPORT, ASSISTANT, DESIGN, JOURNAL, SPEC, ORG, MODE, TOOL }
 
 /** Each server under Claude's name (hyphen) and Codex's (underscore: a hyphen is not safe in its config key). */
 private val SERVERS = mapOf(
@@ -165,6 +165,7 @@ fun ppmToolIcon(toolName: String): PpmToolIcon? {
         t.startsWith("journal_") || t == "work_stats" -> PpmToolIcon.JOURNAL
         t.startsWith("manager_spec_") -> PpmToolIcon.SPEC
         t.startsWith("org_") -> PpmToolIcon.ORG
+        t == "session_set_mode" -> PpmToolIcon.MODE
         name.server == PpmToolServer.DESIGN || t.startsWith("design_") -> PpmToolIcon.DESIGN
         name.server == PpmToolServer.ASSISTANT -> PpmToolIcon.ASSISTANT
         else -> PpmToolIcon.TOOL
@@ -602,6 +603,44 @@ private fun openFileBrowser(ctx: PpmToolContext): PpmToolSummary {
     return PpmToolSummary(labelFor(ctx, "Open file browser", "Opened file browser"), shown?.let { oneLine(it, 80) })
 }
 
+/** How `session_set_mode`'s line names a mode (`MODE_NAMES`). */
+private val MODE_NAMES = mapOf("plan" to "Plan", "default" to "Ask", "acceptEdits" to "Smart", "bypassPermissions" to "Bypass")
+
+private fun modeName(mode: String?): String? = mode?.let { MODE_NAMES[it] ?: it }
+
+/**
+ * `session_set_mode`: which chat, from which mode to which, from the answer; what was asked while it
+ * runs, or when it was refused or denied. The Open button opens the chat it changed.
+ */
+private fun setMode(ctx: PpmToolContext): PpmToolSummary {
+    val answer = jsonAnswer(ctx.text)
+    fun flag(key: String): Boolean? = (answer?.get(key) as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toBooleanStrictOrNull()
+    val sessionId = str(answer?.get("session_id")) ?: str(ctx.args["session_id"])
+    val providerId = str(answer?.get("provider"))
+    val title = str(answer?.get("title"))
+    val to = modeName(str(answer?.get("to")) ?: str(ctx.args["mode"]))
+    val from = modeName(str(answer?.get("from")))
+    val move = if (from != null && to != null && from != to) "$from → $to" else to?.let { "→ $it" }
+    val session = sessionId?.let { PpmToolSessionLink(it, providerId) }
+    if (ctx.ok && flag("changed") == false) {
+        return PpmToolSummary("Chat mode unchanged", joinParts(title?.let { oneLine(it, 60) }, to?.let { "already $it" }), session = session)
+    }
+    val refusal = answer?.get("refused") as? JsonPrimitive
+    val refusedTruthy = refusal != null && refusal !is JsonNull && refusal.content.isNotEmpty() && refusal.content != "false" && refusal.content != "0"
+    val refused = if (ctx.ok) null else if (refusal?.isString == true && refusal.content == "not_allowed") "not changed" else if (refusedTruthy) "refused" else null
+    return PpmToolSummary(
+        labelFor(ctx, "Change chat mode", "Changed chat mode"),
+        joinParts(
+            title?.let { oneLine(it, 60) }, move,
+            if (ctx.ok && flag("approved_by_user") == true) "you allowed it" else null,
+            if (ctx.ok && flag("bypass_allowed_for_project") == true) "Bypass allowed for this project" else null,
+            refused,
+        ),
+        badge = if (ctx.ok && str(answer?.get("takes_effect")) == "next_turn") "next turn" else null,
+        session = session,
+    )
+}
+
 internal fun sessionToolSummary(ctx: PpmToolContext): PpmToolSummary? = when (ctx.tool) {
     "search_sessions" -> searchSessions(ctx)
     "list_session_turns" -> listTurns(ctx)
@@ -609,5 +648,6 @@ internal fun sessionToolSummary(ctx: PpmToolContext): PpmToolSummary? = when (ct
     "report_to_assistant" -> report(ctx)
     "ui_open_file_browser" -> openFileBrowser(ctx)
     "report_withdraw" -> withdraw(ctx)
+    "session_set_mode" -> setMode(ctx)
     else -> if (ctx.tool.startsWith("session_schedule_")) schedule(ctx) else null
 }

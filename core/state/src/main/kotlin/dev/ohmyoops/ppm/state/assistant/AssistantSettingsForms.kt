@@ -201,7 +201,7 @@ fun managerTableRows(projects: List<String>, managers: List<ManagerChatSummary>)
 
 /** The modes a new manager chat may start in, as the composer chip names them. */
 val MANAGER_MODE_OPTIONS: List<Pair<String, String>> = listOf(
-    "plan" to "Plan", "default" to "Ask", "acceptEdits" to "Accept edits", "bypassPermissions" to "Bypass permissions",
+    "plan" to "Plan", "default" to "Ask", "acceptEdits" to "Smart", "bypassPermissions" to "Bypass permissions",
 )
 
 fun managerModeLabel(mode: String): String = MANAGER_MODE_OPTIONS.firstOrNull { it.first == mode }?.second ?: mode

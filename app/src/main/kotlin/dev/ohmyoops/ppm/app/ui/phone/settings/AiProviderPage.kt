@@ -119,9 +119,9 @@ val PhonePermissionModeOptions: List<PhoneSelectOption> = listOf(
     ),
     PhoneSelectOption(
         value = "acceptEdits",
-        label = "Edit automatically",
-        shortLabel = "Auto-edit",
-        subtitle = "Applies file edits automatically; asks before commands.",
+        label = "Smart (edits automatically)",
+        shortLabel = "Smart",
+        subtitle = "Edits automatically: reads and edits in the project run, a small AI decides the rest, and messages, production, deletes, money, secrets and permission changes always ask",
     ),
     PhoneSelectOption(
         value = "plan",

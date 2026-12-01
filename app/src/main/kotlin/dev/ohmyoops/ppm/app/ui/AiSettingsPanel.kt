@@ -109,7 +109,7 @@ internal fun effortSelectOptions(
 private val PermissionModeOptions = listOf(
     SelectOption("bypassPermissions", "Bypass permissions (default)"),
     SelectOption("default", "Ask before edits"),
-    SelectOption("acceptEdits", "Edit automatically"),
+    SelectOption("acceptEdits", "Smart (edits automatically)"),
     SelectOption("plan", "Plan mode"),
 )
 

@@ -5,7 +5,10 @@ import dev.ohmyoops.ppm.protocol.ModelOption
 /** When Claude asks before acting (`mode-selector.tsx`), in the order Shift+Tab steps through. */
 enum class PermissionMode(val value: String, val label: String, val shortLabel: String, val detail: String) {
     DEFAULT("default", "Ask before edits", "Ask", "Claude will ask for approval before making each edit"),
-    ACCEPT_EDITS("acceptEdits", "Edit automatically", "Auto-edit", "Claude will edit files without asking first"),
+    ACCEPT_EDITS(
+        "acceptEdits", "Smart", "Smart",
+        "Edits automatically: reads and edits in the project run, a small AI decides the rest, and messages, production, deletes, money, secrets and permission changes always ask",
+    ),
     PLAN("plan", "Plan mode", "Plan", "Claude will present a plan before editing"),
     BYPASS_PERMISSIONS("bypassPermissions", "Bypass permissions", "Bypass", "Claude will not ask before running commands"),
     ;

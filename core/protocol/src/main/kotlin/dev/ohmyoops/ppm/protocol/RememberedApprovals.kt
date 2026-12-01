@@ -41,11 +41,17 @@ data class RememberedApprovalRule(
 }
 
 /** `GET /api/approval-rules`. */
-data class RememberedApprovalsState(val enabled: Boolean, val rules: List<RememberedApprovalRule>) {
+data class RememberedApprovalsState(
+    val enabled: Boolean,
+    val rules: List<RememberedApprovalRule>,
+    /** "Always-ask limits also in Bypass": off, Bypass runs every tool with no card. Null from a server without the switch. */
+    val hardLimitsInBypass: Boolean? = null,
+) {
     companion object {
         fun from(json: JsonElement?) = RememberedApprovalsState(
             enabled = json["enabled"].bool ?: false,
             rules = json["rules"].array.orEmpty().mapNotNull(RememberedApprovalRule::from),
+            hardLimitsInBypass = json["hardLimitsInBypass"].bool,
         )
     }
 }

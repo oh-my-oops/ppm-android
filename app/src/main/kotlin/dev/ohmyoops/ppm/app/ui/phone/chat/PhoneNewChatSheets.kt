@@ -102,8 +102,8 @@ data class PhonePermissionModeOption(
             ),
             PhonePermissionModeOption(
                 id = "acceptEdits",
-                title = "Edit automatically",
-                description = "Applies file edits automatically; still asks before running shell commands.",
+                title = "Smart",
+                description = "Edits automatically: reads and edits in the project run, a small AI decides the rest, and messages, production, deletes, money, secrets and permission changes always ask",
             ),
             PhonePermissionModeOption(
                 id = "plan",
@@ -769,7 +769,7 @@ fun PhoneModelEffortSheet(
 
 /**
  * Permission Modes bottom sheet on phone (Phone 1 Section 1 A4, Note 68):
- * 4 radio cards (`Ask before edits`, `Edit automatically`, `Plan mode`, `Bypass permissions` in red)
+ * 4 radio cards (`Ask before edits`, `Smart`, `Plan mode`, `Bypass permissions` in red)
  * with descriptions always visible and keyboard shortcuts omitted.
  */
 @Composable

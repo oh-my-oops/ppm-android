@@ -5,6 +5,7 @@ import dev.ohmyoops.ppm.client.ChatClientId
 import dev.ohmyoops.ppm.client.SocketConnection
 import dev.ohmyoops.ppm.client.teamMessages
 import dev.ohmyoops.ppm.client.teams
+import dev.ohmyoops.ppm.protocol.AiApprovedMark
 import dev.ohmyoops.ppm.protocol.ApprovalRequest
 import dev.ohmyoops.ppm.protocol.BackgroundShell
 import dev.ohmyoops.ppm.protocol.ChatClientMessage
@@ -60,6 +61,8 @@ data class ChatState(
     val phase: SessionPhase = SessionPhase.IDLE,
     val pendingApproval: ApprovalRequest? = null,
     val turnStop: TurnStop? = null,
+    /** The calls Smart's judge let run, by tool call id: the "AI-approved" marks, kept across history reloads. */
+    val aiApproved: Map<String, AiApprovedMark> = emptyMap(),
     /** What each running shell call of the live turn has printed, by call. */
     val bashOutput: Map<String, BashPartial> = emptyMap(),
     val title: String? = null,
@@ -195,6 +198,9 @@ class ChatController(
 
     /** Hears what may need the user's attention: the app decides whether the chat is in front. */
     var onAttention: ((ChatAttention) -> Unit)? = null
+
+    /** Hears the chat's mode changed from outside this tab (`permission_mode_changed`); the tab takes it over. */
+    var onPermissionModeChanged: ((String) -> Unit)? = null
     var providerId: String = providerId
         private set
     var sessionId: String? = session?.id
@@ -570,6 +576,7 @@ class ChatController(
                 is ChatEffect.OpenTab -> openTab(effect.request)
                 is ChatEffect.AssistantUi -> answerAssistantUi(effect.request)
                 is ChatEffect.Attention -> onAttention?.invoke(effect.attention)
+                is ChatEffect.PermissionModeChanged -> onPermissionModeChanged?.invoke(effect.mode)
             }
         }
     }
@@ -742,6 +749,7 @@ class ChatController(
             phase = transcript.phase,
             pendingApproval = transcript.pendingApproval,
             turnStop = transcript.turnStop,
+            aiApproved = transcript.aiApproved,
             bashOutput = transcript.bashOutput,
             title = transcript.title,
             compacting = transcript.compacting,

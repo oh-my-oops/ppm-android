@@ -891,7 +891,7 @@ private fun BarChip(
 
 /**
  * `ModeChip` (`message-input.tsx`): shows the one-word [PermissionMode.shortLabel] ("Ask",
- * "Auto-edit", "Plan", "Bypass") on wide tablet, or icon-only when [narrow] or on phone.
+ * "Smart", "Plan", "Bypass") on wide tablet, or icon-only when [narrow] or on phone.
  * Its `title` and `aria-label` keep the full [PermissionMode.label].
  */
 @Composable
@@ -1688,7 +1688,7 @@ private fun ThinkingRow(on: Boolean, onToggle: () -> Unit) {
 val PermissionMode.icon: ProductIcon
     get() = when (this) {
         PermissionMode.DEFAULT -> ProductIcon.Hand
-        PermissionMode.ACCEPT_EDITS -> ProductIcon.Code
+        PermissionMode.ACCEPT_EDITS -> ProductIcon.Sparkles
         PermissionMode.PLAN -> ProductIcon.ClipboardList
         PermissionMode.BYPASS_PERMISSIONS -> ProductIcon.ShieldOff
     }

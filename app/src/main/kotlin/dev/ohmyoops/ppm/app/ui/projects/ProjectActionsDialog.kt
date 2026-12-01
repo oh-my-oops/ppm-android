@@ -53,6 +53,12 @@ internal fun ProjectActionsDialog(model: AppModel, project: ProjectInfo) {
     var selectedColor by remember { mutableStateOf(project.color ?: PROJECT_PALETTE[model.projects.indexOfFirst { it.name == project.name }.coerceAtLeast(0) % PROJECT_PALETTE.size]) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    // Permissions… replaces the menu with its own dialog, which closes the menu when it closes.
+    var permissionsMode by remember { mutableStateOf(false) }
+    if (permissionsMode) {
+        ProjectPermissionsDialog(model, project.name) { model.projectActions = null }
+        return
+    }
     fun update(work: suspend () -> ProjectInfo) {
         if (busy) return
         busy = true; error = null
@@ -166,6 +172,7 @@ internal fun ProjectActionsDialog(model: AppModel, project: ProjectInfo) {
                 try { picker.launch("image/*") } catch (failure: Exception) { error = failure.message }
             }
             if (project.image != null) ProjectAction("Remove Image", ProductIcon.Trash2) { update { api.removeProjectImage(project.name) } }
+            ProjectAction("Permissions…", ProductIcon.ShieldCheck) { permissionsMode = true }
             ProjectAction("Copy Path", ProductIcon.Copy) {
                 (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
                     .setPrimaryClip(ClipData.newPlainText("Project path", project.path))

@@ -35,6 +35,7 @@ import dev.ohmyoops.ppm.app.ui.SettingsToggleRow
 import dev.ohmyoops.ppm.chat.REMEMBER_SUGGEST_AFTER
 import dev.ohmyoops.ppm.client.rememberedApprovals
 import dev.ohmyoops.ppm.client.removeRememberedApproval
+import dev.ohmyoops.ppm.client.setHardLimitsInBypass
 import dev.ohmyoops.ppm.client.setRememberedApprovalsEnabled
 import dev.ohmyoops.ppm.design.LocalPpmMobile
 import dev.ohmyoops.ppm.design.LocalPpmTokens
@@ -139,6 +140,26 @@ fun RememberedApprovalsSection(model: AppModel) {
                     onCheckedChange = { on -> if (!busy && current != null) run { api.setRememberedApprovalsEnabled(on) } },
                     testTag = "remembered-approvals-switch",
                 )
+            }
+        }
+        // Smart's hard limits in Bypass (b3d65e4e6); a server without them sends no such field, and the switch stays away.
+        val inBypass = current?.hardLimitsInBypass
+        if (inBypass != null) {
+            Box(Modifier.fillMaxWidth().cssBorder(tokens.border.color, box).padding(horizontal = 16.dp, vertical = 10.dp).testTag("hard-limits-in-bypass")) {
+                Box(Modifier.alpha(if (busy) 0.6f else 1f)) {
+                    SettingsToggleRow(
+                        title = "Always-ask limits also in Bypass",
+                        subtitle = if (inBypass) {
+                            "On: in Bypass, messages to other people, production, hard-to-undo deletes, money, secrets and permission changes still ask. " +
+                                "Applies to a chat from its next start."
+                        } else {
+                            "Off: Bypass runs every tool with no card. The limits still ask in Smart and Ask."
+                        },
+                        checked = inBypass,
+                        onCheckedChange = { on -> if (!busy) run { api.setHardLimitsInBypass(on) } },
+                        testTag = "hard-limits-in-bypass-switch",
+                    )
+                }
             }
         }
         error?.let { BasicText(it, Modifier.testTag("remembered-approvals-error"), style = ppmText(13f).copy(color = tokens.error.color)) }

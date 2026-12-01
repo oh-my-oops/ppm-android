@@ -37,6 +37,8 @@ data class ApprovalRequest(
     val rule: ApprovalRule? = null,
     /** What "Allow & remember" would remember, worked out by the server; null when it offers nothing. */
     val remember: ApprovalRemember? = null,
+    /** The Smart hard limits the call hits, worked out by the server: why it asks whatever the chat's mode. */
+    val hardLimits: List<HardLimitHit> = emptyList(),
 ) {
     /** The questions of an `AskUserQuestion` request. */
     val questions: List<Question>
@@ -49,6 +51,7 @@ data class ApprovalRequest(
                 requestId, json["tool"].string ?: "unknown", json["input"] ?: JsonNull, json["approved"].bool,
                 ApprovalSummary.from(json["summary"]), ApprovalRule.from(json["rule"]),
                 ApprovalRemember.from(json["remember"]),
+                HardLimitHit.list(json["hardLimits"]),
             )
         }
     }
@@ -181,8 +184,23 @@ sealed interface ChatEvent {
      */
     data class SessionRecovered(val turns: Int, val omittedTurns: Int, val entries: List<ResumeHandoffEntry>) : ChatEvent
 
-    /** A rule the user made approved a request in place of a card (`remembered-approvals/`). */
-    data class AutoApproved(val requestId: String, val tool: String, val ruleId: String, val label: String) : ChatEvent
+    /**
+     * A rule the user made approved a request in place of a card (`remembered-approvals/`), or Smart's
+     * judge let a call run ([source] `judge`, its reason in [reason], the call it was for in [toolUseId]
+     * when PPM could tell): the chat marks that call "AI-approved" rather than writing a line.
+     */
+    data class AutoApproved(
+        val requestId: String,
+        val tool: String,
+        val ruleId: String,
+        val label: String,
+        val source: String? = null,
+        val reason: String? = null,
+        val toolUseId: String? = null,
+    ) : ChatEvent {
+        /** Smart's judge, not a rule: the only one the chat marks as "AI-approved". */
+        val byJudge: Boolean get() = source == "judge"
+    }
 
     /** Anything else (`team_updated`, …): nothing the chat shows. */
     data class Other(val type: String) : ChatEvent
@@ -208,7 +226,12 @@ sealed interface ChatEvent {
                 "error" -> Error(json["message"].string ?: "Unknown error", parent)
                 "done" -> Done(json["lastMessageUuid"].string, TurnUsage.from(json["usage"]), parent, json["contextWindowPct"].double?.let { Math.round(it).toInt() })
                 "auto_approved" -> json["label"].string?.takeIf { it.isNotEmpty() }
-                    ?.let { AutoApproved(json["requestId"].string.orEmpty(), json["tool"].string.orEmpty(), json["ruleId"].string.orEmpty(), it) }
+                    ?.let {
+                        AutoApproved(
+                            json["requestId"].string.orEmpty(), json["tool"].string.orEmpty(), json["ruleId"].string.orEmpty(), it,
+                            source = json["source"].string, reason = json["reason"].string, toolUseId = json["toolUseId"].string?.takeIf(String::isNotEmpty),
+                        )
+                    }
                     ?: Other(type)
                 "account_retry" -> AccountRetry(json["reason"].string, json["accountLabel"].string, json["accountId"].string)
                 "status_update" -> StatusUpdate(json["message"].string ?: "", json["accountLabel"].string)

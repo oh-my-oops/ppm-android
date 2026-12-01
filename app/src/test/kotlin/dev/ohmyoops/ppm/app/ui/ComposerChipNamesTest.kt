@@ -12,7 +12,7 @@ class ComposerChipNamesTest {
     @Test
     fun `the mode chip names the mode it shows, in every mode`() {
         assertEquals("Permission mode: Ask before edits", modeChipName(PermissionMode.DEFAULT))
-        assertEquals("Permission mode: Edit automatically", modeChipName(PermissionMode.ACCEPT_EDITS))
+        assertEquals("Permission mode: Smart", modeChipName(PermissionMode.ACCEPT_EDITS))
         assertEquals("Permission mode: Plan mode", modeChipName(PermissionMode.PLAN))
         assertEquals("Permission mode: Bypass permissions", modeChipName(PermissionMode.BYPASS_PERMISSIONS))
     }

@@ -30,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -277,6 +278,7 @@ private fun collabHeading(input: SessionCollabApprovalInput): String = when (inp
     is SessionCollabApprovalInput.Message -> "The Assistant wants to message a chat in ${input.projectName}"
     is SessionCollabApprovalInput.Browser -> "The AI wants to use PPM's web browser"
     is SessionCollabApprovalInput.SpecManager -> specManagerHeading(input)
+    is SessionCollabApprovalInput.Mode -> input.heading
 }
 
 /** How long a text is, as the card states it (`lengthLabel`). */
@@ -287,7 +289,7 @@ internal fun lengthLabel(text: String): String {
     return "${format.format(chars)} character${if (chars == 1) "" else "s"}" + (if (lines > 1) ", ${format.format(lines)} lines" else "")
 }
 
-private val MODE_LABELS = mapOf("plan" to "Plan", "default" to "Ask", "acceptEdits" to "Accept edits", "bypassPermissions" to "Bypass permissions")
+private val MODE_LABELS = mapOf("plan" to "Plan", "default" to "Ask", "acceptEdits" to "Smart", "bypassPermissions" to "Bypass permissions")
 
 internal fun modeLabel(mode: String) = MODE_LABELS[mode] ?: mode
 
@@ -375,6 +377,15 @@ private fun CollabApprovalBody(input: SessionCollabApprovalInput) {
                     style = xs.copy(color = tokens.text3.color),
                 )
             }
+            input.permissionMode?.let { RunsIn(it) }
+            input.moreRightsThanCreator?.let { creatorMode ->
+                BasicText(
+                    "More rights than the chat asking for it, which runs in ${modeLabel(creatorMode)} mode: " +
+                        "this project starts its chats in at least ${modeLabel(input.permissionMode.orEmpty())} mode.",
+                    Modifier.testTag("collab-more-rights"),
+                    xsMedium.copy(color = tokens.warning.color),
+                )
+            }
             if (input.task.isNotEmpty()) WholeText("The whole task", input.task)
         }
         is SessionCollabApprovalInput.PairLimit -> BasicText(
@@ -411,6 +422,8 @@ private fun CollabApprovalBody(input: SessionCollabApprovalInput) {
         is SessionCollabApprovalInput.Org -> ApprovalSummaryBody(input.summary)
         is SessionCollabApprovalInput.Browser -> CollabBrowserBody(input)
         is SessionCollabApprovalInput.SpecManager -> CollabSpecManagerBody()
+        // The server's own summary of the change, as the schedule and org cards show theirs.
+        is SessionCollabApprovalInput.Mode -> ApprovalSummaryBody(input.summary)
     }
 }
 
