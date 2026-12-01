@@ -11,7 +11,11 @@ import kotlin.math.floor
 object MemoryGuardSettings {
     const val DEFAULT_WARN_FREE_GB = 15.0
     const val DEFAULT_BLOCK_FREE_GB = 10.0
-    const val DEFAULT_IDLE_CLI_RELEASE_MINUTES = 60
+    /**
+     * Ten minutes: long enough to keep the process for a quick follow-up, short enough that chats left
+     * idle do not each hold ~1.2 GB (CLI plus MCP servers) for an hour.
+     */
+    const val DEFAULT_IDLE_CLI_RELEASE_MINUTES = 10
     const val MAX_FREE_GB = 512.0
     const val MAX_IDLE_CLI_RELEASE_MINUTES = 7 * 24 * 60
 
@@ -28,19 +32,19 @@ object MemoryGuardSettings {
     val warn = Field(
         "memory_warn_free_gb",
         "Warn when free memory falls under (GB, 0 = off)",
-        "Free commit is what Windows can still hand out (on Linux, available memory plus free swap). Under this, you get a Low memory notification naming the chat whose processes are growing fastest.",
+        "Free commit is what Windows can still hand out (on Linux, available memory plus free swap). Under this, you get a Low memory notification naming the chat whose processes are growing fastest, and the subprocesses of chats quiet for 5 minutes are released, up to 3 at a time.",
         MAX_FREE_GB, 0.5, "ai-memory-warn",
     )
     val block = Field(
         "memory_block_free_gb",
         "Hold heavy commands under (GB, 0 = off)",
-        "Under this, test runs, type checks, builds and e2e runs a chat starts are refused with a note to wait, quiet chats' subprocesses are released, and PPM waits for memory before restarting itself.",
+        "Under this, test runs, type checks, builds and e2e runs a chat starts are refused with a note to wait for memory, chats quiet for 2 minutes are released, and PPM waits for memory before restarting itself.",
         MAX_FREE_GB, 0.5, "ai-memory-block",
     )
     val idleRelease = Field(
         "idle_cli_release_minutes",
         "Release a quiet chat's subprocess after (minutes, 0 = never)",
-        "Even with its tab open. The subprocess and its MCP servers take about 1 GB; the chat's next message starts a new one, which takes a few seconds.",
+        "Even with its tab open. The subprocess and its MCP servers take about 1.2 GB; the chat's next message starts a new one, which takes a few seconds.",
         MAX_IDLE_CLI_RELEASE_MINUTES.toDouble(), 1.0, "ai-idle-cli-release",
     )
     val fields: List<Field> = listOf(warn, block, idleRelease)

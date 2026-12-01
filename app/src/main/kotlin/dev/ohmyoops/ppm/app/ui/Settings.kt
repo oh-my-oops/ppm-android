@@ -219,7 +219,7 @@ enum class SettingsCategory(
     val minimalSafe: Boolean = false,
 ) {
     // Core
-    General("general", "General", "Device name, screen wake, password, about", ProductIcon.Settings, SettingsGroup.Core, minimalSafe = true),
+    General("general", "General", "Device name, screen wake, password, updates", ProductIcon.Settings, SettingsGroup.Core, minimalSafe = true),
     Appearance("appearance", "Appearance", "Theme, tab style, word wrap, explorer skin", ProductIcon.Palette, SettingsGroup.Core, minimalSafe = true),
     Servers("servers", "Servers", "The PPM servers this app connects to", ProductIcon.HardDrive, SettingsGroup.Core, minimalSafe = true),
     Voice("voice", "Voice Input", "Speech to text for the chat box", ProductIcon.Mic, SettingsGroup.Core, minimalSafe = true),

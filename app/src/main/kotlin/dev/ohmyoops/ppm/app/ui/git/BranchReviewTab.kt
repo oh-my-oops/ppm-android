@@ -286,7 +286,7 @@ fun BranchReviewBody(
                     contentAlignment = Alignment.Center,
                 ) {
                     BasicText(
-                        text = if (error != null) "—" else "These branches have identical trees.",
+                        text = if (error != null) "—" else branchReviewEmptyText(head, base),
                         style = PpmFont.sans(12, lineHeight = 16, color = tokens.text3.color).copy(textAlign = TextAlign.Center),
                     )
                 }
@@ -872,3 +872,12 @@ internal fun BranchSelectButton(
         }
     }
 }
+
+/**
+ * The empty review's line (`branch-review-tab.tsx`): the head has no commits since it branched from
+ * the base, which is not the same as the two trees being identical, and the working tree's own
+ * changes are never part of a branch review.
+ */
+internal fun branchReviewEmptyText(head: String, base: String): String =
+    head.ifEmpty { "This branch" } + " has no changes since it branched from " + base.ifEmpty { "the base" } +
+        ". Uncommitted changes are not part of a branch review."

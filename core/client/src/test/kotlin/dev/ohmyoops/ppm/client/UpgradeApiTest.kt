@@ -1,5 +1,7 @@
 package dev.ohmyoops.ppm.client
 
+import dev.ohmyoops.ppm.protocol.UpdateChannel
+import dev.ohmyoops.ppm.protocol.UpdateChannelChange
 import dev.ohmyoops.ppm.protocol.UpgradeResult
 import dev.ohmyoops.ppm.protocol.UpgradeStatus
 import kotlinx.coroutines.runBlocking
@@ -53,6 +55,29 @@ class UpgradeApiTest {
                 fail("a failed fetch must throw")
             } catch (error: IOException) {
                 assertEquals("CHANGELOG fetch failed (404)", error.message)
+            }
+        } finally {
+            server.close()
+        }
+    }
+
+    @Test
+    fun `a channel change puts the channel and reads what it offers, and an old server's 404 throws`() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(MockResponse.Builder().body("""{"ok":true,"data":{"channel":"beta","availableVersion":"0.27.0-beta.1"}}""").build())
+        server.enqueue(MockResponse.Builder().code(404).body("""{"ok":false,"error":"Not found"}""").build())
+        server.start()
+        try {
+            val api = ApiClient(server.url("/"), "secret")
+            assertEquals(UpdateChannelChange(UpdateChannel.BETA, "0.27.0-beta.1"), api.setUpdateChannel(UpdateChannel.BETA))
+            val put = server.takeRequest()
+            assertEquals("PUT", put.method)
+            assertEquals("/api/upgrade/channel", put.target)
+            assertEquals("""{"channel":"beta"}""", put.body?.utf8())
+            try {
+                api.setUpdateChannel(UpdateChannel.STABLE)
+                fail("a missing route must throw")
+            } catch (_: PpmError) {
             }
         } finally {
             server.close()

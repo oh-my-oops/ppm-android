@@ -31,8 +31,11 @@ class ToolSwitchesTest {
         // Introduced by `chat-mode-tool-2026-11`: off until the install answers.
         assertFalse(isPpmToolEnabled(emptyMap(), "session_set_mode"))
         assertTrue(isPpmToolEnabled(mapOf("session_set_mode" to true), "session_set_mode"))
+        // Waiting for memory: on from the start too, in a group of its own (web 68778abce).
+        assertEquals(listOf("memory_wait"), group("Waiting for memory"))
+        assertTrue(isPpmToolEnabled(emptyMap(), "memory_wait"))
         assertEquals(
-            listOf("Tabs", "Terminal", "Session history", "Database", "Session collaboration", "Schedules", "Tasks", "Vault", "Cards", "Chat modes", "Spec mode", "Journal", "Memory"),
+            listOf("Tabs", "Terminal", "Session history", "Database", "Session collaboration", "Schedules", "Tasks", "Vault", "Cards", "Chat modes", "Waiting for memory", "Spec mode", "Journal", "Memory"),
             PPM_TOOL_GROUPS.map { it.title },
         )
     }

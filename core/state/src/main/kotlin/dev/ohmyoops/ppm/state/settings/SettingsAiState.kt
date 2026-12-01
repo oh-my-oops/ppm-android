@@ -227,6 +227,17 @@ val PPM_TOOL_GROUPS: List<PpmToolGroup> = listOf(
         ),
     ),
     PpmToolGroup(
+        title = "Waiting for memory",
+        intro = "How a chat waits for free memory on this machine. It only ever wakes the chat that asked.",
+        tools = listOf(
+            PpmToolDef(
+                "memory_wait",
+                "Wait for memory",
+                "A chat that needs more free memory for a heavy job ends its turn and is woken once that much is free. PPM frees the chat's Claude process while it waits.",
+            ),
+        ),
+    ),
+    PpmToolGroup(
         title = "Spec mode",
         intro = "Requirements, design and tasks you approve step by step. Thorough checks run the tests the design names, in the project folder.",
         tools = listOf(

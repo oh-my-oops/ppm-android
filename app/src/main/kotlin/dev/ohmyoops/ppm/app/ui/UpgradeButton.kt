@@ -27,6 +27,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -49,6 +50,8 @@ import dev.ohmyoops.ppm.design.ppmShadow
 import dev.ohmyoops.ppm.design.ppmText
 import dev.ohmyoops.ppm.design.rememberHover
 import dev.ohmyoops.ppm.protocol.ChangelogSection
+import dev.ohmyoops.ppm.protocol.betaNoticeLine
+import dev.ohmyoops.ppm.protocol.isBeta
 import dev.ohmyoops.ppm.state.ServerUpgrade
 import dev.ohmyoops.ppm.state.UpgradeOffer
 
@@ -320,7 +323,7 @@ internal fun UpgradePopover(offer: UpgradeOffer, notesLoading: Boolean, update: 
             }
             Column(Modifier.weight(1f)) {
                 BasicText(
-                    if (offer.hasUpdate) "Update available" else "Release notes",
+                    if (offer.beta) "Beta available" else if (offer.hasUpdate) "Update available" else "Release notes",
                     style = ppmText(13f, FontWeight.SemiBold, lineHeight = 16.25f).copy(color = tokens.text.color),
                 )
                 BasicText(
@@ -343,7 +346,9 @@ internal fun UpgradePopover(offer: UpgradeOffer, notesLoading: Boolean, update: 
                     for (section in notes) ChangelogEntry(section)
                 }
                 else -> BasicText(
-                    if (offer.hasUpdate) {
+                    if (offer.beta) {
+                        "Beta v${offer.offered} is out. You get betas because this machine is on the beta channel."
+                    } else if (offer.hasUpdate) {
                         "A new version of PPM is available. Open the release notes for details."
                     } else {
                         "No release notes available right now."
@@ -412,18 +417,26 @@ internal fun UpgradePopover(offer: UpgradeOffer, notesLoading: Boolean, update: 
 /** Update now's `text-[#04130c]` on the success green. */
 private val UPDATE_TEXT = Color(0xFF04130C)
 
-/** `ChangelogEntry`: the version, then each line as a category heading, a bullet or text. */
+/**
+ * `ReleaseNotesEntry` at its compact size: the version, then each line as a category heading, a
+ * bullet or text; a beta's section is its `beta` badge and one line (`betaNoticeLine`).
+ */
 @Composable
 private fun ChangelogEntry(section: ChangelogSection) {
     val tokens = LocalPpmTokens.current
     val body = ppmText(12f, lineHeight = 19.5f).copy(color = tokens.text2.color)
-    Column {
-        BasicText(
-            "v${section.version}",
-            Modifier.padding(bottom = 4.dp),
-            style = ppmText(11f, FontWeight.SemiBold, FontKind.MONO, lineHeight = 17.875f).copy(color = tokens.text.color),
-        )
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    val beta = section.isBeta()
+    Column(Modifier.testTag("upgrade-notes-entry-${section.version}")) {
+        Row(Modifier.padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            BasicText(
+                "v${section.version}",
+                style = ppmText(11f, FontWeight.SemiBold, FontKind.MONO, lineHeight = 17.875f).copy(color = tokens.text.color),
+            )
+            if (beta) BetaBadge(compact = true)
+        }
+        if (beta) {
+            BasicText(stripInline(section.betaNoticeLine()), style = body)
+        } else Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             for (line in section.body.split("\n")) {
                 val trimmed = line.trim()
                 when {
@@ -449,3 +462,18 @@ internal fun stripInline(text: String): String = CODE.replace(BOLD.replace(text,
 
 private val BOLD = Regex("""\*\*(.+?)\*\*""")
 private val CODE = Regex("`([^`]+)`")
+
+/** A beta section's `beta` badge, `rounded-full bg-warning/15 text-warning-ink`, at the entry's size. */
+@Composable
+internal fun BetaBadge(compact: Boolean, modifier: Modifier = Modifier) {
+    val tokens = LocalPpmTokens.current
+    BasicText(
+        "beta",
+        modifier
+            .clip(RoundedCornerShape(50))
+            .background(tokens.warning.opacity(0.15).color)
+            .padding(horizontal = if (compact) 6.dp else 8.dp, vertical = if (compact) 0.dp else 2.dp),
+        // `--color-warning-ink`: the warning colour half-way to the text's.
+        style = ppmText(if (compact) 10f else 11f, FontWeight.Medium).copy(color = tokens.warning.mix(tokens.text, 0.5).color),
+    )
+}
