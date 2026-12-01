@@ -77,6 +77,12 @@ private fun detail(layer: String, history: String) =
 private val PROJECT_HISTORY = """{"id":2,"scope":{"kind":"project","id":"/p"},"text":"- p1\n- p2","change":"approved","actor":"user","at":1500},
     {"id":1,"scope":{"kind":"project","id":"/p"},"text":"- p1","change":"imported","actor":"ppm","at":1000}"""
 
+/** The project layer's history with its text in force as the newest entry (web 4723ff6d5: Restore this version). */
+private val PROJECT_HISTORY_WITH_CURRENT = """{"id":3,"scope":{"kind":"project","id":"/p"},"text":"# Project\n- p1\n- p2\n- p3","change":"ai_added","actor":"manager","at":1800},""" +
+    PROJECT_HISTORY
+
+private const val RESTORED_BODY = """{"kind":"project","id":"/p","text":"- p1\n- p2"}"""
+
 private val ORG_VIEW = """{"enabled":true,"assistant":{"sessionId":"a1"},"projects":[{"name":"ppm","path":"/p",
     "manager":{"sessionId":"m1","providerId":"claude","chatTitle":"Lead","state":"idle","schedules":0,"currentTask":null},"departments":[],
     "members":[{"sessionId":"s1","providerId":"claude","projectName":"ppm","title":"Reviewer","icon":"bug","superiorSessionId":null,"departmentId":null,
@@ -306,7 +312,8 @@ class OrgRulesUiTest {
         waitForTag("org-rules-diff")
         composeRule.onNode(hasText("+ - p4"), useUnmergedTree = true).assertExists()
         composeRule.onNode(hasText("− - p2") and hasAnyAncestor(hasTestTag("org-rules-diff")), useUnmergedTree = true).assertExists()
-        assertTrue(textsOf("org-rules-size").single().endsWith("of 4.0 KB"))
+        // The project layer is also .ppm/manager.md: 16 KB (web 71c9c5b19), every other layer 4 KB.
+        assertTrue(textsOf("org-rules-size").single().endsWith("of 16.0 KB"))
         composeRule.onNodeWithTag("org-rules-save").assertIsEnabled().performClick()
         waitFor { rulesServer.body("PUT /api/org/rules/layer") != null }
         assertEquals("""{"kind":"project","id":"/p","text":"# Project\n- p1\n- p3\n- p4"}""", rulesServer.body("PUT /api/org/rules/layer"))
@@ -377,6 +384,35 @@ class OrgRulesUiTest {
     }
 
     @Test
+    fun `History restores an earlier version of the layer, and offers nothing for the text in force`() {
+        val m = model()
+        rulesServer.layers = rulesServer.layers + ("project" to detail(PROJECT, PROJECT_HISTORY_WITH_CURRENT))
+        screen(m, mobile = false)
+        waitForTag("org-rules-page-history")
+        click("org-rules-page-history")
+        waitForTag("org-rules-history-2")
+        // Entry 3 is the text in force: nothing to restore; entry 2 was in force before.
+        assertTrue(!has("org-rules-history-restore-3"))
+        click("org-rules-history-restore-2")
+        waitFor { rulesServer.body("PUT /api/org/rules/layer") != null }
+        assertEquals(RESTORED_BODY, rulesServer.body("PUT /api/org/rules/layer"))
+    }
+
+    @Test
+    @Config(qualifiers = PHONE)
+    fun `the phone's History restores too, and shows a refusal inline`() {
+        val m = model()
+        rulesServer.save = 409 to "The layer changed"
+        screen(m, mobile = true)
+        waitForTag("org-rules-page-history")
+        click("org-rules-page-history")
+        waitForTag("org-rules-history-restore-1")
+        click("org-rules-history-restore-1")
+        waitForTag("org-rules-history-error")
+        assertTrue(hasTextNode("The layer changed"))
+    }
+
+    @Test
     @Config(qualifiers = PHONE)
     fun `the phone's History reads the same layer history`() {
         val m = model()
@@ -442,7 +478,8 @@ class OrgRulesUiTest {
         var closed = false
         show(false) { ManagerRulesDialog(m, m.api!!, "ppm") { closed = true } }
         waitForTag("manager-rules-view-layers")
-        waitFor { textsOf("asst-size-counter").singleOrNull()?.contains("/ 4 KB") == true }
+        // The project layer is also .ppm/manager.md: it keeps the file's 16 KB (web 71c9c5b19).
+        waitFor { textsOf("asst-size-counter").singleOrNull()?.contains("/ 16 KB") == true }
         click("manager-rules-view-layers")
         composeRule.runOnIdle {
             assertEquals("ppm", m.orgRules.requested?.project)

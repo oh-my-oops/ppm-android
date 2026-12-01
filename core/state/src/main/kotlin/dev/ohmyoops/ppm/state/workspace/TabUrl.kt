@@ -30,6 +30,8 @@ data class UrlState(
     val openVault: VaultDeepLink? = null,
     /** `/card-file/<id>` (a report card's file, as a Telegram card links to it): its viewer, over whatever is open. */
     val cardFileId: String? = null,
+    /** `/rules-change/<card id>` (a Telegram rules card's link): that held change's card, over whatever is open. */
+    val rulesChangeCardId: String? = null,
 )
 
 /** `cardFileIdFromLocation`: the file id a `/card-file/<id>` address names, or null. */
@@ -170,6 +172,7 @@ fun parsePpmLink(link: String): PpmLink? {
     val state = parseUrlState(path, openChat).let { it.copy(tabIdentifier = it.tabIdentifier?.let(::decodePathSegment), openTask = openTask, openSettings = openSettings, openVault = openVault) }
         .let { s -> if (path.trimEnd('/') != "/assistant") s else s.copy(assistant = assistantLinkOf(query)) }
         .let { s -> cardFileIdFromLocation(path)?.let { s.copy(cardFileId = it) } ?: s }
+        .let { s -> dev.ohmyoops.ppm.protocol.rulesChangeCardIdFromLocation(path)?.let { s.copy(rulesChangeCardId = it) } ?: s }
     return PpmLink(host.lowercase(), port.toIntOrNull(), state)
 }
 

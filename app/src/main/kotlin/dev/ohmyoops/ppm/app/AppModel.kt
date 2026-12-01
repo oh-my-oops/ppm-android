@@ -4013,6 +4013,7 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
         parsed.state.openSettings?.let { return openSettingsLink(it) }
         parsed.state.openVault?.let { return openVaultLink(it) }
         parsed.state.cardFileId?.let { return cardFiles.open(it) }
+        parsed.state.rulesChangeCardId?.let { return rulesChange.open(it) }
         val name = parsed.state.projectName ?: return
         if (projects.none { it.name == name }) {
             actionError(noSuchProject(name))

@@ -1,7 +1,10 @@
 package dev.ohmyoops.ppm.state.org
 
+import dev.ohmyoops.ppm.client.ORG_RULES_MERGED_MAX_BYTES
 import dev.ohmyoops.ppm.client.OrgRuleScope
 import dev.ohmyoops.ppm.client.OrgRulesHeldChange
+import dev.ohmyoops.ppm.client.OrgRulesHistoryEntry
+import dev.ohmyoops.ppm.client.orgRulesLayerMaxBytes
 import dev.ohmyoops.ppm.client.OrgRulesLastChange
 import dev.ohmyoops.ppm.client.OrgRulesLayerView
 import dev.ohmyoops.ppm.client.OrgRulesReceivers
@@ -67,6 +70,33 @@ class OrgRulesLinesTest {
         assertTrue(measureLayerEdit(big, "$big y").over)
         assertTrue(measureLayerEdit("- a", "- a").unchanged)
         assertEquals(listOf("- b"), measureLayerEdit("- a", "- a\n- b").edited.added)
+    }
+
+    @Test
+    fun `the project layer holds 16 KB, every other layer 4 KB`() {
+        // 71c9c5b19: the project layer is also .ppm/manager.md, which allowed 16 KB.
+        assertEquals(16 * 1024, orgRulesLayerMaxBytes("project"))
+        assertEquals(4 * 1024, orgRulesLayerMaxBytes("dept"))
+        assertEquals(32 * 1024, ORG_RULES_MERGED_MAX_BYTES)
+        val text = "x".repeat(10_000)
+        assertFalse(measureLayerEdit("", text, "project").over)
+        assertTrue(measureLayerEdit("", text, "self").over)
+        assertTrue(measureLayerEdit("", "x".repeat(16 * 1024 + 1), "project").over)
+        assertEquals("1.0 KB of 16.0 KB", layerSizeLine(1024, false, "project"))
+        assertEquals("1.0 KB of 4.0 KB", layerSizeLine(1024, false, "global"))
+    }
+
+    @Test
+    fun `history offers Restore only for a version that was in force and differs from now`() {
+        // 4723ff6d5: an AI's change is in force at once; History's Restore is how it is undone.
+        fun entry(change: String, text: String) = OrgRulesHistoryEntry(1, OrgRuleScope("self", "s"), text, change, "user", 0)
+        assertTrue(canRestore(entry("ai_added", "- a"), "- a\n- b"))
+        assertTrue(canRestore(entry("user_edit", ""), "- a"))
+        assertFalse(canRestore(entry("user_edit", "- a\n"), "- a"))
+        assertFalse(canRestore(entry("ai_proposed", "- c"), "- a"))
+        assertFalse(canRestore(entry("declined", "- c"), "- a"))
+        assertFalse(canRestore(entry("approved", "- c"), null))
+        assertEquals("Changed by an AI", changeLabel("ai_added"))
     }
 
     @Test

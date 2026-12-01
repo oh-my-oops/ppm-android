@@ -25,15 +25,27 @@ private fun bool(v: kotlinx.serialization.json.JsonElement?): Boolean? =
 private fun propose(ctx: PpmToolContext): PpmToolSummary {
     val answer = jsonAnswer(ctx.text)
     val where = str(answer?.get("layer"))?.let { oneLine(it, 40) } ?: scopeWords(ctx)
-    if (answer != null && bool(answer["applied"]) == true) {
-        return PpmToolSummary("Added rules", where, posInt(answer["lines"])?.let { plural(it, "line") })
+    if (answer != null && bool(answer["held"]) == true) {
+        // Only the lines that wait (`waiting`) are held when the rest of the change applied.
+        val waiting = (answer["waiting"] as? JsonArray)?.size ?: 0
+        return PpmToolSummary(
+            if (bool(answer["applied"]) == true) "Changed rules" else "Proposed a rule change",
+            where,
+            if (waiting > 0) "${plural(waiting.toLong(), "line")} wait for the user" else "waits for the user",
+        )
     }
-    if (answer != null && bool(answer["held"]) == true) return PpmToolSummary("Proposed a rule change", where, "waits for the user")
+    if (answer != null && bool(answer["applied"]) == true) {
+        // An older answer said only how many lines it added (`lines`).
+        val added = posInt(answer["added"]) ?: posInt(answer["lines"])
+        val removed = posInt(answer["removed"])
+        if (removed != null) return PpmToolSummary("Changed rules", where, "+${added ?: 0} −$removed")
+        return PpmToolSummary("Added rules", where, added?.let { plural(it, "line") })
+    }
     if (answer != null && bool(answer["applied"]) == false) return PpmToolSummary("Proposed rules", where, "no change")
     return PpmToolSummary(labelFor(ctx, "Propose rules", "Proposed rules"), where)
 }
 
-private val FIELDS = setOf("Title", "Icon", "Reports to", "Department")
+private val FIELDS = setOf("Title", "Icon", "Reports to", "Department", "Archived")
 
 private fun quoted(v: String?): String? = v?.let { "“${oneLine(it, 50)}”" }
 
@@ -46,16 +58,17 @@ private fun memberUpdate(ctx: PpmToolContext): PpmToolSummary {
         val changed = (agent["changed"] as? JsonArray).orEmpty()
             .mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
             .filter { it in FIELDS }
+        val archived = "Archived" in changed
         return PpmToolSummary(
-            label = "Changed agent",
-            detail = joinParts(quoted(str(agent["title"])), changed.takeIf { it.isNotEmpty() }?.joinToString(", ")?.lowercase()),
+            label = if (archived) "Archived agent" else "Changed agent",
+            detail = joinParts(quoted(str(agent["title"])), changed.takeIf { it.isNotEmpty() && !archived }?.joinToString(", ")?.lowercase()),
             session = session,
         )
     }
     val outcome = if (answer != null && bool(answer["done"]) == false) str(answer["outcome"]) else null
     val asked = listOf("title", "icon", "superior", "department").filter { ctx.args.containsKey(it) }
     return PpmToolSummary(
-        label = labelFor(ctx, "Change agent", "Changed agent"),
+        label = if (bool(ctx.args["archive"]) == true) labelFor(ctx, "Archive agent", "Archived agent") else labelFor(ctx, "Change agent", "Changed agent"),
         detail = joinParts(quoted(str(ctx.args["title"])), asked.takeIf { it.isNotEmpty() }?.joinToString(", ")),
         badge = outcome?.let { oneLine(it.replace('_', ' '), 20) },
         session = session,

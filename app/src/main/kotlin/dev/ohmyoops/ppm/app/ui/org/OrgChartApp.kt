@@ -27,6 +27,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.SpanStyle
@@ -71,7 +73,9 @@ fun OrgChartApp(model: AppModel, modifier: Modifier = Modifier, phone: Boolean =
     val org = rememberOrgFeed(model)
     remember(org) { org.attachPrefs(PrefsStore(context)) }
     val view = org.view
-    var showChats by remember { mutableStateOf(!phone) }
+    // Chats are always folded: the chart shows agents, and a node's chats open only when its pill is tapped.
+    var openChats by remember { mutableStateOf<Set<String>>(emptySet()) }
+    val toggleChats: (String) -> Unit = { id -> openChats = if (id in openChats) openChats - id else openChats + id }
     var showArchived by remember { mutableStateOf(false) }
     var selectedId by remember { mutableStateOf<String?>(null) }
     var path by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -82,7 +86,7 @@ fun OrgChartApp(model: AppModel, modifier: Modifier = Modifier, phone: Boolean =
         val request = org.pending ?: return@LaunchedEffect
         org.pending = null
         request.select?.let { selectedId = it }
-        request.addAgent?.let { dialog = OrgDialog.Add(it.project, it.sessionId, it.superiorSessionId, it.title, it.providerId) }
+        request.addAgent?.let { dialog = OrgDialog.Add(it.project, it.sessionId, it.superiorSessionId, it.title, it.providerId, manager = it.manager) }
     }
 
     val full = remember(view, showArchived) { view?.let { buildOrgTree(it, showArchived = showArchived) } }
@@ -116,15 +120,14 @@ fun OrgChartApp(model: AppModel, modifier: Modifier = Modifier, phone: Boolean =
         { node -> open(if (node.kind != OrgNodeKind.ASSISTANT) node.sessionId else null) }
     }
 
-    Column(modifier.fillMaxSize().background(tokens.bgSolid.color).testTag("org-chart-app")) {
+    Box(modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().background(tokens.bgSolid.color).testTag("org-chart-app")) {
         if (view?.enabled == true && shown != null) {
             OrgToolbar(
                 phone = phone,
                 projects = projectChips(view),
                 project = project,
                 onProject = ::chooseProject,
-                showChats = showChats,
-                onShowChats = { showChats = it },
                 showArchived = showArchived,
                 onShowArchived = { showArchived = it },
                 counts = countTree(shown),
@@ -140,10 +143,10 @@ fun OrgChartApp(model: AppModel, modifier: Modifier = Modifier, phone: Boolean =
                 if (!org.unsupported) OrgButton("Turn on", modifier = Modifier.testTag("org-turn-on"), primary = true) { org.turnOn() }
             }
             phone -> OrgPhoneLevels(
-                level = levelAt(shown, path, showChats),
+                level = levelAt(shown, path, showChats = false),
                 onPath = { path = it },
-                showChats = showChats,
-                onShowChats = { showChats = it },
+                openChats = openChats,
+                onToggleChats = toggleChats,
                 onDetail = { selectedId = it },
                 onDialog = { dialog = it },
                 actions = actions,
@@ -153,9 +156,10 @@ fun OrgChartApp(model: AppModel, modifier: Modifier = Modifier, phone: Boolean =
                 Box(Modifier.weight(1f).fillMaxHeight()) {
                     OrgTreeCanvas(
                         model = shown,
-                        showChats = showChats,
+                        openChats = openChats,
+                        onToggleChats = toggleChats,
                         selectedId = selectedId,
-                        fitKey = "${project ?: "*"}|$showArchived|$showChats",
+                        fitKey = "${project ?: "*"}|$showArchived",
                         onSelect = { selectedId = it },
                         onReparent = { id, superior ->
                             org.attempt({ it.updateOrgMember(id, OrgMemberPatch(changeSuperior = true, superior = superior)) })
@@ -172,6 +176,15 @@ fun OrgChartApp(model: AppModel, modifier: Modifier = Modifier, phone: Boolean =
                 }
             }
         }
+    }
+    // The phone's main action floats at the bottom, in the thumb zone; the toolbar keeps its own too.
+    if (phone && view?.enabled == true && shown != null && !org.unsupported) {
+        OrgButton(
+            "Add agent", ProductIcon.UserPlus,
+            Modifier.align(Alignment.BottomEnd).padding(16.dp).shadow(6.dp, RoundedCornerShape(8.dp)).testTag("org-add-agent-floating"),
+            primary = true,
+        ) { dialog = OrgDialog.Add(project = project) }
+    }
     }
 
     if (phone && full != null && selected != null) {
@@ -207,7 +220,10 @@ private fun Notice(icon: Boolean = false, content: @Composable () -> Unit) {
     }
 }
 
-/** The chart's toolbar (`OrgChartToolbar`): project filter, toggles, Departments, Add agent, and the counts. */
+/**
+ * The chart's toolbar (`OrgChartToolbar`): project filter, the Archived toggle, Departments, Add agent,
+ * and the counts. There is no toggle for chats: they are always folded under their node.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun OrgToolbar(
@@ -215,8 +231,6 @@ private fun OrgToolbar(
     projects: List<OrgProjectChip>,
     project: String?,
     onProject: (String?) -> Unit,
-    showChats: Boolean,
-    onShowChats: (Boolean) -> Unit,
     showArchived: Boolean,
     onShowArchived: (Boolean) -> Unit,
     counts: OrgTreeCounts,
@@ -244,7 +258,6 @@ private fun OrgToolbar(
                     OrgChip("All", project == null, Modifier.testTag("org-project-all"), count = total) { onProject(null) }
                     for (p in projects) OrgChip(p.name, project == p.name, Modifier.testTag("org-project-${p.name}"), count = p.count) { onProject(p.name) }
                 }
-                OrgChip("Chats", showChats, Modifier.testTag("org-toggle-chats"), icon = ProductIcon.MessageSquare) { onShowChats(!showChats) }
             }
             OrgChip("Archived", showArchived, Modifier.testTag("org-toggle-archived"), icon = ProductIcon.Archive) { onShowArchived(!showArchived) }
             Spacer(Modifier.weight(1f))

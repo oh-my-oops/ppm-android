@@ -142,9 +142,10 @@ fun rememberOrgChatMenu(
     if (mark != null && mark.shown) {
         return OrgChatMenu(mark.title, { model.org.open(OrgOpenRequest(select = sessionId)) }, null)
     }
-    if (!canTurnIntoAgent(org.view, org.agents, sessionId, design = design, assistant = assistant, manager = manager)) return null
+    // A manager chat is offered it too: its form only takes a title and an icon.
+    if (!canTurnIntoAgent(org.view, org.agents, sessionId, design = design, assistant = assistant)) return null
     return OrgChatMenu(null, null) {
-        model.org.open(OrgOpenRequest(addAgent = OrgAddAgentSeed(project = project, sessionId = sessionId, title = title, providerId = providerId)))
+        model.org.open(OrgOpenRequest(addAgent = OrgAddAgentSeed(project = project, sessionId = sessionId, title = title, providerId = providerId, manager = manager)))
     }
 }
 

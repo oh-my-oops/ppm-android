@@ -56,6 +56,9 @@ val ASSISTANT_SETTINGS_TABS: List<Pair<String, String>> = listOf(
  */
 object AssistantSettingsTab {
     var tab by mutableStateOf("general")
+
+    /** A project whose manager rules dialog Manager chats opens once it shows (a rules card's "Open in Settings"). */
+    var rulesProject by mutableStateOf<String?>(null)
 }
 
 @Composable

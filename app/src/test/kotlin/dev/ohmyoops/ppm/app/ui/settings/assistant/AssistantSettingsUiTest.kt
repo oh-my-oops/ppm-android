@@ -140,6 +140,7 @@ class AssistantSettingsUiTest {
         storeScope.cancel()
         server.close()
         AssistantSettingsTab.tab = "general"
+        AssistantSettingsTab.rulesProject = null
     }
 
     private fun waitAsked(line: String) = composeRule.waitUntil(5_000) { asked.any { it.startsWith(line) } }
@@ -236,6 +237,29 @@ class AssistantSettingsUiTest {
         waitAsked("POST /api/assistant/managers/web/rules/decision")
         assertEquals("""{"action":"approve","hash":"h9"}""", bodies.last { it.first.contains("/rules/decision") }.second)
         composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("asst-rules-change", useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test
+    fun `AI rule changes wait for approval by default, and the switch saves its own key (tablet)`() {
+        start(mobile = false, tab = "managers")
+        waitTag("assistant-rules-approval")
+        node(RULES_APPROVAL_LABEL).assertExists()
+        node(RULES_APPROVAL_ON).assertExists()
+        node(MANAGER_TEMPLATE_NOTE).assertExists()
+        composeRule.onNodeWithTag("asst-edit-template", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("assistant-rules-approval-switch", useUnmergedTree = true).performScrollTo().performClick()
+        waitAsked("PUT /api/assistant/settings")
+        assertEquals("false", body("PUT /api/assistant/settings")["rule_changes_need_approval"].toString())
+    }
+
+    @Test
+    @Config(qualifiers = "w400dp-h840dp-xhdpi")
+    fun `a rules card's Open in Settings opens that project's rules dialog in Manager chats (phone)`() {
+        AssistantSettingsTab.rulesProject = "web"
+        start(mobile = true, tab = "managers")
+        waitTag("asst-rules-change")
+        node("+ Push to main").assertExists()
+        assertEquals(null, AssistantSettingsTab.rulesProject)
     }
 
     @Test

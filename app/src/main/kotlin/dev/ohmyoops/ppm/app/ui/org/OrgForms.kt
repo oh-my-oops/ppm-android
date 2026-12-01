@@ -242,7 +242,11 @@ fun OrgAddAgentPanel(appModel: AppModel, model: OrgTreeModel, agentIds: Set<Stri
             var warning: String? = null
             val refused = write(appModel.api) { api ->
                 if (source == "existing") {
-                    api.addOrgMember(project, chatId, chosen?.providerId ?: seed.providerId, t, icon, superior, department)
+                    // The manager stays where it is: under the Assistant, in no department.
+                    api.addOrgMember(
+                        project, chatId, chosen?.providerId ?: seed.providerId, t, icon,
+                        if (seed.manager) null else superior, if (seed.manager) null else department,
+                    )
                 } else {
                     val made = api.createOrgAgent(project, providerId, t, icon, superior, department, firstMessage.text.toString().trim())
                     if (made.firstMessageSent == false) {
@@ -268,10 +272,19 @@ fun OrgAddAgentPanel(appModel: AppModel, model: OrgTreeModel, agentIds: Set<Stri
                 enabled = seed.sessionId == null && !(seed.superiorSessionId != null && seed.project != null),
             )
         }
-        OrgField("Chat") {
-            Segmented(listOf("new" to "New chat", "existing" to "Existing chat"), source, enabled = seed.sessionId == null) { source = it }
+        if (seed.manager) {
+            T(
+                "The manager chat keeps its role and its place under the Assistant; it only takes a title and an icon of its own.",
+                12f, tokens.text2.color, Modifier.padding(bottom = 12.dp).testTag("org-manager-note"),
+            )
+        } else {
+            OrgField("Chat") {
+                Segmented(listOf("new" to "New chat", "existing" to "Existing chat"), source, enabled = seed.sessionId == null) { source = it }
+            }
         }
-        if (source == "existing") {
+        if (seed.manager) {
+            // Nothing to choose: the chat is the manager the form was opened for.
+        } else if (source == "existing") {
             OrgField("Which chat") {
                 val options = buildList {
                     if (chatId.isEmpty()) add(SelectOption("", "Choose a chat…"))
@@ -308,7 +321,7 @@ fun OrgAddAgentPanel(appModel: AppModel, model: OrgTreeModel, agentIds: Set<Stri
             FormInput(title, "Review PR agent", Modifier.fillMaxWidth().testTag("org-field-title"), height = 32.dp)
         }
         OrgField("Icon") { OrgIconPicker(icon) { icon = it } }
-        if (project.isNotEmpty()) {
+        if (project.isNotEmpty() && !seed.manager) {
             OrgSuperiorField(model, project, superior, { superior = it })
             OrgDepartmentField(model, project, department) { department = it }
         }
@@ -320,7 +333,7 @@ fun OrgAddAgentPanel(appModel: AppModel, model: OrgTreeModel, agentIds: Set<Stri
         OrgError(error)
         OrgFormButtons {
             OrgButton("Cancel", onClick = onClose)
-            OrgButton("Create agent", if (busy) ProductIcon.Loader2 else ProductIcon.UserPlus, Modifier.testTag("org-submit-add-agent"), primary = true, enabled = ready && !busy) { submit() }
+            OrgButton(if (seed.manager) "Save" else "Create agent", if (busy) ProductIcon.Loader2 else ProductIcon.UserPlus, Modifier.testTag("org-submit-add-agent"), primary = true, enabled = ready && !busy) { submit() }
         }
     }
 }
@@ -512,7 +525,7 @@ fun OrgDepartmentsPanel(appModel: AppModel, model: OrgTreeModel, initial: String
 @Composable
 fun OrgDialogHost(appModel: AppModel, dialog: OrgDialog, model: OrgTreeModel, agentIds: Set<String>, onClose: () -> Unit) {
     when (dialog) {
-        is OrgDialog.Add -> OrgSheet("Add agent", onClose) { OrgAddAgentPanel(appModel, model, agentIds, dialog, onClose) }
+        is OrgDialog.Add -> OrgSheet(if (dialog.manager) "Title and icon for the manager" else "Add agent", onClose) { OrgAddAgentPanel(appModel, model, agentIds, dialog, onClose) }
         is OrgDialog.Departments -> OrgSheet("Departments", onClose) { OrgDepartmentsPanel(appModel, model, dialog.project, onClose) }
         else -> {
             val title = orgMemberDialogTitle(dialog, model)

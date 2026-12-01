@@ -10,7 +10,7 @@ import dev.ohmyoops.ppm.client.OrgView
 /*
  * The agent team as a tree, built from `GET /api/org` (the web's `org-tree.ts`): the PPM Assistant on
  * top, each project's manager chat under it, agents under whoever they report to, and the chats an
- * org chat started beside its agents. Pure — the tablet chart and the phone's level-by-level list
+ * org chat started beside its agents (folded until the reader unfolds them). Pure — the tablet chart and the phone's level-by-level list
  * both read this, so they cannot disagree about who sits where.
  */
 
@@ -180,13 +180,18 @@ fun buildOrgTree(view: OrgView, project: String? = null, showArchived: Boolean =
 /** A node's reports in one department, or (department null) those in none. */
 data class OrgReportGroup(val department: OrgDepartment?, val nodes: List<OrgNode>)
 
-/** A node's reports grouped by department, departments in first-seen order, the rest last. */
+/**
+ * A node's reports grouped by department, departments in first-seen order, the rest last. A report
+ * in its superior's own department joins the rest: it is drawn inside the zone its superior already
+ * sits in, so the department reads as one zone with its name once. Reports in two different branches
+ * still get a zone each, under each superior.
+ */
 fun groupReports(node: OrgNode, departments: Map<String, OrgDepartment>): List<OrgReportGroup> {
     val groups = LinkedHashMap<String, MutableList<OrgNode>>()
     val loose = ArrayList<OrgNode>()
     for (r in node.reports) {
         val dept = r.departmentId?.let { departments[it] }
-        if (dept == null) loose += r else groups.getOrPut(dept.id) { ArrayList() } += r
+        if (dept == null || dept.id == node.departmentId) loose += r else groups.getOrPut(dept.id) { ArrayList() } += r
     }
     val out = groups.map { (id, list) -> OrgReportGroup(departments.getValue(id), list) }.toMutableList()
     if (loose.isNotEmpty()) out += OrgReportGroup(null, loose)

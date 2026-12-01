@@ -33,6 +33,33 @@ class PpmToolSummariesOrgTest {
     }
 
     @Test
+    fun `org_rules_propose - how many lines a change in force added and removed`() {
+        val added = """{"applied":true,"layer":"Own","added":3,"removed":0,"note":"In force."}"""
+        assertEquals(PpmToolSummary("Added rules", "Own", "3 lines"), summary(claude("org_rules_propose"), proposeInput, added))
+        val rewritten = """{"applied":true,"layer":"Own","added":1,"removed":2,"note":"In force."}"""
+        assertEquals(PpmToolSummary("Changed rules", "Own", "+1 −2"), summary(claude("org_rules_propose"), proposeInput, rewritten))
+    }
+
+    @Test
+    fun `org_rules_propose - which new duty lines wait for the user when the rest is in force`() {
+        val out = """{"applied":true,"held":true,"layer":"Project alpha","reason":"duty","waiting":["- run x","- post y"],"added":1,"removed":0}"""
+        assertEquals(PpmToolSummary("Changed rules", "Project alpha", "2 lines wait for the user"), summary(claude("org_rules_propose"), proposeInput, out))
+    }
+
+    @Test
+    fun `org_member_update - an agent archived, while it runs and once it is done`() {
+        val args = """{"session":"agent-1","archive":true}"""
+        val running = summary(claude("org_member_update"), args)
+        assertEquals("Archive agent", running?.label)
+        assertEquals(PpmToolSessionLink("agent-1"), running?.session)
+        val out = """{"updated":true,"agent":{"session":"agent-1","title":"Reviewer","changed":["Archived"]}}"""
+        assertEquals(
+            PpmToolSummary("Archived agent", "“Reviewer”", session = PpmToolSessionLink("agent-1")),
+            summary(claude("org_member_update"), args, out),
+        )
+    }
+
+    @Test
     fun `org_rules_propose - a held change waits for the user`() {
         val out = """{"applied":false,"held":true,"layer":"Project alpha","reason":"relaxes_or_unclear","note":"Not in force."}"""
         assertEquals(PpmToolSummary("Proposed a rule change", "Project alpha", "waits for the user"), summary(claude("org_rules_propose"), proposeInput, out))

@@ -52,6 +52,7 @@ import dev.ohmyoops.ppm.design.cssBorder
 import dev.ohmyoops.ppm.design.ppmClickable
 import dev.ohmyoops.ppm.state.org.RuleRow
 import dev.ohmyoops.ppm.state.org.actorName
+import dev.ohmyoops.ppm.state.org.canRestore
 import dev.ohmyoops.ppm.state.org.changeLabel
 import dev.ohmyoops.ppm.state.org.countRuleLines
 import dev.ohmyoops.ppm.state.org.headingText
@@ -329,9 +330,13 @@ fun HeldChangeStrip(
     }
 }
 
-/** One history entry: what changed, by whom, when, and the text it left behind a disclosure (`LayerHistory`). */
+/**
+ * One history entry: what changed, by whom, when, and the text it left behind a disclosure
+ * (`LayerHistory`). With [onRestore], an entry that was once in force and differs from the rules now
+ * offers Restore this version ([canRestore]): its text saved again as the user's own edit.
+ */
 @Composable
-fun HistoryEntry(entry: OrgRulesHistoryEntry) {
+fun HistoryEntry(entry: OrgRulesHistoryEntry, current: String? = null, busy: Boolean = false, onRestore: ((String) -> Unit)? = null) {
     val tokens = LocalPpmTokens.current
     val shape = RoundedCornerShape(8.dp)
     var open by remember(entry.id) { mutableStateOf(false) }
@@ -357,6 +362,11 @@ fun HistoryEntry(entry: OrgRulesHistoryEntry) {
                     .verticalScroll(rememberScrollState()).padding(8.dp),
                 style = txt(11f, tokens.text.color, mono = true),
             )
+        }
+        if (onRestore != null && canRestore(entry, current)) {
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.End) {
+                OrgButton("Restore this version", ProductIcon.Undo2, Modifier.testTag("org-rules-history-restore-${entry.id}"), enabled = !busy) { onRestore(entry.text) }
+            }
         }
     }
 }

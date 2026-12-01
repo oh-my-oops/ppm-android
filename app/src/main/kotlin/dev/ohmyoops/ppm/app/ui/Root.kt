@@ -260,6 +260,8 @@ fun PpmRoot(model: AppModel, beforeIme: (android.view.KeyEvent) -> Unit = {}) {
                 dev.ohmyoops.ppm.app.ui.tasks.TaskConfirmHost(model)
                 // A report card file full screen (a card's Open, or a `ppm://…/card-file/<id>` link).
                 dev.ohmyoops.ppm.app.ui.assistant.CardFileViewerHost(model)
+                // A held rules change (a Telegram rules card's `ppm://…/rules-change/<id>` link).
+                dev.ohmyoops.ppm.app.ui.assistant.RulesChangeViewerHost(model)
                 model.paletteQuery?.let { CommandPalette(model, it, model::closePalette) }
                 if (mobile && model.cloudShareOpen) {
                     BottomSheet(onDismiss = { model.cloudShareOpen = false }) {

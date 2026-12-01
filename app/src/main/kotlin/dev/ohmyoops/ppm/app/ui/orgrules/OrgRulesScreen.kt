@@ -147,7 +147,8 @@ fun OrgRulesScreen(model: AppModel, request: OrgRulesRequest, phone: Boolean = L
     var only by remember { mutableStateOf<OrgRuleScope?>(null) }
     var selected by remember { mutableStateOf(request.layer) }
     var editing by remember { mutableStateOf(request.layer) }
-    var sheetFor by remember { mutableStateOf<OrgRuleScope?>(null) }
+    // A card asking for one layer opens its held change at once (the sheet shows only if that layer holds one).
+    var sheetFor by remember { mutableStateOf(request.layer) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var copied by remember { mutableStateOf(false) }
@@ -159,6 +160,7 @@ fun OrgRulesScreen(model: AppModel, request: OrgRulesRequest, phone: Boolean = L
         only = null
         error = null
         page = RulesPage.MERGED
+        sheetFor = request.layer
     }
 
     val view = merged.data
@@ -181,6 +183,13 @@ fun OrgRulesScreen(model: AppModel, request: OrgRulesRequest, phone: Boolean = L
         }
     }
 
+    // On a phone a card's layer opens both its held change and its editor: the held change is shown
+    // first, and closing it closes the editor it was opened with too, so two sheets never stack.
+    fun closeHeld() {
+        if (phone && editing != null && editing == sheetFor) editing = null
+        sheetFor = null
+    }
+
     fun act(work: suspend (ApiClient) -> Unit, done: () -> Unit) {
         val client = model.api ?: return
         busy = true
@@ -201,8 +210,10 @@ fun OrgRulesScreen(model: AppModel, request: OrgRulesRequest, phone: Boolean = L
     }
     val decide: (OrgRulesLayerView, Boolean) -> Unit = { layer, approve ->
         val hash = layer.held?.hash
-        if (hash != null) act({ it.decideOrgRulesLayer(layer.scope, approve, hash) }) { sheetFor = null }
+        if (hash != null) act({ it.decideOrgRulesLayer(layer.scope, approve, hash) }) { closeHeld() }
     }
+    // An earlier version, saved again as your own edit: how an AI's change is undone.
+    val restore: (OrgRuleScope, String) -> Unit = { target, text -> act({ it.saveOrgRulesLayer(target, text) }) {} }
     val save: (String) -> Unit = { text ->
         editing?.let { target -> act({ it.saveOrgRulesLayer(target, text) }) { editing = null } }
     }
@@ -289,7 +300,7 @@ fun OrgRulesScreen(model: AppModel, request: OrgRulesRequest, phone: Boolean = L
                 fun HeldCards() {
                     for (l in held) {
                         if (phone) {
-                            HeldChangeStrip(l, l.scope == sheetFor, onOpen = { sheetFor = l.scope }, onClose = { sheetFor = null }, busy = busy, error = error, onDecide = decide)
+                            HeldChangeStrip(l, l.scope == sheetFor, onOpen = { sheetFor = l.scope }, onClose = ::closeHeld, busy = busy, error = error, onDecide = decide)
                         } else {
                             HeldChangeCard(l, busy, error, decide)
                         }
@@ -318,12 +329,13 @@ fun OrgRulesScreen(model: AppModel, request: OrgRulesRequest, phone: Boolean = L
                         if (held.isNotEmpty()) item(key = "held") { Gap { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { HeldCards() } } }
                         if (page == RulesPage.HISTORY) {
                             item(key = "history-chips") { Gap { LayerChips(layers, historyScope, { s -> if (s != null) selected = s }, total, hideAll = true) } }
-                            historyItems(historyEntries, detail.loading, detail.error)
+                            val current = detail.data?.takeIf { it.layer.scope == historyScope }?.layer?.accepted
+                            historyItems(historyEntries, detail.loading, detail.error, current, busy, error, historyScope?.let { s -> { text: String -> restore(s, text) } })
                         } else {
                             item(key = "order") {
                                 Gap {
                                     BasicText(
-                                        "Order: ${layers.joinToString(" → ") { it.label }}. A line badged “AI added” was written by an AI and let through because it only adds caution; saving its layer approves it.",
+                                        "Order: ${layers.joinToString(" → ") { it.label }}. A line badged “AI added” was written by an AI and is in force; saving its layer approves it, and History can restore an earlier version.",
                                         style = txt(12f, tokens.text3.color, lineHeight = 18f),
                                     )
                                 }
@@ -358,7 +370,7 @@ fun OrgRulesScreen(model: AppModel, request: OrgRulesRequest, phone: Boolean = L
         }
     }
 
-    if (phone && editing != null) {
+    if (phone && editing != null && held.none { it.scope == sheetFor }) {
         BottomSheet(onDismiss = cancelEdit) {
             Column(Modifier.fillMaxWidth().heightIn(max = 640.dp).padding(16.dp).testTag("org-rules-edit-sheet")) {
                 if (editingDetail != null) {
@@ -381,7 +393,20 @@ private fun RefreshError(message: String) {
     T("Could not refresh the rules: $message", 12f, LocalPpmTokens.current.error.color, Modifier.testTag("org-rules-refresh-error"), maxLines = 3)
 }
 
-private fun LazyListScope.historyItems(entries: List<dev.ohmyoops.ppm.client.OrgRulesHistoryEntry>, loading: Boolean, error: String?) {
+private fun LazyListScope.historyItems(
+    entries: List<dev.ohmyoops.ppm.client.OrgRulesHistoryEntry>,
+    loading: Boolean,
+    error: String?,
+    current: String? = null,
+    busy: Boolean = false,
+    actionError: String? = null,
+    onRestore: ((String) -> Unit)? = null,
+) {
+    actionError?.takeIf { entries.isNotEmpty() }?.let { message ->
+        item(key = "history-action-error") {
+            T(message, 12f, LocalPpmTokens.current.error.color, Modifier.padding(bottom = 6.dp).testTag("org-rules-history-error"), maxLines = 4)
+        }
+    }
     when {
         entries.isEmpty() && loading -> item(key = "history-loading") { RulesLoading() }
         entries.isEmpty() && error != null -> item(key = "history-error") {
@@ -392,7 +417,7 @@ private fun LazyListScope.historyItems(entries: List<dev.ohmyoops.ppm.client.Org
         }
         else -> {
             item(key = "history-list") { Box(Modifier.testTag("org-rules-history")) }
-            items(entries, key = { "hist:${it.id}" }) { entry -> Box(Modifier.padding(bottom = 6.dp)) { HistoryEntry(entry) } }
+            items(entries, key = { "hist:${it.id}" }) { entry -> Box(Modifier.padding(bottom = 6.dp)) { HistoryEntry(entry, current, busy, onRestore) } }
         }
     }
 }

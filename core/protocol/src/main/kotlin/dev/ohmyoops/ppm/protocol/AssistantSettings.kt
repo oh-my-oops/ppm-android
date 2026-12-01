@@ -41,6 +41,7 @@ val ASSISTANT_EFFORTS: List<Pair<String, String>> = listOf(
 val ASSISTANT_KEYS_SAVED_ELSEWHERE: List<String> = listOf(
     "digest", "quiet_hours", "timezone", "manager_default_mode", "manager_template", "restart_news",
     "auto_readonly_commands", "act_on_own", "permission_mode", "db_write_connections", "settings_tools",
+    "rule_changes_need_approval",
 )
 
 /** `ASSISTANT_PERMISSION_MODE_EVENT` on `/ws/global`: `{ mode: "full" | "ask" | null }`. */
@@ -195,6 +196,8 @@ data class AssistantSettingsView(
     val dbWriteConnections: List<Int> = emptyList(),
     /** "Let the Assistant change settings" (`settings_tools`); absent means not chosen, which is off. */
     val settingsTools: Boolean = false,
+    /** "AI rule changes wait for my approval" (`rule_changes_need_approval`); absent means on. */
+    val ruleChangesNeedApproval: Boolean = true,
 ) {
     companion object {
         fun from(json: JsonElement?): AssistantSettingsView {
@@ -222,6 +225,7 @@ data class AssistantSettingsView(
                 permissionMode = assistantPermissionMode(raw["permission_mode"].string),
                 dbWriteConnections = raw["db_write_connections"].array.orEmpty().mapNotNull { it.int },
                 settingsTools = raw["settings_tools"].bool == true,
+                ruleChangesNeedApproval = raw["rule_changes_need_approval"].bool != false,
             )
         }
     }

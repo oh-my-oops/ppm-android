@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -23,6 +24,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import dev.ohmyoops.ppm.app.ui.tablet.dashedBorder
 import dev.ohmyoops.ppm.app.ui.tasks.IconBtn
 import dev.ohmyoops.ppm.app.ui.tasks.T
 import dev.ohmyoops.ppm.design.LocalPpmTokens
@@ -30,7 +32,9 @@ import dev.ohmyoops.ppm.design.PpmIcon
 import dev.ohmyoops.ppm.design.ProductIcon
 import dev.ohmyoops.ppm.design.ppmClickable
 import dev.ohmyoops.ppm.design.ppmText
+import dev.ohmyoops.ppm.client.OrgChatState
 import dev.ohmyoops.ppm.state.org.OrgLevel
+import dev.ohmyoops.ppm.state.org.chatsPillText
 import dev.ohmyoops.ppm.state.org.OrgNode
 import dev.ohmyoops.ppm.state.org.OrgNodeKind
 import dev.ohmyoops.ppm.state.org.OrgTreeModel
@@ -48,6 +52,8 @@ sealed interface OrgDialog {
         val superiorSessionId: String? = null,
         val title: String? = null,
         val providerId: String? = null,
+        /** The chat is the project's manager: it keeps its place and only takes a title and an icon. */
+        val manager: Boolean = false,
     ) : OrgDialog
 
     data class Profile(val id: String) : OrgDialog
@@ -228,10 +234,11 @@ fun OrgNodeDetail(
 }
 
 @Composable
-private fun LevelRow(node: OrgNode, showChats: Boolean, onGo: () -> Unit, onDetail: () -> Unit) {
+private fun LevelRow(node: OrgNode, onGo: () -> Unit, onDetail: () -> Unit) {
     val tokens = LocalPpmTokens.current
     val needs = nodeNeeds(node)
-    val below = hasLevelBelow(node, showChats)
+    // A node with chats leads down a level too: its chats are folded there until tapped.
+    val below = node.kind != OrgNodeKind.CHAT && hasLevelBelow(node, showChats = true)
     val chatCount = node.chats.size + node.moreChats
     val shape = RoundedCornerShape(12.dp)
     Row(
@@ -275,14 +282,16 @@ private fun LevelRow(node: OrgNode, showChats: Boolean, onGo: () -> Unit, onDeta
  * The chart on a phone (`OrgPhoneLevels`): one level at a time, so nothing scrolls sideways. The node
  * in focus sits on top with its actions, its reports are listed under it by department, a tap on a
  * row goes down a level (or opens its sheet when nothing is below it), the breadcrumb climbs back.
+ * The focus node's chats are folded into one "N chats" button and listed only once it is tapped.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun OrgPhoneLevels(
     level: OrgLevel,
     onPath: (List<String>) -> Unit,
-    showChats: Boolean,
-    onShowChats: (Boolean) -> Unit,
+    /** Nodes whose chats the reader unfolded; every other node's chats stay one button. */
+    openChats: Set<String>,
+    onToggleChats: (String) -> Unit,
     onDetail: (String) -> Unit,
     onDialog: (OrgDialog) -> Unit,
     actions: OrgNodeActions,
@@ -290,11 +299,14 @@ fun OrgPhoneLevels(
 ) {
     val tokens = LocalPpmTokens.current
     val current = level.current
-    val total = current.reports.size + level.chats.size
+    val chatCount = current.chats.size + current.moreChats
+    val chatsOpen = chatCount > 0 && current.id in openChats
+    val total = current.reports.size
     val needs = nodeNeeds(current)
     androidx.compose.foundation.lazy.LazyColumn(
         modifier.testTag("org-phone"),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 16.dp),
+        // Room at the bottom for the floating Add agent button.
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 72.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         item(key = "crumbs") {
@@ -357,23 +369,9 @@ fun OrgPhoneLevels(
         item(key = "reports-head") {
             Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 T("REPORTS · $total", 10.5f, tokens.text3.color, weight = FontWeight.SemiBold)
-                Spacer(Modifier.weight(1f))
-                val shape = RoundedCornerShape(50)
-                Row(Modifier.clip(shape).border(1.dp, tokens.border.color, shape)) {
-                    for (v in listOf(false, true)) {
-                        val on = showChats == v
-                        T(
-                            if (v) "With chats" else "Agents", 11f, if (on) tokens.text.color else tokens.text2.color,
-                            Modifier.background(if (on) tokens.accentWash.color else androidx.compose.ui.graphics.Color.Transparent)
-                                .ppmClickable(onClickLabel = if (v) "With chats" else "Agents") { onShowChats(v) }
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                                .testTag(if (v) "org-chats-with" else "org-chats-agents"),
-                        )
-                    }
-                }
             }
         }
-        if (total == 0) {
+        if (total == 0 && chatCount == 0) {
             item(key = "empty") {
                 T("Nothing reports to ${current.name} yet.", 12f, tokens.text3.color, Modifier.fillMaxWidth().padding(vertical = 24.dp), maxLines = 2)
             }
@@ -389,11 +387,36 @@ fun OrgPhoneLevels(
                 }
             }
             for (n in g.nodes) {
-                item(key = "row-" + n.id) { LevelRow(n, showChats, onGo = { onPath(descend(level.path, n.id)) }, onDetail = { onDetail(n.id) }) }
+                item(key = "row-" + n.id) { LevelRow(n, onGo = { onPath(descend(level.path, n.id)) }, onDetail = { onDetail(n.id) }) }
             }
         }
-        if (level.chats.isNotEmpty()) item(key = "chats-head") { T("Chats", 10.5f, tokens.text3.color, Modifier.padding(top = 4.dp), weight = FontWeight.SemiBold) }
-        for (n in level.chats) item(key = "chat-" + n.id) { LevelRow(n, false, onGo = { onDetail(n.id) }, onDetail = { onDetail(n.id) }) }
-        if (showChats && current.moreChats > 0) item(key = "more") { T("+${current.moreChats} more chats", 11f, tokens.text3.color) }
+        if (chatCount > 0) {
+            item(key = "chats-pill") {
+                ChatsButton(current.id, chatCount, chatsOpen, needs = current.chats.any { it.state == OrgChatState.NEEDS }) { onToggleChats(current.id) }
+            }
+        }
+        if (chatsOpen) {
+            for (n in current.chats) item(key = "chat-" + n.id) { LevelRow(n, onGo = { onDetail(n.id) }, onDetail = { onDetail(n.id) }) }
+            if (current.moreChats > 0) item(key = "more") { T("+${current.moreChats} more chats", 11f, tokens.text3.color) }
+        }
+    }
+}
+
+/** The focus node's folded chats on a phone: "N chats" (a red dot when one waits on the user), or "Hide chats" once open. */
+@Composable
+private fun ChatsButton(ownerId: String, count: Int, open: Boolean, needs: Boolean, onToggle: () -> Unit) {
+    val tokens = LocalPpmTokens.current
+    val shape = RoundedCornerShape(50)
+    val label = chatsPillText(count, open)
+    Row(
+        Modifier.padding(top = 4.dp).heightIn(min = 32.dp).clip(shape).dashedBorder(1.dp, tokens.border.color, 16.dp)
+            .ppmClickable(shape = shape, onClickLabel = label, onClick = onToggle)
+            .padding(horizontal = 12.dp).testTag("org-chats-pill-$ownerId"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        PpmIcon(if (open) ProductIcon.ChevronUp else ProductIcon.MessageSquare, 14.dp, tokens.text2.color)
+        T(label, 12f, tokens.text2.color)
+        if (needs && !open) Box(Modifier.size(7.dp).clip(RoundedCornerShape(50)).background(tokens.error.color))
     }
 }

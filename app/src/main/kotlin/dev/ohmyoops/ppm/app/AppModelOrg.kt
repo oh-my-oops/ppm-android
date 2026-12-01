@@ -49,6 +49,8 @@ data class OrgAddAgentSeed(
     val superiorSessionId: String? = null,
     val title: String? = null,
     val providerId: String? = null,
+    /** The chat is the project's manager: the form only gives it a title and an icon. */
+    val manager: Boolean = false,
 )
 
 /**

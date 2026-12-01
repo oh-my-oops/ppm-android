@@ -158,9 +158,20 @@ class OrgChartUiTest {
         waitForTag("org-node-s2")
         composeRule.onNodeWithTag("org-summary", useUnmergedTree = true).assertIsDisplayed()
         waitForText("waiting on you")
-        // Every agent, the manager and the Assistant; the department zone; the chat started by s1.
-        for (id in listOf("assistant", "m1", "s1", "s2", "s3", "c1")) composeRule.onNodeWithTag("org-node-$id", useUnmergedTree = true).assertExists()
+        // Every agent, the manager and the Assistant; the department zone.
+        for (id in listOf("assistant", "m1", "s1", "s2", "s3")) composeRule.onNodeWithTag("org-node-$id", useUnmergedTree = true).assertExists()
         composeRule.onNodeWithTag("org-dept-d1", useUnmergedTree = true).assertExists()
+        // The chat s1 started is folded into its pill, and there is no global Chats toggle.
+        assertTrue(noTag("org-node-c1"))
+        assertTrue(noTag("org-toggle-chats"))
+        composeRule.onNode(hasText("1 chat") and hasAnyAncestor(hasTestTag("org-chats-pill-s1")), useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("org-chats-pill-s1").performClick()
+        waitForTag("org-node-c1")
+        composeRule.onNode(hasText("Hide chats") and hasAnyAncestor(hasTestTag("org-chats-pill-s1")), useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("org-chats-pill-s1").performClick()
+        composeRule.waitUntil(5_000L) { noTag("org-node-c1") }
+        // The tablet keeps its Add agent in the toolbar; only the phone floats one.
+        assertTrue(noTag("org-add-agent-floating"))
         // The rail's red count: one chat waits on the user.
         composeRule.onNodeWithTag("rail-org-chart-count", useUnmergedTree = true).assertExists()
         composeRule.onNodeWithTag("org-node-s2").performClick()
@@ -385,6 +396,66 @@ class OrgChartUiTest {
         composeRule.onNode(hasText("Created by") and hasAnyAncestor(hasTestTag("org-detail-s3")), useUnmergedTree = true).assertExists()
         composeRule.onNodeWithTag("org-up").performClick()
         waitForTag("org-focus-assistant")
+    }
+
+    @Test
+    @Config(qualifiers = PHONE)
+    fun `the phone folds a level's chats into one button and floats Add agent in the thumb zone`() {
+        val m = model()
+        show(true) { OrgChartApp(m, phone = true) }
+        waitForTag("org-focus-assistant")
+        composeRule.onAllNodes(hasClickAction() and hasAnyAncestor(hasTestTag("org-row-m1"))).onFirst().performClick()
+        waitForTag("org-focus-m1")
+        // s1 has a report and a chat below it: a tap goes down a level.
+        composeRule.onAllNodes(hasClickAction() and hasAnyAncestor(hasTestTag("org-row-s1"))).onFirst().performClick()
+        waitForTag("org-focus-s1")
+        assertTrue(noTag("org-chats-with"))
+        assertTrue(noTag("org-row-c1"))
+        composeRule.onNode(hasText("1 chat") and hasAnyAncestor(hasTestTag("org-chats-pill-s1")), useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("org-chats-pill-s1").performClick()
+        waitForTag("org-row-c1")
+        composeRule.onNode(hasText("Hide chats") and hasAnyAncestor(hasTestTag("org-chats-pill-s1")), useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("org-chats-pill-s1").performClick()
+        composeRule.waitUntil(5_000L) { noTag("org-row-c1") }
+        composeRule.onNodeWithTag("org-add-agent-floating").assertIsDisplayed().performClick()
+        waitForTag("org-add-agent")
+    }
+
+    @Test
+    fun `the manager's Turn into agent gives it only a title and an icon, in its place`() {
+        val m = model()
+        val tree = loadedTree(m)
+        var closed = false
+        show(false) {
+            OrgAddAgentPanel(m, tree, setOf("s1", "s2", "s3"), OrgDialog.Add(project = "ppm", sessionId = "m1", title = "Lead", providerId = "claude", manager = true)) { closed = true }
+        }
+        waitForTag("org-manager-note")
+        composeRule.onNodeWithText("The manager chat keeps its role and its place under the Assistant", substring = true, useUnmergedTree = true).assertExists()
+        for (tag in listOf("org-field-chat", "org-field-superior", "org-field-department", "org-field-first-message")) assertTrue(tag, noTag(tag))
+        composeRule.onNode(hasText("Save") and hasAnyAncestor(hasTestTag("org-submit-add-agent")), useUnmergedTree = true).assertExists()
+        clickWhenEnabled("org-submit-add-agent")
+        waitForRequest("POST /api/org/members")
+        val sent = org.body("POST /api/org/members")!!
+        for (part in listOf(""""sessionId":"m1"""", """"title":"Lead"""", """"superiorSessionId":null""")) assertTrue(sent, sent.contains(part))
+        assertTrue(sent, !sent.contains(""""departmentId":"d"""))
+        composeRule.waitUntil(5_000L) { closed }
+    }
+
+    @Test
+    @Config(qualifiers = PHONE)
+    fun `the phone's manager chat menu offers Turn into agent, seeded as the manager`() {
+        val m = model()
+        show(true) {
+            val manager = rememberOrgChatMenu(m, "ppm", "m1", "claude", "Lead", design = false, assistant = false, manager = true)
+            PhoneChatExtraRows(ChatMoreExtras(viewMode = ChatViewMode.NORMAL, onCycleView = {}, org = manager), {}, {})
+        }
+        waitForTag("phone-more-org-turn-into-agent")
+        composeRule.onNodeWithTag("phone-more-org-turn-into-agent").performClick()
+        composeRule.runOnIdle {
+            val seed = m.org.pending?.addAgent
+            assertEquals("m1", seed?.sessionId)
+            assertEquals(true, seed?.manager)
+        }
     }
 
     @Test

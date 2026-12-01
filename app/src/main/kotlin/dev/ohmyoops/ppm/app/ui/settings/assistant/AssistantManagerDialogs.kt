@@ -27,7 +27,7 @@ import dev.ohmyoops.ppm.app.AppModel
 import dev.ohmyoops.ppm.app.assistant
 import dev.ohmyoops.ppm.app.orgRules
 import dev.ohmyoops.ppm.app.rememberOrgFeed
-import dev.ohmyoops.ppm.client.ORG_RULES_LAYER_MAX_BYTES
+import dev.ohmyoops.ppm.client.ORG_RULES_PROJECT_LAYER_MAX_BYTES
 import dev.ohmyoops.ppm.app.ErrorToastMessage
 import dev.ohmyoops.ppm.app.ui.SettingsTextInput
 import dev.ohmyoops.ppm.app.ui.assistant.CardButton
@@ -233,10 +233,10 @@ internal fun ManagerRulesDialog(model: AppModel, api: ApiClient, projectName: St
     }
     val r = rules
     val bytes = utf8Bytes(text)
-    // With the agent org chart on these rules are also one layer of every agent's rules, held to a
-    // layer's limit; text already over it may still be shortened.
+    // With the agent org chart on these rules are also the project layer of every agent's rules, held
+    // to that layer's limit; text already over it may still be shortened.
     val orgOn = rememberOrgFeed(model).enabled
-    val limit = if (orgOn) ORG_RULES_LAYER_MAX_BYTES else RULES_FILE_MAX_BYTES
+    val limit = if (orgOn) ORG_RULES_PROJECT_LAYER_MAX_BYTES else RULES_FILE_MAX_BYTES
     val tooBig = bytes > limit && (!orgOn || bytes > utf8Bytes(r?.inForce.orEmpty()))
     AsstDialog(
         title = "$projectName manager rules",

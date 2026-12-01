@@ -165,6 +165,20 @@ class AssistantSettingsApiTest {
     }
 
     @Test
+    fun `AI rule changes wait for approval unless the row says no, and only its own switch sends the key`() =
+        withServer(ok(response), ok(response.replace("\"future_key\":7", "\"future_key\":7,\"rule_changes_need_approval\":false")), ok(response)) { server, api ->
+            // A server older than the switch sends no key: on, as the server treats it.
+            assertTrue(api.assistantSettings().settings.ruleChangesNeedApproval)
+            server.takeRequest()
+            val off = api.assistantSettings().settings
+            server.takeRequest()
+            assertFalse(off.ruleChangesNeedApproval)
+            // General's save never sends it back, so an old draft cannot turn the switch on again.
+            api.saveAssistantGeneral(off.raw, off.general)
+            assertFalse("rule_changes_need_approval" in json(server.takeRequest().body!!.utf8()))
+        }
+
+    @Test
     fun `utf8Bytes counts the way the server does`() {
         assertEquals(3, utf8Bytes("abc"))
         assertEquals(3, utf8Bytes("ệ"))

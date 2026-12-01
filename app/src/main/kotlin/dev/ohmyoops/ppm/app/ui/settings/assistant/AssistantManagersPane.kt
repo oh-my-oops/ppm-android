@@ -31,7 +31,6 @@ import dev.ohmyoops.ppm.app.ErrorToastMessage
 import dev.ohmyoops.ppm.app.ui.PpmSwitch
 import dev.ohmyoops.ppm.app.ui.SelectField
 import dev.ohmyoops.ppm.app.ui.SelectOption
-import dev.ohmyoops.ppm.app.ui.SettingsButton
 import dev.ohmyoops.ppm.app.ui.assistant.MANAGER_TOOLS_NEXT_START
 import dev.ohmyoops.ppm.client.ApiClient
 import dev.ohmyoops.ppm.client.assistantSettings
@@ -63,7 +62,10 @@ import kotlinx.serialization.json.put
  * `assistant:managers_changed` through the Assistant's store.
  */
 
-private data class ManagerDefaults(val mode: String, val template: String, val builtIn: String)
+private data class ManagerDefaults(val mode: String, val template: String, val builtIn: String, val rulesWait: Boolean = true)
+
+/** The pane's busy marker while the rules approval switch saves (no project is named that way: it holds a slash). */
+private const val RULES_APPROVAL_BUSY = "rules/approval"
 
 private val TELEGRAM_DETAIL_OPTIONS = listOf(SelectOption("full", "Full"), SelectOption("title", "Title only"))
 
@@ -98,7 +100,7 @@ internal fun AssistantManagersPane(model: AppModel, api: ApiClient) {
         store?.refreshManagers()
         try {
             val r = api.assistantSettings()
-            defaults = ManagerDefaults(r.settings.managerDefaultMode, r.settings.managerTemplate, r.managerTemplateBuiltIn)
+            defaults = ManagerDefaults(r.settings.managerDefaultMode, r.settings.managerTemplate, r.managerTemplateBuiltIn, r.settings.ruleChangesNeedApproval)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -115,6 +117,29 @@ internal fun AssistantManagersPane(model: AppModel, api: ApiClient) {
             } catch (e: Exception) {
                 model.toast(ErrorToastMessage("Could not save the default mode", errorText(e)))
             }
+        }
+    }
+    fun saveRulesWait(on: Boolean) {
+        busy = RULES_APPROVAL_BUSY
+        scope.launch {
+            try {
+                val r = api.patchAssistantSettings(buildJsonObject { put("rule_changes_need_approval", on) })
+                defaults = defaults?.copy(rulesWait = r.settings.ruleChangesNeedApproval)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                model.toast(ErrorToastMessage("Could not save the setting", errorText(e)))
+            } finally {
+                busy = null
+            }
+        }
+    }
+    // A card's "Open in Settings" names the project whose held change it is: open its rules dialog.
+    val rulesProject = AssistantSettingsTab.rulesProject
+    LaunchedEffect(rulesProject) {
+        if (rulesProject != null) {
+            editingRules = rulesProject
+            AssistantSettingsTab.rulesProject = null
         }
     }
     fun patch(m: ManagerChatSummary, digest: Boolean? = null, telegramDetail: String? = null) {
@@ -190,12 +215,11 @@ internal fun AssistantManagersPane(model: AppModel, api: ApiClient) {
                 }
             }
             AsstDivider()
-            AsstLine(
-                "Template for new manager rules",
-                "Copied into .ppm/manager.md when a project gets a manager chat. The manager may tighten its rules; loosening them waits for you.",
-            ) {
-                SettingsButton("Edit template", enabled = defaults != null, modifier = Modifier.testTag("asst-edit-template")) { editingTemplate = true }
+            AsstLine("Template for new manager rules", MANAGER_TEMPLATE_NOTE) {
+                ManagerTextButton("Edit template", Modifier.testTag("asst-edit-template"), icon = ProductIcon.Pencil, enabled = defaults != null) { editingTemplate = true }
             }
+            AsstDivider()
+            RulesApprovalLine(defaults?.rulesWait, busy == RULES_APPROVAL_BUSY, ::saveRulesWait)
         }
         BasicText(RULES_GUARD_HINT, Modifier.padding(horizontal = 4.dp), asstNote())
     }
@@ -288,7 +312,9 @@ private fun ManagerRow(
         Row(tag.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             project(Modifier.weight(1f))
             if (!mobile) BasicText("No manager chat", Modifier.weight(2f), asstNote())
-            Box(Modifier.testTag("asst-manager-assign-" + row.projectName)) { SettingsButton("+ Assign / create", onClick = onAssign) }
+            Box(Modifier.testTag("asst-manager-assign-" + row.projectName)) {
+                ManagerTextButton("Assign / create", icon = ProductIcon.Plus, onClickLabel = "Assign or create a manager chat for ${row.projectName}", onClick = onAssign)
+            }
         }
         return
     }
@@ -310,7 +336,9 @@ private fun ManagerRow(
     val rules = @Composable {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             BasicText(".ppm/manager.md", style = ppmText(12f, kind = FontKind.MONO).copy(color = tokens.text2.color), maxLines = 1)
-            Box(Modifier.testTag("asst-manager-rules-" + row.projectName)) { SettingsButton("Edit", enabled = row.registered, onClick = onEditRules) }
+            Box(Modifier.testTag("asst-manager-rules-" + row.projectName)) {
+                ManagerTextButton("Edit", enabled = row.registered, onClickLabel = "Edit the ${row.projectName} rules", onClick = onEditRules)
+            }
             if (m.rulesPending) AsstPill("Change waiting", warning = true, tag = "asst-rules-pending-" + row.projectName)
         }
     }

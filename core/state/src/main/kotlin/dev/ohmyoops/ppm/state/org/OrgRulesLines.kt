@@ -1,6 +1,7 @@
 package dev.ohmyoops.ppm.state.org
 
-import dev.ohmyoops.ppm.client.ORG_RULES_LAYER_MAX_BYTES
+import dev.ohmyoops.ppm.client.OrgRulesHistoryEntry
+import dev.ohmyoops.ppm.client.orgRulesLayerMaxBytes
 import dev.ohmyoops.ppm.client.OrgRuleScope
 import dev.ohmyoops.ppm.client.OrgRulesLastChange
 import dev.ohmyoops.ppm.client.OrgRulesLayerView
@@ -97,18 +98,19 @@ fun utf8Size(text: String): Int {
 data class LayerEditMeasure(val bytes: Int, val over: Boolean, val edited: EditedLines, val unchanged: Boolean)
 
 /**
- * The editor's counter, diff and Save gate (`LayerEditor`). Text already past the 4 KB limit may be
- * shortened step by step; only a save that grows it is refused.
+ * The editor's counter, diff and Save gate (`LayerEditor`), against the limit of a layer of [kind]
+ * (4 KB, the project layer 16 KB). Text already past it may be shortened step by step; only a save
+ * that grows it is refused.
  */
-fun measureLayerEdit(accepted: String, text: String): LayerEditMeasure {
+fun measureLayerEdit(accepted: String, text: String, kind: String = "self"): LayerEditMeasure {
     val bytes = utf8Size(text)
-    val over = bytes > ORG_RULES_LAYER_MAX_BYTES && bytes > utf8Size(accepted)
+    val over = bytes > orgRulesLayerMaxBytes(kind) && bytes > utf8Size(accepted)
     return LayerEditMeasure(bytes, over, editedLines(accepted, text), text == accepted)
 }
 
-/** The size line under the editor: "1.2 KB of 4.0 KB", with why it cannot be saved when too long. */
-fun layerSizeLine(bytes: Int, over: Boolean): String =
-    "${kilobytes(bytes)} of ${kilobytes(ORG_RULES_LAYER_MAX_BYTES)}" + if (over) ": too long, shorten it to save" else ""
+/** The size line under the editor: "1.2 KB of 4.0 KB" (16.0 KB for the project layer), with why it cannot be saved when too long. */
+fun layerSizeLine(bytes: Int, over: Boolean, kind: String = "self"): String =
+    "${kilobytes(bytes)} of ${kilobytes(orgRulesLayerMaxBytes(kind))}" + if (over) ": too long, shorten it to save" else ""
 
 /** "2 agents and 1 child chat receive this layer." (`receiversLine`). */
 fun receiversLine(r: OrgRulesReceivers): String {
@@ -165,7 +167,7 @@ fun heldTitle(layer: OrgRulesLayerView): String {
 /** The words for a history entry (`CHANGE_LABEL`). */
 fun changeLabel(change: String): String = when (change) {
     "user_edit" -> "Edited by you"
-    "ai_added" -> "Line added by an AI"
+    "ai_added" -> "Changed by an AI"
     "ai_proposed" -> "Change proposed by an AI"
     "approved" -> "Change approved"
     "declined" -> "Change kept out"
@@ -173,6 +175,17 @@ fun changeLabel(change: String): String = when (change) {
     "imported" -> "Imported"
     else -> change.replace('_', ' ').replaceFirstChar { it.uppercase() }
 }
+
+/** Changes whose text was the rules in force once written (`WAS_IN_FORCE`); a proposal or a declined change never was. */
+private val WAS_IN_FORCE = setOf("user_edit", "ai_added", "approved", "reverted", "imported")
+
+/**
+ * Whether a history entry offers Restore (`LayerHistory`): it was once the rules in force and differs
+ * from [current], the rules in force now. Restoring saves its text again as the user's own edit: how a
+ * change an AI made (in force at once) is undone.
+ */
+fun canRestore(entry: OrgRulesHistoryEntry, current: String?): Boolean =
+    current != null && entry.change in WAS_IN_FORCE && entry.text.trim() != current.trim()
 
 /** `user`, `ppm` or the AI that wrote the line, in words. */
 fun actorName(actor: String): String = when (actor) {

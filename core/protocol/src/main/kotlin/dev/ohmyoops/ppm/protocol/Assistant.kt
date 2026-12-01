@@ -145,6 +145,39 @@ data class RulesLine(val add: Boolean, val line: String)
 /** The layer of the agent org chart's rules a held change belongs to (`rulesScope`), decided at `/api/org/rules/layer/decision`. */
 data class CardRulesScope(val kind: String, val id: String)
 
+/** One field of an agent as it was ([from], null for a new agent) and as it is now. */
+data class CardTeamFact(val label: String, val from: String?, val to: String)
+
+/**
+ * A rules note about the team rather than the rules (`payload.teamChange`): an agent an AI created
+ * or changed without asking. The note opens the agent's chat.
+ */
+data class CardTeamChange(
+    val project: String,
+    val agentSessionId: String,
+    val agentTitle: String,
+    val providerId: String?,
+    val facts: List<CardTeamFact>,
+) {
+    companion object {
+        fun from(json: JsonElement?): CardTeamChange? {
+            if (json?.obj == null) return null
+            val project = json["project"].string ?: return null
+            val session = json["agentSessionId"].string ?: return null
+            return CardTeamChange(
+                project = project,
+                agentSessionId = session,
+                agentTitle = json["agentTitle"].string.orEmpty(),
+                providerId = json["providerId"].string,
+                facts = json["facts"].array.orEmpty().mapNotNull { f ->
+                    val label = f["label"].string ?: return@mapNotNull null
+                    CardTeamFact(label, f["from"].string, f["to"].string.orEmpty())
+                },
+            )
+        }
+    }
+}
+
 data class DigestProject(val name: String, val answered: Boolean, val items: List<String>, val waitingSummary: String?)
 
 data class CardTaskChange(val ref: String?, val summary: String)
@@ -194,6 +227,8 @@ data class CardPayload(
     val rulesScope: CardRulesScope? = null,
     /** A rules note that opens the agent org chart's Rules screen for this project (`openRules`). */
     val openRulesProject: String? = null,
+    /** A note about the team: the agent an AI created or changed without asking (`teamChange`). */
+    val teamChange: CardTeamChange? = null,
     val detected: Boolean = false,
     val tasks: List<CardTask> = emptyList(),
     val taskChanges: List<CardTaskChange> = emptyList(),
@@ -284,6 +319,7 @@ data class CardPayload(
                 rulesReason = json["rulesReason"].string,
                 rulesScope = json["rulesScope"]["kind"].string?.let { kind -> json["rulesScope"]["id"].string?.let { CardRulesScope(kind, it) } },
                 openRulesProject = json["openRules"]["project"].string,
+                teamChange = CardTeamChange.from(json["teamChange"]),
                 detected = json["detected"].bool ?: false,
                 tasks = json["tasks"].array.orEmpty().mapNotNull { t ->
                     val taskId = t["taskId"].string ?: return@mapNotNull null

@@ -200,7 +200,8 @@ class AssistantUiTest {
         node("Done").performScrollTo().assertIsDisplayed()
         node("Rules change waiting").performScrollTo().assertIsDisplayed()
         node("Approve change").performScrollTo().assertIsDisplayed()
-        node("+ Be brief").performScrollTo().assertIsDisplayed()
+        // A diff row: the mark in its own gutter, the rule's text as written (web 40662c916).
+        node("Be brief").performScrollTo().assertIsDisplayed()
         node("Morning digest · 1 project, 2 items").performScrollTo().performClick()
         node("2. two").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("assistant-answered-x1").performScrollTo().assertIsDisplayed()

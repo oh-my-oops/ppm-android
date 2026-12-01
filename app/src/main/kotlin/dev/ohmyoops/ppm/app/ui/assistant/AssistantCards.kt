@@ -54,6 +54,9 @@ import dev.ohmyoops.ppm.chat.CardVoiceTarget
 import dev.ohmyoops.ppm.chat.MarkdownView
 import dev.ohmyoops.ppm.chat.MirroredQuestionForm
 import dev.ohmyoops.ppm.chat.RememberApprovalControl
+import dev.ohmyoops.ppm.client.OrgRuleScope
+import dev.ohmyoops.ppm.client.decideOrgRulesLayer
+import dev.ohmyoops.ppm.client.decideRulesChange
 import dev.ohmyoops.ppm.client.designShot
 import dev.ohmyoops.ppm.design.FontKind
 import dev.ohmyoops.ppm.design.LocalPpmMobile
@@ -66,6 +69,9 @@ import dev.ohmyoops.ppm.design.ppmClickable
 import dev.ohmyoops.ppm.design.ppmText
 import dev.ohmyoops.ppm.protocol.AssistantCard
 import dev.ohmyoops.ppm.protocol.CardImage
+import dev.ohmyoops.ppm.protocol.CardTeamChange
+import dev.ohmyoops.ppm.protocol.LoadedRulesChange
+import dev.ohmyoops.ppm.protocol.RulesLine
 import dev.ohmyoops.ppm.protocol.CardOption
 import dev.ohmyoops.ppm.protocol.CardQuestion
 import dev.ohmyoops.ppm.protocol.DISMISSABLE_CARD_KINDS
@@ -149,7 +155,11 @@ fun AssistantCardView(model: AppModel, card: AssistantCard) {
         "done", "failed" -> OutcomeCardView(model, card)
         "budget" -> BudgetCardView(model, card)
         "digest" -> DigestFold(card)
-        "rules_note" -> RulesNoteCard(card, onOpenRules = { model.orgRules.openProject(it) })
+        "rules_note" -> RulesNoteCard(
+            card,
+            onOpenRules = { model.orgRules.openProject(it) },
+            onOpenChat = { t -> model.assistant.openManagerChat(t.project, t.agentSessionId, t.agentTitle, t.providerId ?: "claude") },
+        )
         "rules_change" -> RulesChangeCard(model, card)
     }
 }
@@ -821,25 +831,53 @@ private fun DigestCardBody(card: AssistantCard) {
 }
 
 /**
- * A manager rules note: one muted line (`RulesNoteCard`). A note that points at the agent org
- * chart's Rules screen ("project rules now apply to its agents") carries Open rules.
+ * A manager rules note (`RulesNoteCard`): the head reads like every other card's (the kind and the
+ * project on one line, the time at its end), what happened whole on its own line below, and the lines
+ * it quotes behind a disclosure. A note about the team (an agent an AI created or changed without
+ * asking) says "Team changed", lists each field as it was and as it is, and opens that agent's chat.
+ * A note that points at the agent org chart's Rules screen carries Open rules.
  */
 @Composable
-fun RulesNoteCard(card: AssistantCard, onOpenRules: ((project: String) -> Unit)? = null) {
+fun RulesNoteCard(card: AssistantCard, onOpenRules: ((project: String) -> Unit)? = null, onOpenChat: ((CardTeamChange) -> Unit)? = null) {
     val tokens = LocalPpmTokens.current
     var open by remember(card.id) { mutableStateOf(false) }
-    val lines = card.payload.removed.map { "- $it" } + card.payload.added.map { "+ $it" }
+    val team = card.payload.teamChange
+    val lines = card.payload.removed.map { RulesLine(false, it) } + card.payload.added.map { RulesLine(true, it) }
+    val muted = ppmText(12f, lineHeight = 16f).copy(color = tokens.text3.color)
     Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp).testTag("assistant-card-rules_note")) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            PpmIcon(ProductIcon.ScrollText, 14.dp, tokens.text3.color)
-            BasicText(
-                listOfNotNull("Rules updated", card.projectName, card.title).joinToString(" · "),
-                Modifier.weight(1f),
-                style = ppmText(12f).copy(color = tokens.text3.color), maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-            BasicText(cardTime(card.createdAt), style = ppmText(12f).copy(color = tokens.text3.color))
+        Row(Modifier.fillMaxWidth().testTag("note-head"), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            PpmIcon(if (team != null) ProductIcon.Users else ProductIcon.ScrollText, 14.dp, tokens.text3.color)
+            BasicText(if (team != null) "Team changed" else "Rules updated", style = ppmText(12f, FontWeight.Medium).copy(color = tokens.text3.color), maxLines = 1)
+            card.projectName?.let { ProjectPill(it, Modifier.weight(1f, fill = false).testTag("note-project")) }
+            Spacer(Modifier.weight(1f))
+            BasicText(cardTime(card.createdAt), style = muted)
         }
-        if (card.body.isNotEmpty()) BasicText(card.body, Modifier.padding(start = 20.dp), style = ppmText(12f).copy(color = tokens.text3.color))
+        BasicText(card.title, Modifier.padding(start = 20.dp, top = 2.dp).testTag("note-title"), style = ppmText(12f, FontWeight.Medium, lineHeight = 16f).copy(color = tokens.text2.color))
+        if (card.body.isNotEmpty()) BasicText(card.body, Modifier.padding(start = 20.dp), style = muted)
+        if (team != null) {
+            Column(Modifier.padding(start = 20.dp, top = 2.dp).testTag("team-note-facts")) {
+                for (f in team.facts) {
+                    BasicText(
+                        androidx.compose.ui.text.buildAnnotatedString {
+                            withStyle(androidx.compose.ui.text.SpanStyle(color = tokens.text3.color)) { append(f.label + ": ") }
+                            if (f.from == null) {
+                                append(f.to)
+                            } else {
+                                append(f.from)
+                                withStyle(androidx.compose.ui.text.SpanStyle(color = tokens.text3.color)) { append(" → ") }
+                                append(f.to)
+                            }
+                        },
+                        style = ppmText(12f, lineHeight = 16f).copy(color = tokens.text2.color),
+                    )
+                }
+            }
+            if (onOpenChat != null) {
+                Box(Modifier.padding(start = 20.dp, top = 4.dp)) {
+                    CardButton("Open chat", { onOpenChat(team) }, Modifier.testTag("team-note-open-chat"), icon = ProductIcon.MessageCircle)
+                }
+            }
+        }
         val rulesProject = card.payload.openRulesProject
         if (rulesProject != null && onOpenRules != null) {
             Box(Modifier.padding(start = 20.dp, top = 4.dp)) {
@@ -847,45 +885,110 @@ fun RulesNoteCard(card: AssistantCard, onOpenRules: ((project: String) -> Unit)?
             }
         }
         if (lines.isNotEmpty()) {
-            BasicText(if (open) "Hide the lines" else "Show the lines", Modifier.padding(start = 20.dp, top = 4.dp).ppmClickable { open = !open }, style = ppmText(12f).copy(color = tokens.text3.color))
-            if (open) DiffLines(card.payload.removed.map { false to it } + card.payload.added.map { true to it })
+            BasicText(
+                if (open) "Hide the lines" else "Show the lines",
+                Modifier.padding(start = 20.dp, top = 4.dp).heightIn(min = if (LocalPpmMobile.current) 26.dp else 28.dp)
+                    .ppmClickable { open = !open }.wrapContentHeight().testTag("rules-note-lines"),
+                style = muted,
+            )
+            if (open) ChangeLines(lines, modifier = Modifier.padding(start = 20.dp))
         }
     }
 }
 
+/**
+ * A held rules change waiting on the user (`RulesChangeCard`): every line it adds and removes, in
+ * file order. When the card's stored copy is the whole change ([CardPayload.rulesComplete]), Approve
+ * acts on it; otherwise the card reads the whole change from its layer and shows it with Approve, and
+ * only when that cannot be read does it send the user to the screen where the change is decided.
+ * Revert is always offered: it keeps the rules in force.
+ */
 @Composable
-private fun DiffLines(lines: List<Pair<Boolean, String>>) {
-    if (lines.isEmpty()) return
-    val tokens = LocalPpmTokens.current
-    val shape = RoundedCornerShape(8.dp)
-    Column(Modifier.fillMaxWidth().heightIn(max = 192.dp).background(tokens.panel2.color, shape).cssBorder(tokens.border.color, shape).padding(horizontal = 12.dp, vertical = 8.dp)) {
-        for ((add, line) in lines) {
-            BasicText(if (add) "+ $line" else "- $line", style = ppmText(12f, kind = FontKind.MONO).copy(color = (if (add) tokens.success else tokens.error).color))
-        }
-    }
-}
-
-/** A held rules change waiting on the user (`RulesChangeCard`). */
-@Composable
-fun RulesChangeCard(model: AppModel, card: AssistantCard) {
+fun RulesChangeCard(
+    model: AppModel,
+    card: AssistantCard,
+    /** The change already loaded (the `/rules-change/<id>` viewer), so the card does not ask again. */
+    initialReview: LoadedRulesChange? = null,
+    /** Called once Approve or Revert went through. */
+    onDecided: (() -> Unit)? = null,
+) {
     val action = rememberCardAction()
-    val store = model.assistant.store
     val hash = card.payload.rulesHash
     val whole = card.payload.rulesComplete
+    val scope = card.payload.rulesScope
+    val review = rememberRulesChangeReview(model, if (!whole && card.status == "open" && hash != null) card.id else null, initialReview)
+    val fresh = review.current?.change
+    val shown = fresh?.takeIf { it.showable }
+    val canApprove = whole || shown != null
+    val screen = rulesChangeScreenLabel(card)
+    val screenIcon = if (scope != null) ProductIcon.Layers else ProductIcon.Settings
+    fun decide(approve: Boolean) {
+        action.run {
+            val refused = decideRulesCard(model, card, approve)
+            if (refused == null) onDecided?.invoke()
+            refused
+        }
+    }
     CardShell(
         model, card, CardLook("Rules change waiting", ProductIcon.ScrollText, CardTone.NEED),
         error = action.error,
         actions = {
-            if (whole) CardButton("Approve change", { action.run { store?.decideRules(card, true) } }, icon = ProductIcon.Check, variant = CardButtonVariant.PRIMARY, enabled = !action.busy && hash != null)
-            else CardButton("Review in Settings", { model.openSettings("assistant") }, icon = ProductIcon.Settings, variant = CardButtonVariant.PRIMARY)
-            CardButton("Revert", { action.run { store?.decideRules(card, false) } }, icon = ProductIcon.Undo2, variant = CardButtonVariant.DANGER, enabled = !action.busy && hash != null)
+            if (canApprove || review.loading) {
+                CardButton(
+                    "Approve change", { decide(true) }, Modifier.testTag("rules-change-approve"),
+                    icon = if (review.loading) ProductIcon.Loader2 else ProductIcon.Check,
+                    variant = CardButtonVariant.PRIMARY, enabled = !action.busy && hash != null && canApprove,
+                )
+            } else {
+                CardButton(screen, { openRulesChangeScreen(model, card) }, Modifier.testTag("rules-change-open-screen"), icon = screenIcon, variant = CardButtonVariant.PRIMARY)
+            }
+            CardButton("Revert", { decide(false) }, Modifier.testTag("rules-change-revert"), icon = ProductIcon.Undo2, variant = CardButtonVariant.DANGER, enabled = !action.busy && hash != null)
         },
+        secondary = if (canApprove && !whole) {
+            { CardButton(screen, { openRulesChangeScreen(model, card) }, Modifier.testTag("rules-change-open-screen"), icon = screenIcon, secondary = true) }
+        } else null,
     ) {
         BasicText(card.title, style = ppmText(14f, FontWeight.SemiBold).copy(color = LocalPpmTokens.current.text.color))
         if (card.body.isNotEmpty()) BasicText(card.body, style = ppmText(14f).copy(color = LocalPpmTokens.current.text2.color))
-        DiffLines(card.payload.changes.map { it.add to it.line })
-        if (!whole) Subtle("This card does not show the whole change; review and approve it in Settings.")
+        if (shown != null) RulesChangeFull(shown) else ChangeLines(card.payload.changes)
+        if (!whole && card.status == "open" && shown == null) {
+            val error = review.error
+            val text = when {
+                review.loading -> "Loading the whole change…"
+                error != null -> "The card shows part of the change and the rest could not be loaded ($error). $screen to see it whole and decide."
+                fresh != null && !fresh.waiting -> "This change is no longer waiting: it was decided, replaced or edited."
+                fresh?.baseChanged == true -> "The rules in force changed after this was proposed, so approving it would undo that change unseen. Revert it and have it proposed again."
+                fresh != null && fresh.changes == null && fresh.proposed == null -> "The proposed file has no rule lines left: approving it would remove every rule. $screen to look at it."
+                else -> "The card shows part of the change. $screen to see it whole and decide."
+            }
+            BasicText(text, Modifier.testTag("rules-incomplete"), style = ppmText(12f, lineHeight = 16f).copy(color = LocalPpmTokens.current.text2.color))
+        }
         Subtle("The rules in force stay as they are until you choose.")
+    }
+}
+
+/**
+ * Approve or Revert a held change by its hash: a layer of the agent org chart through the org rules,
+ * a manager's own change through its project. Null when it went through, else the refusal. Works
+ * without the Assistant's store too (the `/rules-change/<id>` viewer).
+ */
+private suspend fun decideRulesCard(model: AppModel, card: AssistantCard, approve: Boolean): String? {
+    model.assistant.store?.let { return it.decideRules(card, approve) }
+    val api = model.api ?: return "Not connected"
+    val hash = card.payload.rulesHash ?: return "This change can only be decided in Settings."
+    val scope = card.payload.rulesScope
+    val project = card.projectName
+    return try {
+        when {
+            scope != null -> api.decideOrgRulesLayer(OrgRuleScope(scope.kind, scope.id), approve, hash)
+            project != null -> api.decideRulesChange(project, approve, hash)
+            else -> return "This card names no project."
+        }
+        null
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        e.message ?: e.toString()
     }
 }
 

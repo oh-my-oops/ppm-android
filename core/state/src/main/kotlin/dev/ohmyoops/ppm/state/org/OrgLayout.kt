@@ -46,8 +46,22 @@ data class OrgDeptBox(val id: String, val name: String, val x: Float, val y: Flo
 
 enum class OrgPillKind { CHATS, MORE }
 
-/** A "N chats" pill (chats folded away; [needs] when one waits on the user) or a "+N more" one. */
-data class OrgPillBox(val ownerId: String, val kind: OrgPillKind, val text: String, val needs: Boolean, val x: Float, val y: Float, val w: Float)
+/**
+ * A node's chats pill ([OrgPillKind.CHATS]: "N chats" while folded, [needs] when one waits on the
+ * user; "Hide chats" once [open]) or a "+N more" one. Tapping a chats pill unfolds or folds that node's chats.
+ */
+data class OrgPillBox(
+    val ownerId: String,
+    val kind: OrgPillKind,
+    val text: String,
+    val needs: Boolean,
+    val x: Float,
+    val y: Float,
+    val w: Float,
+    val open: Boolean = false,
+) {
+    fun contains(px: Float, py: Float) = px >= x && px <= x + w && py >= y && py <= y + OrgLayoutSizes.PILL_H
+}
 
 data class OrgSegment(val x1: Float, val y1: Float, val x2: Float, val y2: Float)
 
@@ -65,6 +79,9 @@ class OrgLayout(
 
     /** The card under a point (content dp), topmost last drawn. */
     fun cardAt(x: Float, y: Float): OrgCardBox? = cards.lastOrNull { it.contains(x, y) }
+
+    /** The chats pill under a point (content dp), if any. */
+    fun chatsPillAt(x: Float, y: Float): OrgPillBox? = pills.lastOrNull { it.kind == OrgPillKind.CHATS && it.contains(x, y) }
 }
 
 /** A measured piece of a row: its size, and where its connector meets its top. */
@@ -159,40 +176,48 @@ private class DeptPiece(val id: String, val name: String, val inner: Row) : Piec
     }
 }
 
-private class PillPiece(val ownerId: String, val kind: OrgPillKind, val text: String, val needs: Boolean) : Piece() {
+private class PillPiece(val ownerId: String, val kind: OrgPillKind, val text: String, val needs: Boolean, val open: Boolean = false) : Piece() {
     override val w = OrgLayoutSizes.pillWidth(text, icon = kind == OrgPillKind.CHATS)
     override val h = OrgLayoutSizes.PILL_H
     override val anchor = w / 2
 
     override fun place(x: Float, y: Float, out: Out) {
-        out.pills += OrgPillBox(ownerId, kind, text, needs, x, y, w)
+        out.pills += OrgPillBox(ownerId, kind, text, needs, x, y, w, open)
     }
 }
 
-private fun measure(node: OrgNode, model: OrgTreeModel, showChats: Boolean): NodePiece {
+/** The words on a node's chats pill: how many while folded, "Hide chats" once unfolded. */
+fun chatsPillText(count: Int, open: Boolean): String = if (open) "Hide chats" else "$count chat" + if (count == 1) "" else "s"
+
+/**
+ * Chats are always folded (66af192b7): every node that started chats carries one pill, and only the
+ * nodes in [openChats] show their chats as cards, with "+N more" and the pill (now "Hide chats") after them.
+ */
+private fun measure(node: OrgNode, model: OrgTreeModel, openChats: Set<String>): NodePiece {
     val pieces = ArrayList<Piece>()
     for (g in groupReports(node, model.departments)) {
         val dept = g.department
         if (dept != null) {
-            pieces += DeptPiece(dept.id, dept.name, Row(g.nodes.map { measure(it, model, showChats) }, OrgLayoutSizes.DEPT_STEM, edge = true))
+            pieces += DeptPiece(dept.id, dept.name, Row(g.nodes.map { measure(it, model, openChats) }, OrgLayoutSizes.DEPT_STEM, edge = true))
         } else {
-            g.nodes.forEach { pieces += measure(it, model, showChats) }
+            g.nodes.forEach { pieces += measure(it, model, openChats) }
         }
     }
     val chatCount = node.chats.size + node.moreChats
-    if (showChats) {
+    val open = chatCount > 0 && node.id in openChats
+    if (open) {
         node.chats.forEach { pieces += NodePiece(it, Row(emptyList(), OrgLayoutSizes.STEM)) }
         if (node.moreChats > 0) pieces += PillPiece(node.id, OrgPillKind.MORE, "+" + node.moreChats + " more", false)
-    } else if (chatCount > 0) {
-        val text = "$chatCount chat" + if (chatCount == 1) "" else "s"
-        pieces += PillPiece(node.id, OrgPillKind.CHATS, text, node.chats.any { it.state == "needs" })
+    }
+    if (chatCount > 0) {
+        pieces += PillPiece(node.id, OrgPillKind.CHATS, chatsPillText(chatCount, open), !open && node.chats.any { it.state == "needs" }, open)
     }
     return NodePiece(node, Row(pieces, OrgLayoutSizes.STEM))
 }
 
-/** The whole chart laid out from its root, with [margin] dp around it. */
-fun layoutOrgTree(model: OrgTreeModel, showChats: Boolean, margin: Float = 0f): OrgLayout {
-    val root = measure(model.root, model, showChats)
+/** The whole chart laid out from its root, with [margin] dp around it; [openChats] are the nodes whose chats the reader unfolded. */
+fun layoutOrgTree(model: OrgTreeModel, openChats: Set<String> = emptySet(), margin: Float = 0f): OrgLayout {
+    val root = measure(model.root, model, openChats)
     val out = Out()
     root.place(margin, margin, out)
     return OrgLayout(root.w + margin * 2, root.h + margin * 2, out.cards, out.depts, out.pills, out.lines)

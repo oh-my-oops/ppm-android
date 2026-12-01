@@ -202,7 +202,8 @@ class OrgTreeTest {
         assertFalse(canTurnIntoAgent(v, agents, "s1"))
         assertFalse(canTurnIntoAgent(v, agents, "x", design = true))
         assertFalse(canTurnIntoAgent(v, agents, "x", assistant = true))
-        assertFalse(canTurnIntoAgent(v, agents, "x", manager = true))
+        // A manager chat is offered it too (66af192b7): it takes a title and an icon and keeps its place.
+        assertTrue(canTurnIntoAgent(v, agents, "m9"))
         assertFalse(canTurnIntoAgent(null, agents, "x"))
     }
 

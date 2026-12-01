@@ -55,6 +55,7 @@ import dev.ohmyoops.ppm.app.ui.tasks.T
 import dev.ohmyoops.ppm.design.LocalPpmTokens
 import dev.ohmyoops.ppm.design.PpmIcon
 import dev.ohmyoops.ppm.design.ProductIcon
+import dev.ohmyoops.ppm.design.ppmClickable
 import dev.ohmyoops.ppm.state.org.CanvasTransform
 import dev.ohmyoops.ppm.state.org.ORG_ZOOM_STEP
 import dev.ohmyoops.ppm.state.org.OrgLayout
@@ -124,11 +125,14 @@ internal class OrgDragState {
  * when it opens and whenever [fitKey] changes, never on a plain refresh. Pan and zoom change one
  * layer's transform, read only in its draw phase, so the tree never recomposes while it moves.
  * [onReparent] receives (agent, new superior) when an agent is long-pressed and dropped on a valid node.
+ * Chats are always folded into one pill per node; [openChats] are the nodes the reader unfolded, and a
+ * tap on a pill calls [onToggleChats] with its node.
  */
 @Composable
 fun OrgTreeCanvas(
     model: OrgTreeModel,
-    showChats: Boolean,
+    openChats: Set<String>,
+    onToggleChats: (String) -> Unit,
     selectedId: String?,
     fitKey: String,
     onSelect: (String?) -> Unit,
@@ -137,7 +141,7 @@ fun OrgTreeCanvas(
 ) {
     val tokens = LocalPpmTokens.current
     val density = LocalDensity.current.density
-    val layout = remember(model, showChats) { layoutOrgTree(model, showChats, margin = 4f) }
+    val layout = remember(model, openChats) { layoutOrgTree(model, openChats, margin = 4f) }
     val transform = remember { mutableStateOf(CanvasTransform(0f, 0f, 1f)) }
     val viewport = remember { mutableStateOf(IntSize.Zero) }
     val fitted = remember { mutableStateOf<String?>(null) }
@@ -226,7 +230,11 @@ fun OrgTreeCanvas(
             }
             for (pill in layout.pills) {
                 key("pill-" + pill.ownerId + pill.kind) {
-                    ChartPill(pill.text, pill.kind, pill.needs, Modifier.offset(pill.x.dp, pill.y.dp).width(pill.w.dp))
+                    ChartPill(
+                        pill.text, pill.kind, pill.needs, Modifier.offset(pill.x.dp, pill.y.dp).width(pill.w.dp),
+                        open = pill.open, ownerId = pill.ownerId,
+                        onToggle = if (pill.kind == OrgPillKind.CHATS) ({ onToggleChats(pill.ownerId) }) else null,
+                    )
                 }
             }
             for (box in layout.cards) {
@@ -334,21 +342,35 @@ private fun DeptZone(name: String, id: String, modifier: Modifier) {
     }
 }
 
+/**
+ * A node's chats pill ("N chats", or "Hide chats" once unfolded; a tap toggles that node) or a
+ * "+N more" one (`ChatsPill`).
+ */
 @Composable
-private fun ChartPill(text: String, kind: OrgPillKind, needs: Boolean, modifier: Modifier) {
+private fun ChartPill(
+    text: String,
+    kind: OrgPillKind,
+    needs: Boolean,
+    modifier: Modifier,
+    open: Boolean = false,
+    ownerId: String = "",
+    onToggle: (() -> Unit)? = null,
+) {
     val tokens = LocalPpmTokens.current
+    val shape = RoundedCornerShape(50)
     Box(modifier, contentAlignment = Alignment.TopCenter) {
         Row(
             Modifier.height(22.dp)
-                .clip(RoundedCornerShape(50))
+                .clip(shape)
                 .background(if (kind == OrgPillKind.CHATS) tokens.panel.color else Color.Transparent)
                 .dashedBorder(1.dp, tokens.border.color, 11.dp)
+                .then(if (onToggle != null) Modifier.ppmClickable(shape = shape, onClickLabel = text, onClick = onToggle) else Modifier)
                 .padding(horizontal = 8.dp)
-                .testTag(if (kind == OrgPillKind.CHATS) "org-chats-pill" else "org-more-chats"),
+                .testTag(if (kind == OrgPillKind.CHATS) "org-chats-pill-$ownerId" else "org-more-chats"),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            if (kind == OrgPillKind.CHATS) PpmIcon(ProductIcon.MessageSquare, 12.dp, tokens.text3.color)
+            if (kind == OrgPillKind.CHATS) PpmIcon(if (open) ProductIcon.ChevronUp else ProductIcon.MessageSquare, 12.dp, tokens.text3.color)
             T(text, 10.5f, tokens.text3.color)
             if (needs) Box(Modifier.size(7.dp).clip(RoundedCornerShape(50)).background(tokens.error.color))
         }

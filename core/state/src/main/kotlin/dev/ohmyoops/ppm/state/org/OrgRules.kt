@@ -123,15 +123,18 @@ fun indexAgents(view: OrgView?): Map<String, OrgAgentMark> {
     return out
 }
 
-/** Whether "Turn into agent" is offered: the chart is on and the chat is none of those it refuses. */
+/**
+ * Whether "Turn into agent" is offered: the chart is on, the chat is no design chat, no Assistant and
+ * not on the team yet. A project's manager chat is offered it too (66af192b7): it keeps its role and
+ * only takes a title and an icon of its own.
+ */
 fun canTurnIntoAgent(
     view: OrgView?,
     agents: Map<String, OrgAgentMark>,
     sessionId: String,
     design: Boolean = false,
     assistant: Boolean = false,
-    manager: Boolean = false,
-): Boolean = view?.enabled == true && !design && !assistant && !manager && sessionId !in agents
+): Boolean = view?.enabled == true && !design && !assistant && sessionId !in agents
 
 // ---- Store ----
 

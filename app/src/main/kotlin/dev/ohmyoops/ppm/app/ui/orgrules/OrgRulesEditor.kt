@@ -72,10 +72,10 @@ fun OrgRulesLayerEditor(
     val accepted = layer.accepted
     // Starts again when the layer being edited is another one, never on a refresh of the same one.
     val state = remember(layer.scope) { TextFieldState(accepted) }
-    var measure by remember(layer.scope) { mutableStateOf(measureLayerEdit(accepted, accepted)) }
+    var measure by remember(layer.scope) { mutableStateOf(measureLayerEdit(accepted, accepted, layer.scope.kind)) }
     LaunchedEffect(state, accepted) {
         snapshotFlow { state.text.toString() }.collectLatest { text ->
-            measure = withContext(Dispatchers.Default) { measureLayerEdit(accepted, text) }
+            measure = withContext(Dispatchers.Default) { measureLayerEdit(accepted, text, layer.scope.kind) }
         }
     }
     val focus = remember { FocusRequester() }
@@ -102,7 +102,7 @@ fun OrgRulesLayerEditor(
                 focusRequester = focus,
             )
         }
-        T(layerSizeLine(measure.bytes, measure.over), 11f, if (measure.over) tokens.error.color else tokens.text3.color, Modifier.testTag("org-rules-size"))
+        T(layerSizeLine(measure.bytes, measure.over, layer.scope.kind), 11f, if (measure.over) tokens.error.color else tokens.text3.color, Modifier.testTag("org-rules-size"))
         if (!measure.edited.isEmpty) {
             Column(Modifier.fillMaxWidth().heightIn(max = 160.dp).verticalScroll(rememberScrollState()).testTag("org-rules-diff")) {
                 BasicText(
@@ -130,7 +130,7 @@ fun OrgRulesLayerEditor(
             ) {
                 // The shown measure may trail the last keystroke by a frame: judge the text as it is now.
                 val text = state.text.toString()
-                val now = measureLayerEdit(accepted, text)
+                val now = measureLayerEdit(accepted, text, layer.scope.kind)
                 if (!now.over && !now.unchanged) onSave(text)
             }
         }

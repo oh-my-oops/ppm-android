@@ -18,11 +18,20 @@ import kotlinx.serialization.json.put
  * server older than the rules answers 404 or its web page ([orgRulesErrorText]).
  */
 
-/** A layer holds at most this many bytes of text; a save past it is refused. */
+/** A layer holds at most this many bytes of text; a save past it is refused. The project layer is larger (below). */
 const val ORG_RULES_LAYER_MAX_BYTES = 4 * 1024
 
-/** What one chat receives, merged, is at most this many bytes. */
-const val ORG_RULES_MERGED_MAX_BYTES = 16 * 1024
+/**
+ * The project layer holds up to 16 KB: it is also the project's `.ppm/manager.md`, which allowed
+ * 16 KB before the org chart existed, so a manager's rules are never cut to fit.
+ */
+const val ORG_RULES_PROJECT_LAYER_MAX_BYTES = 16 * 1024
+
+/** What one chat receives, merged, is at most this many bytes: a full project layer and the four 4 KB layers around it. */
+const val ORG_RULES_MERGED_MAX_BYTES = 32 * 1024
+
+/** The most a layer of this kind may hold (`orgRulesLayerMaxBytes`). */
+fun orgRulesLayerMaxBytes(kind: String): Int = if (kind == "project") ORG_RULES_PROJECT_LAYER_MAX_BYTES else ORG_RULES_LAYER_MAX_BYTES
 
 /** The global layer's one id. */
 const val ORG_GLOBAL_SCOPE_ID = "*"

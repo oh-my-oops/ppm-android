@@ -32,7 +32,7 @@ class OrgLayoutTest {
     @Test
     fun `every card is placed once, none overlap, and parents sit above their reports`() {
         val m = model(listOf(member("s1"), member("s2"), member("s3", dept = "d1"), member("s4", dept = "d1"), member("s5", to = OrgReportsTo("member", "s1"))))
-        val layout = layoutOrgTree(m, showChats = true, margin = 10f)
+        val layout = layoutOrgTree(m, margin = 10f)
         assertEquals(m.nodes.keys, layout.cards.map { it.node.id }.toSet())
         for ((i, a) in layout.cards.withIndex()) for (b in layout.cards.drop(i + 1)) assertFalse("$a / $b", overlaps(a, b))
         for (c in layout.cards) {
@@ -49,7 +49,7 @@ class OrgLayoutTest {
     @Test
     fun `a department zone wraps exactly its agents`() {
         val m = model(listOf(member("s1"), member("s3", dept = "d1"), member("s4", dept = "d1")))
-        val layout = layoutOrgTree(m, showChats = true)
+        val layout = layoutOrgTree(m)
         val zone = layout.departments.single()
         assertEquals("QA", zone.name)
         for (id in listOf("s3", "s4")) {
@@ -61,22 +61,49 @@ class OrgLayoutTest {
     }
 
     @Test
-    fun `chats are cards when shown, else one pill, and extra ones a more pill`() {
-        val m = model(listOf(member("s1")), children = listOf(OrgChatInfo("c1", "claude", "x", "needs", 0, null, "s1")), counts = mapOf("s1" to 3))
-        val shown = layoutOrgTree(m, showChats = true)
-        assertEquals(OrgLayoutSizes.CHAT_W, shown.card("c1")!!.w)
-        assertEquals(listOf(OrgPillKind.MORE to "+2 more"), shown.pills.map { it.kind to it.text })
-        val folded = layoutOrgTree(m, showChats = false)
+    fun `chats are folded into one pill per node, and unfold one node at a time`() {
+        val m = model(
+            listOf(member("s1"), member("s2")),
+            children = listOf(OrgChatInfo("c1", "claude", "x", "needs", 0, null, "s1"), OrgChatInfo("c2", "claude", "y", "idle", 0, null, "s2")),
+            counts = mapOf("s1" to 3, "s2" to 1),
+        )
+        val folded = layoutOrgTree(m)
         assertNull(folded.card("c1"))
-        val pill = folded.pills.single()
-        assertEquals("3 chats" to true, pill.text to pill.needs)
-        assertEquals("s1", pill.ownerId)
+        assertNull(folded.card("c2"))
+        val pill = folded.pills.first { it.ownerId == "s1" }
+        assertEquals(Triple("3 chats", true, false), Triple(pill.text, pill.needs, pill.open))
+        assertEquals("1 chat", folded.pills.first { it.ownerId == "s2" }.text)
+        // The pill is found under a tap, so the canvas can unfold its node.
+        assertEquals(pill, folded.chatsPillAt(pill.x + 2, pill.y + 2))
+        assertNull(folded.chatsPillAt(-5f, -5f))
+
+        val open = layoutOrgTree(m, openChats = setOf("s1"))
+        assertEquals(OrgLayoutSizes.CHAT_W, open.card("c1")!!.w)
+        assertNull("another node's chats stay folded", open.card("c2"))
+        val s1 = open.pills.filter { it.ownerId == "s1" }.map { Triple(it.kind, it.text, it.needs) }
+        assertEquals(listOf(Triple(OrgPillKind.MORE, "+2 more", false), Triple(OrgPillKind.CHATS, "Hide chats", false)), s1)
+        assertTrue(open.pills.first { it.kind == OrgPillKind.CHATS && it.ownerId == "s1" }.open)
+        // An id with no chats unfolds nothing.
+        assertEquals(folded.pills.map { it.text }, layoutOrgTree(m, openChats = setOf("m1")).pills.map { it.text })
+    }
+
+    @Test
+    fun `a report in its superior's own department sits in that zone, not a second one`() {
+        val lead = member("s1", dept = "d1")
+        val m = model(listOf(lead, member("s2", dept = "d1", to = OrgReportsTo("member", "s1")), member("s3", dept = "d1")))
+        val layout = layoutOrgTree(m)
+        // One zone under the manager (s1 and s3); s2 under s1 joins it rather than nesting another.
+        assertEquals(1, layout.departments.size)
+        assertEquals(listOf(null), groupReports(m.nodes.getValue("s1"), m.departments).map { it.department })
+        val zone = layout.departments.single()
+        val s2 = layout.card("s2")!!
+        assertTrue(s2.x >= zone.x && s2.x + s2.w <= zone.x + zone.w && s2.y + s2.h <= zone.y + zone.h)
     }
 
     @Test
     fun `connectors join each parent to its reports, and hit-testing finds a card`() {
         val m = model(listOf(member("s1"), member("s2")))
-        val layout = layoutOrgTree(m, showChats = true)
+        val layout = layoutOrgTree(m)
         val manager = layout.card("m1")!!
         for (id in listOf("s1", "s2")) {
             val c = layout.card(id)!!
