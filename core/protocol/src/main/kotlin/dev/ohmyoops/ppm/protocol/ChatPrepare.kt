@@ -51,6 +51,12 @@ data class ChatPreparationSettings(
     val permissionModes: Map<String, String>,
     /** Each provider's default model and effort, by provider id: what a new chat runs on until something is picked. */
     val defaults: Map<String, ProviderDefaults> = emptyMap(),
+    /**
+     * The mode the prepared project starts its new chats in, when it sets one (`project_permission_mode`):
+     * it wins over every provider's. Only `/chat/prepare` sends it, and `NewChatCache` never keeps it,
+     * since every project of the server reads that copy.
+     */
+    val projectPermissionMode: String? = null,
 ) {
     /** `resolveNewChatProvider`: the focused chat's provider when the mode follows focus, else the default, else Claude. */
     fun resolveProvider(focusedProvider: String?): String =
@@ -60,8 +66,11 @@ data class ChatPreparationSettings(
             defaultProvider.ifEmpty { "claude" }
         }
 
-    /** The mode a new chat on [providerId] starts in: its setting, else `bypassPermissions`, as the web defaults it. */
-    fun permissionMode(providerId: String): String = permissionModes[providerId] ?: "bypassPermissions"
+    /** `newChatPermissionMode`: the project's mode for new chats, else [providerId]'s setting; null when neither says. */
+    fun newChatPermissionMode(providerId: String): String? = projectPermissionMode ?: permissionModes[providerId]
+
+    /** The mode a new chat on [providerId] starts in: [newChatPermissionMode], else `bypassPermissions`, as the web defaults it. */
+    fun permissionMode(providerId: String): String = newChatPermissionMode(providerId) ?: "bypassPermissions"
 
     companion object {
         fun from(value: JsonElement?): ChatPreparationSettings? {
@@ -76,6 +85,7 @@ data class ChatPreparationSettings(
                     ProviderDefaults(provider["model"].string, provider["effort"].string)
                         .takeIf { it.model != null || it.effort != null }?.let { id to it }
                 }.toMap(),
+                projectPermissionMode = value["project_permission_mode"].string?.takeIf { it.isNotEmpty() },
             )
         }
     }

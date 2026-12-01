@@ -3518,6 +3518,7 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
                 chat.onAttention = { attention -> chatAttention(chat, attention) }
                 chat.defaultsFor = { provider -> newChatCache.settings()?.defaults?.get(provider) }
                 chat.modePicked = { mode -> patchTabMetadata(id, "permissionMode" to JsonPrimitive(mode.value), "permissionModeSource" to JsonPrimitive("user")) }
+                chat.modeAdopted = { mode -> patchTabMetadata(id, "permissionMode" to JsonPrimitive(mode.value), "permissionModeSource" to JsonPrimitive("inherited")) }
                 chat.changesListed = { sessionId, list ->
                     for (review in reviews.values) if (review.sessionId == sessionId && review.project == project) review.takeLive(list)
                 }
@@ -5146,6 +5147,9 @@ class ChatTab(val tabId: String, session: SessionInfo?, val project: String, pro
     /** Puts a mode picked in the composer on the tab too (set by the model). */
     var modePicked: ((PermissionMode) -> Unit)? = null
 
+    /** Puts a mode changed outside the tab on the tab too, as the chat's own (set by the model). */
+    var modeAdopted: ((PermissionMode) -> Unit)? = null
+
     /** The message the next send replaces (`editFork`); null while a send is a new message. */
     var editFork by mutableStateOf<EditFork?>(null)
         private set
@@ -5532,6 +5536,17 @@ class ChatTab(val tabId: String, session: SessionInfo?, val project: String, pro
         modePicked?.invoke(mode)
     }
 
+    /**
+     * `permission_mode_changed`: the chat's mode was changed outside this tab (PPM Assistant, a
+     * manager chat, `ppm chat mode`). It is newer than any pick made here, so the tab takes it over
+     * and its next message repeats it instead of undoing the change; a later pick wins again.
+     */
+    internal fun adoptModeChangedElsewhere(mode: String) {
+        val adopted = PermissionMode.of(mode)?.takeIf { dev.ohmyoops.ppm.protocol.isChatPermissionMode(mode) } ?: return
+        permissionMode = adopted
+        modeAdopted?.invoke(adopted)
+    }
+
     /** Send pressed (`handleSend`): the message now, or once the files still uploading are up; nothing while a first one goes. */
     fun submit() {
         if (firstSendPending) return
@@ -5780,6 +5795,7 @@ class ChatTab(val tabId: String, session: SessionInfo?, val project: String, pro
             it.uiSummary = uiSummary
             it.onAttention = onAttention
             it.defaultsFor = defaultsFor
+            it.onPermissionModeChanged = ::adoptModeChangedElsewhere
             it.start()
         }
         this.controller = controller
@@ -5832,6 +5848,7 @@ class ChatTab(val tabId: String, session: SessionInfo?, val project: String, pro
             it.uiSummary = uiSummary
             it.onAttention = onAttention
             it.defaultsFor = defaultsFor
+            it.onPermissionModeChanged = ::adoptModeChangedElsewhere
             it.start()
         }
         this.controller = controller

@@ -44,7 +44,7 @@ internal fun CollabMessageBody(input: SessionCollabApprovalInput.Message) {
 
 /** The mode a chat will run the message in, called out when it asks nothing (`RunsIn`). */
 @Composable
-private fun RunsIn(mode: String) {
+internal fun RunsIn(mode: String) {
     val tokens = LocalPpmTokens.current
     BasicText(
         buildAnnotatedString {

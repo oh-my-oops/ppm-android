@@ -26,7 +26,7 @@ class ComposerChoicesTest {
         assertEquals(PermissionMode.DEFAULT, PermissionMode.BYPASS_PERMISSIONS.next)
         assertEquals(PermissionMode.ACCEPT_EDITS, PermissionMode.DEFAULT.next)
         assertEquals(
-            listOf("Ask before edits", "Edit automatically", "Plan mode", "Bypass permissions"),
+            listOf("Ask before edits", "Smart", "Plan mode", "Bypass permissions"),
             PermissionMode.entries.map { it.label },
         )
         assertEquals(PermissionMode.PLAN, PermissionMode.of("plan"))

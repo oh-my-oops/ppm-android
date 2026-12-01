@@ -159,6 +159,7 @@ private fun ToolApprovalCard(request: ApprovalRequest, respond: (Boolean, JsonEl
             val heading = if (summary != null) LocalAssistantName.current + " asks for approval" else "Tool Approval Required"
             BasicText(heading, style = ppmText(14f, FontWeight.Medium, lineHeight = 20f).copy(color = tokens.warning.color))
         }
+        if (request.hardLimits.isNotEmpty()) HardLimitBanner(request.hardLimits)
         if (summary != null) {
             ApprovalSummaryBody(summary)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

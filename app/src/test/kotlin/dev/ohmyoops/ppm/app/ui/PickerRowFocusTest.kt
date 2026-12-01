@@ -133,7 +133,7 @@ class PickerRowFocusTest {
     fun `the mode row the focus is on is lit, and the one it leaves is not`() {
         show { ModePanel(PermissionMode.BYPASS_PERMISSIONS, pick = {}) }
 
-        assertTheFocusedRowIsLit("Ask before edits", "Edit automatically")
+        assertTheFocusedRowIsLit("Ask before edits", "Smart")
     }
 
     @Test
@@ -194,7 +194,7 @@ class PickerRowFocusTest {
 
         // Tab through the remaining rows and wrap around: the anchor must not take a stop of its own.
         tab()
-        row("Edit automatically").assertIsFocused()
+        row("Smart").assertIsFocused()
         tab()
         row("Plan mode").assertIsFocused()
         tab()

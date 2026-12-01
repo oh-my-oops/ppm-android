@@ -391,9 +391,59 @@ enum class SessionCollabAnswer(val wire: String) {
 sealed interface SessionCollabApprovalInput {
     /** The answers a card of this kind offers (`sessionCollabAnswersFor`). */
     val answers: List<SessionCollabAnswer>
-        get() = if (this is PairLimit || this is Schedule || this is Message || this is SpecManager || this is Org) listOf(SessionCollabAnswer.ALLOW_ONCE, SessionCollabAnswer.DENY) else SessionCollabAnswer.entries
+        get() = if (
+            this is PairLimit || this is Schedule || this is Message || this is SpecManager || this is Org || this is Mode ||
+            (this is Create && (askedBy == "assistant" || moreRightsThanCreator != null))
+        ) {
+            listOf(SessionCollabAnswer.ALLOW_ONCE, SessionCollabAnswer.DENY)
+        } else {
+            SessionCollabAnswer.entries
+        }
 
-    data class Create(val title: String, val providerId: String, val model: String?, val task: String, val depth: Int) : SessionCollabApprovalInput
+    data class Create(
+        val title: String,
+        val providerId: String,
+        val model: String?,
+        val task: String,
+        val depth: Int,
+        /** The mode the new chat will run in, when the server says. */
+        val permissionMode: String? = null,
+        /** `assistant` when the PPM Assistant asks. */
+        val askedBy: String? = null,
+        /**
+         * The mode of the chat asking, when the new chat gets more rights than it (its project starts
+         * chats in a higher mode): the card says so, and is answered once or not at all.
+         */
+        val moreRightsThanCreator: String? = null,
+    ) : SessionCollabApprovalInput
+
+    /**
+     * The PPM Assistant, a manager chat or the `ppm chat mode` command asks to give a chat a more
+     * permissive mode (`SessionCollabModeApproval`). The card is the server's [summary]. Answered once
+     * or not at all; never by Full mode or a remembered rule.
+     */
+    data class Mode(
+        val targetSessionId: String,
+        val targetTitle: String,
+        val projectName: String,
+        val providerId: String,
+        val fromMode: String,
+        val toMode: String,
+        /** `assistant`, `manager` or `cli`. */
+        val askedBy: String,
+        val summary: ApprovalSummary,
+    ) : SessionCollabApprovalInput {
+        /** The card's heading (`heading` in collab-approval-card.tsx). */
+        val heading: String
+            get() {
+                val who = when (askedBy) {
+                    "assistant" -> "The Assistant"
+                    "manager" -> "The manager chat"
+                    else -> "A ppm command"
+                }
+                return "$who wants to give a chat more rights"
+            }
+    }
 
     data class PairLimit(val targetSessionId: String, val targetTitle: String, val sent: Int, val limit: Int, val grant: Int) : SessionCollabApprovalInput
 
@@ -465,7 +515,15 @@ sealed interface SessionCollabApprovalInput {
             fun text(key: String) = input[key].string.orEmpty()
             fun number(key: String) = input[key].int ?: 0
             return when (input["kind"].string) {
-                "create" -> Create(text("title"), text("providerId"), input["model"].string, text("task"), number("depth"))
+                "create" -> Create(
+                    text("title"), text("providerId"), input["model"].string, text("task"), number("depth"),
+                    permissionMode = input["permissionMode"].string?.takeIf { it.isNotEmpty() },
+                    askedBy = input["askedBy"].string,
+                    moreRightsThanCreator = input["moreRightsThanCreator"]["creatorMode"].string,
+                )
+                "mode" -> ApprovalSummary.from(input["summary"])?.let {
+                    Mode(text("targetSessionId"), text("targetTitle"), text("projectName"), text("providerId"), text("fromMode"), text("toMode"), text("askedBy"), it)
+                }
                 "pair_limit" -> PairLimit(text("targetSessionId"), text("targetTitle"), number("sent"), number("limit"), number("grant"))
                 "escalation" -> Escalation(text("targetSessionId"), text("targetTitle"), text("senderMode"), text("targetMode"), text("message"))
                 // Only with a summary that has a headline, as the web narrows it.

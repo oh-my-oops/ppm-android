@@ -27,8 +27,12 @@ class ToolSwitchesTest {
         // Card withdrawal: on from the start, with no feature question (web 40bddac8d).
         assertEquals(listOf("report_withdraw"), group("Cards"))
         assertTrue(isPpmToolEnabled(emptyMap(), "report_withdraw"))
+        assertEquals(listOf("session_set_mode"), group("Chat modes"))
+        // Introduced by `chat-mode-tool-2026-11`: off until the install answers.
+        assertFalse(isPpmToolEnabled(emptyMap(), "session_set_mode"))
+        assertTrue(isPpmToolEnabled(mapOf("session_set_mode" to true), "session_set_mode"))
         assertEquals(
-            listOf("Tabs", "Terminal", "Session history", "Database", "Session collaboration", "Schedules", "Tasks", "Vault", "Cards", "Spec mode", "Journal", "Memory"),
+            listOf("Tabs", "Terminal", "Session history", "Database", "Session collaboration", "Schedules", "Tasks", "Vault", "Cards", "Chat modes", "Spec mode", "Journal", "Memory"),
             PPM_TOOL_GROUPS.map { it.title },
         )
     }

@@ -447,7 +447,7 @@ internal class NewChats(private val model: AppModel) {
                 // carry a fresher mode than the tab opened with; a failed one leaves the mode as it is.
                 val prepared = preparations[tabId]?.let { answerOf(it) }
                 if (attempt != chat.firstSendAttempt) return@launch
-                if (prepared != null && permissionReplaceable(chat)) permission = prepared.settings.permissionModes[provider] ?: permission
+                if (prepared != null && permissionReplaceable(chat)) permission = prepared.settings.newChatPermissionMode(provider) ?: permission
                 chat.chooseProvider(provider)
                 chat.permissionMode = PermissionMode.of(permission)
                 model.patchTabMetadata(tabId, "permissionMode" to permission?.let(::JsonPrimitive))

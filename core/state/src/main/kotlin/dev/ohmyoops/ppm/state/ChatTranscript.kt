@@ -1,5 +1,6 @@
 package dev.ohmyoops.ppm.state
 
+import dev.ohmyoops.ppm.protocol.AiApprovedMark
 import dev.ohmyoops.ppm.protocol.ApprovalRequest
 import dev.ohmyoops.ppm.protocol.BackgroundShell
 import dev.ohmyoops.ppm.protocol.ChatClientMessage
@@ -51,6 +52,9 @@ sealed interface ChatEffect {
 
     /** Worth a sound, and for an approval a toast, when the chat is not in front of the user. */
     data class Attention(val attention: ChatAttention) : ChatEffect
+
+    /** The chat's mode was changed from outside this tab (`permission_mode_changed`): the tab takes [mode] over. */
+    data class PermissionModeChanged(val mode: String) : ChatEffect
 }
 
 /** A message the server refused: what was typed, what it quoted, and why ([message]). */
@@ -92,6 +96,14 @@ class ChatTranscript(var providerId: String? = null) {
 
     /** Kept out of [items] so that a history reload cannot erase it. */
     var turnStop: TurnStop? = null
+        private set
+
+    /**
+     * The calls Smart's judge let run, by tool call id (`aiApprovedMarks`): from the greeting, which
+     * reads them back from the session trace, and from live `auto_approved` events. Kept out of
+     * [items] too, since the transcript has no record of how a call was approved.
+     */
+    var aiApproved: Map<String, AiApprovedMark> = emptyMap()
         private set
     var title: String? = null
         private set
@@ -292,6 +304,7 @@ class ChatTranscript(var providerId: String? = null) {
                 worktreeWanted = false
             }
             is ChatFrame.TurnStarted -> frame.clientMessageId?.let { bindTurn(it, frame.turnId) }
+            is ChatFrame.PermissionModeChanged -> effects += ChatEffect.PermissionModeChanged(frame.mode)
             // Dated when the server took it, on the server's clock: the time cards and history are dated by.
             is ChatFrame.MessageAccepted -> frame.serverTime?.let { at ->
                 val index = items.indexOfLast { it.id == frame.clientMessageId }
@@ -480,6 +493,8 @@ class ChatTranscript(var providerId: String? = null) {
 
     private fun applySessionState(state: SessionStateFrame, now: Long, effects: MutableList<ChatEffect>) {
         mcpNeedsAuth = state.mcpNeedsAuth
+        // Read back from the session trace on every connect; a greeting without them keeps the ones held.
+        state.aiApproved?.let { marks -> aiApproved = marks.associateBy { it.toolUseId } }
         for (binding in state.turnBindings) bindTurn(binding.clientMessageId, binding.turnId)
         // Answers that do not carry the queue leave it as it was.
         state.queue?.let(queue::replace)
@@ -585,6 +600,9 @@ class ChatTranscript(var providerId: String? = null) {
 
     private fun apply(event: ChatEvent, replaying: Boolean, effects: MutableList<ChatEffect>, now: Long) {
         if (event is ChatEvent.ToolResult) event.toolUseId?.let { if (it in bashOutput) bashOutput = bashOutput - it }
+        if (event is ChatEvent.AutoApproved && event.byJudge) {
+            event.toolUseId?.let { id -> aiApproved = aiApproved + (id to AiApprovedMark(id, event.tool, event.reason ?: event.label, event.requestId)) }
+        }
         when (event) {
             // One line at the head of the answer: the turn goes on in a new Claude session.
             is ChatEvent.SessionRecovered -> addToLive(event, now)

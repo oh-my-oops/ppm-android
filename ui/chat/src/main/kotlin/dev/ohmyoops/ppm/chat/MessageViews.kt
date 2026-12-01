@@ -278,7 +278,17 @@ fun AssistantBlocks(blocks: List<ChatBlock>, live: Boolean, actions: MessageActi
                         if (tool.name == ChatQuestions.ASYNC_QUESTION_TOOL && itemId != null) {
                             AsyncQuestionCard(itemId, tool.input["questions"].array.orEmpty().mapNotNull(Question::from))
                         } else {
-                            ToolCardView(tool, completed = !live || readSettled(blocks, index))
+                            // By the call's own id first (kept across reloads and devices), else the live event's guess.
+                            val mark = itemId?.let { LocalAiApprovedMarks.current[it] } ?: tool.aiApproved
+                            if (mark == null) {
+                                ToolCardView(tool, completed = !live || readSettled(blocks, index))
+                            } else {
+                                // One block with its card, as the web wraps the two in a div.
+                                CssColumn(Modifier.fillMaxWidth()) {
+                                    ToolCardView(tool, completed = !live || readSettled(blocks, index))
+                                    AiApprovedMarkView(mark)
+                                }
+                            }
                         }
                     }
                     is ChatBlock.Error -> InlineError(block.message)

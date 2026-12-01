@@ -216,6 +216,17 @@ val PPM_TOOL_GROUPS: List<PpmToolGroup> = listOf(
         ),
     ),
     PpmToolGroup(
+        title = "Chat modes",
+        intro = "Ordinary chats never get this tool. Giving a chat more rights always waits for you; no AI can allow it.",
+        tools = listOf(
+            PpmToolDef(
+                "session_set_mode",
+                "Change a chat's mode",
+                "The PPM Assistant (any project) and a manager chat (its own project) switch one chat's permission mode. Stricter happens at once; more rights wait for your card, in PPM or on Telegram.",
+            ),
+        ),
+    ),
+    PpmToolGroup(
         title = "Spec mode",
         intro = "Requirements, design and tasks you approve step by step. Thorough checks run the tests the design names, in the project folder.",
         tools = listOf(
@@ -344,6 +355,11 @@ val PPM_FEATURE_INTROS: List<PpmFeatureIntro> = listOf(
     PpmFeatureIntro(
         id = "script-schedule-proposals-2026-11",
         tools = listOf("session_schedule_propose_script"),
+    ),
+    // Off until the install answers: it lets an AI give a chat more rights, behind a card.
+    PpmFeatureIntro(
+        id = "chat-mode-tool-2026-11",
+        tools = listOf("session_set_mode"),
     ),
     PpmFeatureIntro(
         id = "ppm-memory-2026-11",

@@ -46,7 +46,7 @@ class RememberedApprovalsSectionTest {
     @get:Rule
     val rules: RuleChain = withComposeActivity(composeRule)
 
-    private class Server(var enabled: Boolean = true, val missing: Boolean = false) {
+    private class Server(var enabled: Boolean = true, val missing: Boolean = false, var hardLimits: Boolean? = false) {
         val requests = mutableListOf<String>()
         val rules = mutableListOf(
             """{"id":"r1","projectName":"web","kind":"bash","pattern":"git status","label":"Run `git status`","createdAt":1763200000000,"createdVia":"chat","lastUsedAt":1763300000000,"useCount":4}""",
@@ -60,9 +60,11 @@ class RememberedApprovalsSectionTest {
                     if (missing) return MockResponse.Builder().code(404).body("""{"ok":false,"error":"Not found"}""").build()
                     when {
                         request.method == "PUT" && path == "/api/approval-rules/enabled" -> enabled = request.body?.utf8()?.contains("true") == true
+                        request.method == "PUT" && path == "/api/approval-rules/hard-limits-in-bypass" -> hardLimits = request.body?.utf8()?.contains("true") == true
                         request.method == "DELETE" -> rules.removeAll { it.contains("\"id\":\"" + path.substringAfterLast('/') + "\"") }
                     }
-                    val body = """{"enabled":$enabled,"rules":[${rules.joinToString(",")}]}"""
+                    val limits = hardLimits?.let { ",\"hardLimitsInBypass\":$it" } ?: ""
+                    val body = """{"enabled":$enabled$limits,"rules":[${rules.joinToString(",")}]}"""
                     return MockResponse.Builder().body("""{"ok":true,"data":$body}""").build()
                 }
             }
@@ -118,6 +120,43 @@ class RememberedApprovalsSectionTest {
     fun `the phone page does the same under its header`() {
         listsSwitchesAndRemoves(mobile = true)
         composeRule.onNodeWithTag("phone-settings-approvals-page").assertExists()
+    }
+
+    private fun hardLimitsSwitch(mobile: Boolean) {
+        val server = Server()
+        try {
+            show(mobile, server)
+            composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("hard-limits-in-bypass").fetchSemanticsNodes().isNotEmpty() }
+            composeRule.onNodeWithText("Always-ask limits also in Bypass").assertExists()
+            composeRule.onNodeWithText("Off: Bypass runs every tool with no card. The limits still ask in Smart and Ask.").assertExists()
+            composeRule.onNodeWithTag("hard-limits-in-bypass-switch").performClick()
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithText("Applies to a chat from its next start.", substring = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            assertTrue(server.requests.any { it.startsWith("PUT /api/approval-rules/hard-limits-in-bypass") && it.contains("true") })
+            assertEquals(true, server.hardLimits)
+        } finally {
+            server.web.close()
+        }
+    }
+
+    @Test
+    fun `tablet - the always-ask limits switch turns them on in Bypass`() = hardLimitsSwitch(mobile = false)
+
+    @Config(qualifiers = "w411dp-h891dp-xxhdpi")
+    @Test
+    fun `phone - the always-ask limits switch turns them on in Bypass`() = hardLimitsSwitch(mobile = true)
+
+    @Test
+    fun `a server without hard limits shows no such switch`() {
+        val server = Server(hardLimits = null)
+        try {
+            show(mobile = false, server)
+            composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("approval-rule-r1").fetchSemanticsNodes().isNotEmpty() }
+            assertEquals(0, composeRule.onAllNodesWithTag("hard-limits-in-bypass").fetchSemanticsNodes().size)
+        } finally {
+            server.web.close()
+        }
     }
 
     @Test
