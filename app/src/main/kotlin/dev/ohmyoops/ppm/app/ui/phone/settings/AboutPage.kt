@@ -15,6 +15,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,6 +44,7 @@ import dev.ohmyoops.ppm.design.kit.ListRow
 import dev.ohmyoops.ppm.design.kit.Sheet
 import dev.ohmyoops.ppm.design.ppmText
 import dev.ohmyoops.ppm.protocol.ChangelogSection
+import dev.ohmyoops.ppm.protocol.UpdateChannel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -108,7 +110,9 @@ fun PhoneAboutPage(
                 }
             },
             installedVersion = model.info?.version,
-            loadReleaseNotes = { ReleaseNotes.recent(PHONE_RELEASE_NOTES_SHOWN) },
+            // Read wider than shown: a beta machine's list also holds one-line beta sections.
+            loadReleaseNotes = { ReleaseNotes.recent(PHONE_RELEASE_NOTES_SHOWN * 2) },
+            releaseNotesChannel = model.upgrade?.state?.collectAsState()?.value?.channel,
             onConfirmUpgrade = { targetVersion ->
                 val client = api ?: return@PhoneAboutContent
                 upgrading = true
@@ -152,8 +156,10 @@ fun PhoneAboutContent(
     installedVersion: String? = null,
     /** The recent CHANGELOG sections; null hides Release notes. */
     loadReleaseNotes: (suspend () -> List<ChangelogSection>)? = null,
-    /** General's settings (device name, screen wake, password, Learn PPM); null leaves them out. */
+    /** General's settings (device name, screen wake, password, update channel, Learn PPM); null leaves them out. */
     extras: (@Composable () -> Unit)? = null,
+    /** The server machine's update channel; a beta's notes show only on beta. */
+    releaseNotesChannel: UpdateChannel? = null,
 ) {
     val tokens = LocalPpmTokens.current
     var confirmUpdateSheetOpen by remember { mutableStateOf(false) }
@@ -279,6 +285,7 @@ fun PhoneAboutContent(
             installedVersion = installedVersion,
             load = loadReleaseNotes,
             onDismiss = { releaseNotesOpen = false },
+            channel = releaseNotesChannel,
         )
     }
 

@@ -294,6 +294,9 @@ internal fun GeneralDeviceBlocks(model: AppModel) {
                 model.updateActiveServerPassword(nextToken)
             },
         )
+
+        // Settings → General → Update channel (`update-channel-setting.tsx`), after the password.
+        UpdateChannelBlock(model, leadingSeparator = true)
     }
 }
 

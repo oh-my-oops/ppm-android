@@ -39,7 +39,12 @@ import dev.ohmyoops.ppm.design.kit.Sheet
 import dev.ohmyoops.ppm.design.ppmClickable
 import dev.ohmyoops.ppm.design.PpmFonts
 import dev.ohmyoops.ppm.design.ppmText
+import dev.ohmyoops.ppm.app.ui.BetaBadge
 import dev.ohmyoops.ppm.protocol.ChangelogSection
+import dev.ohmyoops.ppm.protocol.UpdateChannel
+import dev.ohmyoops.ppm.protocol.betaNoticeLine
+import dev.ohmyoops.ppm.protocol.isBeta
+import dev.ohmyoops.ppm.protocol.notesForChannel
 import kotlinx.coroutines.CancellationException
 
 /** `RELEASES_URL` of `release-notes-view.tsx`. */
@@ -101,6 +106,7 @@ internal fun PhoneReleaseNotesEntry(section: ChangelogSection, installed: Boolea
             if (section.date.isNotBlank()) {
                 BasicText(section.date, style = ppmText(12f).copy(color = tokens.text3.color))
             }
+            if (section.isBeta()) BetaBadge(compact = false, Modifier.testTag("phone-release-notes-beta"))
             if (installed) {
                 BasicText(
                     "installed",
@@ -113,7 +119,10 @@ internal fun PhoneReleaseNotesEntry(section: ChangelogSection, installed: Boolea
                 )
             }
         }
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // A beta is announced in one line instead of its body.
+        if (section.isBeta()) {
+            BasicText(releaseNoteText(section.betaNoticeLine()), style = body)
+        } else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for (line in section.body.split("\n")) {
                 val t = line.trim()
                 when {
@@ -137,20 +146,26 @@ internal fun PhoneReleaseNotesEntry(section: ChangelogSection, installed: Boolea
 /**
  * The phone's release notes (`ReleaseNotesView` in its bottom sheet): the recent CHANGELOG
  * sections read on open, the installed version marked, and GitHub when they cannot be read.
+ * [load] reads more than are shown, since a beta machine's list also holds one-line beta sections;
+ * a stable machine's (and one whose [channel] is not known yet) never shows a beta's.
  */
 @Composable
 internal fun PhoneReleaseNotesSheet(
     installedVersion: String?,
     load: suspend () -> List<ChangelogSection>,
     onDismiss: () -> Unit,
+    channel: UpdateChannel? = null,
 ) {
     val tokens = LocalPpmTokens.current
     val uriHandler = LocalUriHandler.current
-    var notes by remember { mutableStateOf<List<ChangelogSection>?>(null) }
+    var allNotes by remember { mutableStateOf<List<ChangelogSection>?>(null) }
+    val notes = remember(allNotes, channel) {
+        allNotes?.let { notesForChannel(it, channel ?: UpdateChannel.STABLE).take(PHONE_RELEASE_NOTES_SHOWN) }
+    }
     var failed by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         try {
-            notes = load()
+            allNotes = load()
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {

@@ -3,6 +3,8 @@ package dev.ohmyoops.ppm.state
 import dev.ohmyoops.ppm.client.ApiClient
 import dev.ohmyoops.ppm.client.PpmError
 import dev.ohmyoops.ppm.protocol.ChangelogSection
+import dev.ohmyoops.ppm.protocol.UpdateChannel
+import dev.ohmyoops.ppm.protocol.UpdateChannelChange
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
@@ -154,5 +156,78 @@ class ServerUpgradeTest {
         // No answer at all is the restart too.
         assertEquals(UpgradeFailure.Restarting, UpgradeOffer.failure(PpmError.Unreachable("Connection reset.")))
         assertEquals(UpgradeFailure.Failed("Wrong password, or it was changed on the server."), UpgradeOffer.failure(PpmError.Unauthorized()))
+    }
+
+    private fun channelStatus(available: String?, channel: String?, current: String = "0.26.51"): MockResponse {
+        val availableJson = available?.let { "\"" + it + "\"" } ?: "null"
+        val channelJson = channel?.let { ",\"channel\":\"" + it + "\"" } ?: ""
+        return MockResponse.Builder()
+            .body("{\"ok\":true,\"data\":{\"currentVersion\":\"" + current + "\",\"availableVersion\":" + availableJson + ",\"installMethod\":\"bun\"" + channelJson + "}}")
+            .build()
+    }
+
+    @Test
+    fun `a stable machine is never offered or shown a beta, a beta machine is`() {
+        val notes = listOf(ChangelogSection("0.27.0-beta.1", "", "- Update channels"), section("0.26.52"), section("0.26.51"))
+        // Unknown counts as stable: the beta the changelog announces is no update, and is not listed.
+        val unknown = ServerUpgrade.State(currentVersion = "0.26.51", notes = notes).offer(null)
+        assertEquals(UpgradeOffer("0.26.51", "0.26.52", true, listOf(section("0.26.52"))), unknown)
+        // A beta reported to a stable machine (a stale supervisor record) is refused here too.
+        assertNull(UpgradeOffer.reported("0.27.0-beta.1", "0.26.51", UpdateChannel.STABLE))
+        val stable = ServerUpgrade.State(currentVersion = "0.26.51", availableVersion = "0.27.0-beta.1", channel = UpdateChannel.STABLE).offer(null)
+        assertFalse(stable.hasUpdate)
+        // On beta: "Beta available", with its one-line section among the notes.
+        val beta = ServerUpgrade.State(currentVersion = "0.26.51", availableVersion = "0.27.0-beta.1", channel = UpdateChannel.BETA, notes = notes).offer(null)
+        assertEquals(UpgradeOffer("0.26.51", "0.27.0-beta.1", true, notes.take(2), beta = true), beta)
+        // A machine on a beta is offered the stable it leads to.
+        assertEquals("0.27.0", UpgradeOffer.reported("0.27.0", "0.27.0-beta.3", UpdateChannel.BETA))
+        assertFalse(ServerUpgrade.State(currentVersion = "0.26.51", availableVersion = "0.26.52", channel = UpdateChannel.BETA).offer(null).beta)
+    }
+
+    @Test
+    fun `a channel change puts it, then asks again past the cache`() = runTest {
+        val h = Harness(this, server)
+        server.enqueue(channelStatus(null, "stable"))
+        h.upgrade.check()
+        assertEquals(UpdateChannel.STABLE, h.upgrade.state.value.channel)
+        assertTrue(h.upgrade.state.value.checked)
+        server.takeRequest()
+
+        server.enqueue(MockResponse.Builder().body("""{"ok":true,"data":{"channel":"beta","availableVersion":"0.27.0-beta.1"}}""").build())
+        server.enqueue(channelStatus("0.27.0-beta.1", "beta"))
+        val change = h.upgrade.changeChannel(UpdateChannel.BETA)
+        assertEquals(UpdateChannelChange(UpdateChannel.BETA, "0.27.0-beta.1"), change)
+        assertEquals("/api/upgrade/channel", server.takeRequest().target)
+        assertEquals("/api/upgrade?refresh=1", server.takeRequest().target)
+        val offer = h.upgrade.state.value.offer(null)
+        assertTrue(offer.beta)
+        assertEquals("0.27.0-beta.1", offer.offered)
+    }
+
+    @Test
+    fun `a switch seen in a poll asks again at once, and a server without channels leaves it unknown`() = runTest {
+        val h = Harness(this, server)
+        server.enqueue(channelStatus(null, "stable"))
+        h.upgrade.check()
+        // Another device moved this machine to beta: the poll sees it and asks past the cache.
+        server.enqueue(channelStatus(null, "beta"))
+        server.enqueue(channelStatus("0.27.0-beta.1", "beta"))
+        h.upgrade.check()
+        assertEquals(listOf("/api/upgrade", "/api/upgrade", "/api/upgrade?refresh=1"), List(3) { server.takeRequest().target })
+        assertEquals("0.27.0-beta.1", h.upgrade.state.value.availableVersion)
+
+        val old = Harness(this, server)
+        server.enqueue(status(null))
+        old.upgrade.check()
+        assertNull(old.upgrade.state.value.channel)
+        assertTrue(old.upgrade.state.value.checked)
+        // Its 404 on the channel route throws, and the channel stays as it was.
+        server.enqueue(MockResponse.Builder().code(404).body("""{"ok":false,"error":"Not found"}""").build())
+        try {
+            old.upgrade.changeChannel(UpdateChannel.BETA)
+            org.junit.Assert.fail("a missing route must throw")
+        } catch (_: PpmError) {
+        }
+        assertNull(old.upgrade.state.value.channel)
     }
 }
