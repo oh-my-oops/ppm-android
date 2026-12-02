@@ -252,7 +252,7 @@ enum class SettingsCategory(
     QueryAudit("query-audit", "Storage", "Databases, backups and logs on disk", ProductIcon.ScrollText, SettingsGroup.Advanced, minimalSafe = false),
     LanguageServers("language-servers", "Language Servers", "Editor code intelligence", ProductIcon.Code, SettingsGroup.Advanced, minimalSafe = false),
     DatabaseDrivers("database-drivers", "Database Drivers", "On-demand database engines", ProductIcon.Database, SettingsGroup.Advanced, minimalSafe = false),
-    RemoteDesktop("remote-desktop", "Remote Desktop", "MediaMTX WebRTC relay", ProductIcon.Monitor, SettingsGroup.Advanced, minimalSafe = false),
+    RemoteDesktop("remote-desktop", "Remote Desktop", "Sign-in screen service, WebRTC relay", ProductIcon.Monitor, SettingsGroup.Advanced, minimalSafe = false),
     WebBrowser("web-browser", "Web Browser", "A Chrome on this host, in a PPM window", ProductIcon.Globe, SettingsGroup.Advanced, minimalSafe = false),
     ;
 

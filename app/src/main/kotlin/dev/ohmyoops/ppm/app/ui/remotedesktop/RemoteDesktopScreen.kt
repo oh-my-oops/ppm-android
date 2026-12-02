@@ -265,6 +265,19 @@ fun RemoteDesktopAppBody(
     initialWarningDismissed: Boolean = false,
     initialCaps: RemoteDesktopCapabilities? = null,
 ) {
+    // The Console Host service picks the way in first; the old Remote Desktop below is unchanged.
+    ConsoleHostGate(model = model, onClose = onClose) {
+        LegacyRemoteDesktopBody(model, onClose, initialWarningDismissed, initialCaps)
+    }
+}
+
+@Composable
+private fun LegacyRemoteDesktopBody(
+    model: AppModel,
+    onClose: () -> Unit,
+    initialWarningDismissed: Boolean,
+    initialCaps: RemoteDesktopCapabilities?,
+) {
     var warningAccepted by remember { mutableStateOf(initialWarningDismissed || model.remoteDesktopWarningDismissed) }
     var dontShowAgain by remember { mutableStateOf(false) }
 

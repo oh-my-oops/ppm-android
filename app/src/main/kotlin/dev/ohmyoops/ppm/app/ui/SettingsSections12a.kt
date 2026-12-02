@@ -2316,6 +2316,8 @@ internal fun RemoteDesktopSettingsSection(model: AppModel) {
         }
     }
 
+    // The Console Host service first, as on the web; nothing from a PPM without it.
+    dev.ohmyoops.ppm.app.ui.remotedesktop.ConsoleHostSettingsSection(model)
     RemoteDesktopRelayContent(
         relay = relay,
         busy = busy,
