@@ -117,7 +117,7 @@ internal class PpmToolContext(
 /** Whether a PPM tool has a line of its own read from its input and output. */
 fun ppmToolHasOwnLine(tool: String): Boolean {
     val ctx = PpmToolContext(tool, JsonObject(emptyMap()), "", isError = false, ok = false)
-    return (taskToolSummary(ctx) ?: sessionToolSummary(ctx) ?: browserToolSummary(ctx) ?: journalToolSummary(ctx) ?: managerSpecToolSummary(ctx) ?: orgToolSummary(ctx)) != null
+    return (taskToolSummary(ctx) ?: sessionToolSummary(ctx) ?: browserToolSummary(ctx) ?: journalToolSummary(ctx) ?: managerSpecToolSummary(ctx) ?: orgToolSummary(ctx) ?: assistantCardToolSummary(ctx)) != null
 }
 
 /** Arguments that name what a call is about, in the order a generic line prefers them. */
@@ -145,7 +145,7 @@ fun ppmToolSummary(toolName: String, input: JsonElement?, output: String?, isErr
     return try {
         val text = output?.let(::tabToolResultText).orEmpty()
         val ctx = PpmToolContext(name.tool, ppmToolArgs(input), text, isError, ok = output != null && !isError)
-        taskToolSummary(ctx) ?: sessionToolSummary(ctx) ?: browserToolSummary(ctx) ?: journalToolSummary(ctx) ?: managerSpecToolSummary(ctx) ?: orgToolSummary(ctx)
+        taskToolSummary(ctx) ?: sessionToolSummary(ctx) ?: browserToolSummary(ctx) ?: journalToolSummary(ctx) ?: managerSpecToolSummary(ctx) ?: orgToolSummary(ctx) ?: assistantCardToolSummary(ctx)
             ?: genericSummary(ctx)
     } catch (_: RuntimeException) {
         PpmToolSummary(humanizeToolName(name.tool))

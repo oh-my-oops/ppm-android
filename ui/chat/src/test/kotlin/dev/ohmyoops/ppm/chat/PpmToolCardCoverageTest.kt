@@ -39,7 +39,7 @@ class PpmToolCardCoverageTest {
         ),
         Server("ppm-db", "ppm_db", listOf("db_query", "open_query", "db_execute")),
         Server("ppm-design", "ppm_design", listOf("design_check")),
-        Server("ppm-assistant", "ppm_assistant", listOf("git_status", "chats_attention", "chat_answer_approval", "ppm_cli_reference", "projects_list", "org_overview"), namedOnly = true),
+        Server("ppm-assistant", "ppm_assistant", listOf("git_status", "chats_attention", "chat_answer_approval", "card_lookup", "ppm_cli_reference", "projects_list", "org_overview"), namedOnly = true),
     )
 
     /** An input every own card reads, so a tool with one is routed to it. */
