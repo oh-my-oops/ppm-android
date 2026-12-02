@@ -1,5 +1,7 @@
 package dev.ohmyoops.ppm.app.ui
 
+import dev.ohmyoops.ppm.app.update.AppUpdateCheck
+import dev.ohmyoops.ppm.app.update.rememberAppUpdateCheck
 import dev.ohmyoops.ppm.app.LocalPrefs
 import android.content.ClipData
 import android.content.ClipDescription
@@ -469,6 +471,8 @@ private fun AboutBlock(model: AppModel) {
         }
     }
 
+    val appUpdateCheck = rememberAppUpdateCheck()
+
     LaunchedEffect(api) {
         if (api == null) return@LaunchedEffect
         runCatching { api.upgradeStatus(refresh = false) }.getOrNull()?.let { st ->
@@ -604,27 +608,7 @@ private fun AboutBlock(model: AppModel) {
                 )
             }
             Separator()
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                BasicText("PPM Android App", style = ppmText(12f, FontWeight.Medium).copy(color = tokens.text.color))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    SettingsButton(
-                        label = "Learn PPM",
-                        modifier = Modifier.testTag("settings-learn-ppm-btn"),
-                        onClick = { model.learnPpmMode = false },
-                    )
-                    BasicText(
-                        "v${BuildConfig.VERSION_NAME}",
-                        style = ppmText(11f, kind = FontKind.MONO).copy(color = tokens.text3.color),
-                    )
-                }
-            }
+            AppVersionRow(appUpdateCheck, onLearnPpm = { model.learnPpmMode = false })
         }
         crashExitInfo?.let { info ->
             PreviousExitCrashCard(
@@ -2729,5 +2713,47 @@ private fun PhoneInterfaceChoice() {
             testTag = "settings-interface-classic",
             onClick = { LocalPrefs.redesign = false },
         )
+    }
+}
+
+/** The PPM Android App row of About: its version, Learn PPM and Check for updates, and what a check found. */
+@Composable
+internal fun AppVersionRow(appUpdateCheck: AppUpdateCheck, onLearnPpm: () -> Unit) {
+    val tokens = LocalPpmTokens.current
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BasicText("PPM Android App", style = ppmText(12f, FontWeight.Medium).copy(color = tokens.text.color))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                SettingsButton(
+                    label = "Learn PPM",
+                    modifier = Modifier.testTag("settings-learn-ppm-btn"),
+                    onClick = onLearnPpm,
+                )
+                SettingsButton(
+                    label = appUpdateCheck.label,
+                    enabled = !appUpdateCheck.checking,
+                    modifier = Modifier.testTag("settings-app-check-updates-btn"),
+                    onClick = appUpdateCheck::run,
+                )
+                BasicText(
+                    "v${BuildConfig.VERSION_NAME}",
+                    style = ppmText(11f, kind = FontKind.MONO).copy(color = tokens.text3.color),
+                )
+            }
+        }
+        appUpdateCheck.note?.let { note ->
+            BasicText(
+                note,
+                style = ppmText(11f).copy(color = tokens.text2.color),
+                modifier = Modifier.testTag("settings-app-update-note"),
+            )
+        }
     }
 }

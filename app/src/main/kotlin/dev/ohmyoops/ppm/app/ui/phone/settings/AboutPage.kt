@@ -1,5 +1,7 @@
 package dev.ohmyoops.ppm.app.ui.phone.settings
 
+import dev.ohmyoops.ppm.app.update.AppUpdateCheck
+import dev.ohmyoops.ppm.app.update.rememberAppUpdateCheck
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -137,6 +139,7 @@ fun PhoneAboutPage(
                 }
             },
             extras = { GeneralDeviceBlocks(model) },
+            appUpdateCheck = rememberAppUpdateCheck(),
         )
     }
 }
@@ -160,6 +163,8 @@ fun PhoneAboutContent(
     extras: (@Composable () -> Unit)? = null,
     /** The server machine's update channel; a beta's notes show only on beta. */
     releaseNotesChannel: UpdateChannel? = null,
+    /** "Check for updates" for this app; null leaves the button out. */
+    appUpdateCheck: AppUpdateCheck? = null,
 ) {
     val tokens = LocalPpmTokens.current
     var confirmUpdateSheetOpen by remember { mutableStateOf(false) }
@@ -247,13 +252,30 @@ fun PhoneAboutContent(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        BasicText(
+                            text = "PPM Android App",
+                            style = ppmText(13f, FontWeight.Medium).copy(color = tokens.text.color),
+                        )
+                        BasicText(
+                            text = appVersion,
+                            style = ppmText(12f, kind = FontKind.MONO).copy(color = tokens.text3.color),
+                        )
+                    }
+                    if (appUpdateCheck != null) {
+                        PhonePillButton(
+                            label = appUpdateCheck.label,
+                            enabled = !appUpdateCheck.checking,
+                            onClick = appUpdateCheck::run,
+                            modifier = Modifier.testTag("phone-about-app-check-updates-btn"),
+                        )
+                    }
+                }
+                appUpdateCheck?.note?.let { note ->
                     BasicText(
-                        text = "PPM Android App",
-                        style = ppmText(13f, FontWeight.Medium).copy(color = tokens.text.color),
-                    )
-                    BasicText(
-                        text = appVersion,
-                        style = ppmText(12f, kind = FontKind.MONO).copy(color = tokens.text3.color),
+                        text = note,
+                        style = ppmText(12f).copy(color = tokens.text2.color),
+                        modifier = Modifier.testTag("phone-about-app-update-note"),
                     )
                 }
             }

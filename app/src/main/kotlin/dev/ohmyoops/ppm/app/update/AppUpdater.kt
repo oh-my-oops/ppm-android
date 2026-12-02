@@ -144,21 +144,52 @@ class AppUpdater(private val context: Context, private val model: AppModel) {
         job = model.scope.launch { check(now) }
     }
 
-    private suspend fun check(now: Long) {
+    /** What Settings' Check for updates found. */
+    sealed interface CheckResult {
+        data class UpToDate(val version: String) : CheckResult
+        data class Available(val version: String) : CheckResult
+        data class Failed(val reason: String) : CheckResult
+    }
+
+    /**
+     * Looks now, for Settings' Check for updates: no once-a-day limit, and an update whose toast
+     * was closed is offered again.
+     */
+    suspend fun checkNow(): CheckResult {
+        if (BuildConfig.DEBUG && BuildConfig.RELEASES_URL == null) {
+            return CheckResult.Failed("A debug build does not update itself.")
+        }
+        // Already on its way: the toast that follows it is shown again.
+        when (val current = _state.value) {
+            is State.Downloading -> return CheckResult.Available(current.release.version)
+            is State.ReadyToInstall -> {
+                readyUpdate?.let { (release, update) -> show(ready(release, update)) }
+                return CheckResult.Available(current.release.version)
+            }
+            else -> Unit
+        }
+        val now = System.currentTimeMillis()
+        checkedAt = now
+        return check(now, asked = true)
+    }
+
+    private suspend fun check(now: Long, asked: Boolean = false): CheckResult {
         val release = try {
             AppReleases.newest(BuildConfig.RELEASES_URL ?: AppReleases.LIST_URL)
-        } catch (_: IOException) {
-            return
+        } catch (error: IOException) {
+            return CheckResult.Failed(error.message ?: "GitHub could not be reached.")
         }
         if (release == null || compareVersions(release.version, BuildConfig.VERSION_NAME) <= 0) {
             // A download left from before is installed by now.
             withContext(Dispatchers.IO) { dir.deleteRecursively() }
-            return
+            return CheckResult.UpToDate(BuildConfig.VERSION_NAME)
         }
-        // Offered once a day: closing the toast is "Later". One taken is offered again at the next
-        // start, in case it never got installed.
+        // Offered once a day unless asked: closing the toast is "Later". One taken is offered again
+        // at the next start, in case it never got installed.
         val offered = "offeredAt.${release.version}"
-        if (prefs.get(offered)?.toLongOrNull()?.let { now - it < DAY } == true) return
+        if (!asked && prefs.get(offered)?.toLongOrNull()?.let { now - it < DAY } == true) {
+            return CheckResult.Available(release.version)
+        }
         prefs.put(offered, now.toString())
         _state.value = State.Available(BuildConfig.VERSION_NAME, release)
         show(
@@ -173,6 +204,7 @@ class AppUpdater(private val context: Context, private val model: AppModel) {
                 persistent = true,
             ),
         )
+        return CheckResult.Available(release.version)
     }
 
     private fun update(release: AppRelease) {
