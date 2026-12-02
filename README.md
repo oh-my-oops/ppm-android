@@ -1,3 +1,5 @@
+<p align="center"><img src=".github/icon.png" width="128" alt="ppm-android"></p>
+
 # PPM for Android
 
 Native Android client (phone and tablet) for [PPM](https://github.com/hienlh/ppm), the self-hosted project manager and AI chat. The app holds no data of its own: it talks to a PPM server over the same HTTP routes and WebSockets as the web app, and draws the web's mobile layout on a phone and its desktop layout on a tablet (768 dp and wider).
