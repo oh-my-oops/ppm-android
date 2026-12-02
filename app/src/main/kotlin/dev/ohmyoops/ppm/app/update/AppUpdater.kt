@@ -255,20 +255,10 @@ class AppUpdater(private val context: Context, private val model: AppModel) {
     @Suppress("DEPRECATION")
     private fun refusal(file: File): String? {
         val manager = context.packageManager
-        // Android 9-12 leave `signingInfo` null for an archive (measured on Android 10: an update signed
-        // with the app's own key was refused here), so ask for the old `signatures` too and use either.
+        // Android 9-12 leave `signingInfo` null for an archive, so ask for the old `signatures` too.
         val update = manager.getPackageArchiveInfo(file.path, SIGNERS or PackageManager.GET_SIGNATURES)
             ?: return "Android cannot read the downloaded file."
-        val installed = manager.getPackageInfo(context.packageName, SIGNERS)
-        val updateSigners = update.signers().ifEmpty { update.signatures.orEmpty().toSet() }
-        return when {
-            update.packageName != context.packageName -> "The download is not PPM for Android."
-            PackageInfoCompat.getLongVersionCode(update) <= PackageInfoCompat.getLongVersionCode(installed) -> "The download is not newer than this app."
-            // Still unknown: the installer itself refuses an update signed with another key.
-            updateSigners.isNotEmpty() && updateSigners.intersect(installed.signers()).isEmpty() ->
-                "The update is signed with another key than this app. Uninstall this app, then install the update."
-            else -> null
-        }
+        return updateRefusal(context.packageName, update, manager.getPackageInfo(context.packageName, SIGNERS))
     }
 
     private fun ready(release: AppRelease, update: Update) = ErrorToastMessage(
@@ -342,7 +332,7 @@ class AppUpdater(private val context: Context, private val model: AppModel) {
     /** How the install of [pending] is going, as the installer tells it. */
     private fun installStatus(intent: Intent) {
         val (release, update) = pending ?: return
-        if (intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1) != pendingSession) return
+        if (!isCurrentInstallSession(intent, pendingSession)) return
         val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
         if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
             val confirm = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_INTENT, Intent::class.java)
@@ -405,18 +395,44 @@ class AppUpdater(private val context: Context, private val model: AppModel) {
 
         @Suppress("DEPRECATION")
         private val SIGNERS = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
-
-        /**
-         * The certificates an APK is signed with; for one rotated to a new key, every key it has
-         * had, so an update signed with the new key still shares the old one with the app it updates.
-         */
-        @Suppress("DEPRECATION")
-        private fun PackageInfo.signers() = (
-            if (Build.VERSION.SDK_INT >= 28) {
-                signingInfo?.let { if (it.hasMultipleSigners()) it.apkContentsSigners else it.signingCertificateHistory }
-            } else {
-                signatures
-            }
-        ).orEmpty().toSet()
     }
 }
+
+/**
+ * Why the APK read as [update] cannot update [installed], the app [packageName], or null when it can.
+ * Android 9-12 leave `signingInfo` null for an archive (measured on Android 10: an update signed with the
+ * app's own key was refused here), so the archive's old `signatures` stand in for its signers then.
+ */
+@Suppress("DEPRECATION")
+internal fun updateRefusal(packageName: String, update: PackageInfo, installed: PackageInfo): String? {
+    val updateSigners = update.signers().ifEmpty { update.signatures.orEmpty().toSet() }
+    return when {
+        update.packageName != packageName -> "The download is not PPM for Android."
+        PackageInfoCompat.getLongVersionCode(update) <= PackageInfoCompat.getLongVersionCode(installed) -> "The download is not newer than this app."
+        // Still unknown: the installer itself refuses an update signed with another key.
+        updateSigners.isNotEmpty() && updateSigners.intersect(installed.signers()).isEmpty() ->
+            "The update is signed with another key than this app. Uninstall this app, then install the update."
+        else -> null
+    }
+}
+
+/**
+ * Whether the installer's answer [intent] is about [session], the one the app waits on. Abandoning an
+ * earlier session makes Android answer "aborted" for that one too, and on Android 10 that answer arrives
+ * before the new session's "confirm".
+ */
+internal fun isCurrentInstallSession(intent: Intent, session: Int?): Boolean =
+    session != null && intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1) == session
+
+/**
+ * The certificates an APK is signed with; for one rotated to a new key, every key it has
+ * had, so an update signed with the new key still shares the old one with the app it updates.
+ */
+@Suppress("DEPRECATION")
+private fun PackageInfo.signers() = (
+    if (Build.VERSION.SDK_INT >= 28) {
+        signingInfo?.let { if (it.hasMultipleSigners()) it.apkContentsSigners else it.signingCertificateHistory }
+    } else {
+        signatures
+    }
+).orEmpty().toSet()
