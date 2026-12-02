@@ -478,7 +478,30 @@ fun PhoneAiProviderContent(
             }
         }
 
-        // 1. Model Row -> Options Sheet
+        // 1. Default Permission Mode Row -> Options Sheet: first, in the same place for every provider (a39082849).
+        PhoneSectionCard {
+            ListRow(
+                title = "Default Permission Mode",
+                subtitle = selectedPermissionOption.subtitle ?: "Applies to new chats.",
+                modifier = Modifier.testTag("phone-ai-permission-row"),
+                trailingContent = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        BasicText(
+                            text = selectedPermissionOption.shortLabel,
+                            style = ppmText(13f, FontWeight.Medium).copy(color = tokens.text2.color),
+                            maxLines = 1,
+                        )
+                        PpmIcon(ProductIcon.ChevronRight, 16.dp, tokens.text3.color)
+                    }
+                },
+                onClick = { permissionSheetOpen = true },
+            )
+        }
+
+        // 2. Model Row -> Options Sheet
         PhoneSectionCard {
             ListRow(
                 title = "Model",
@@ -502,7 +525,7 @@ fun PhoneAiProviderContent(
             )
         }
 
-        // 2. Effort Segmented Card
+        // 3. Effort Segmented Card
         PhoneSectionCard {
             Column(
                 modifier = Modifier
@@ -537,29 +560,6 @@ fun PhoneAiProviderContent(
                     )
                 }
             }
-        }
-
-        // 3. Default Permission Mode Row -> Options Sheet
-        PhoneSectionCard {
-            ListRow(
-                title = "Default Permission Mode",
-                subtitle = selectedPermissionOption.subtitle ?: "Applies to new chats.",
-                modifier = Modifier.testTag("phone-ai-permission-row"),
-                trailingContent = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        BasicText(
-                            text = selectedPermissionOption.shortLabel,
-                            style = ppmText(13f, FontWeight.Medium).copy(color = tokens.text2.color),
-                            maxLines = 1,
-                        )
-                        PpmIcon(ProductIcon.ChevronRight, 16.dp, tokens.text3.color)
-                    }
-                },
-                onClick = { permissionSheetOpen = true },
-            )
         }
 
         if (maxTurns != null) {

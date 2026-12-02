@@ -427,6 +427,17 @@ private fun ProviderSettings(
                 if (provider == "antigravity") "Antigravity account & quota" else "Codex accounts & login",
             ) { model.openSettings("accounts") }
         }
+        // Default permission mode first, in the same place for every provider: Claude's own fields are
+        // long enough to push it out of sight at the bottom.
+        val permissionTarget = rememberLabelTarget()
+        Field("Default Permission Mode", permissionTarget) {
+            SelectField(
+                config?.permissionMode ?: "bypassPermissions",
+                PermissionModeOptions,
+                onValueChange = { state.saveField(provider, "permission_mode", it) },
+                label = permissionTarget,
+            )
+        }
         val models = state.models
         val antigravityModel = if (provider == "antigravity") {
             models.firstOrNull { it.value == (config?.model?.ifEmpty { null } ?: models.firstOrNull { m -> m.isDefault }?.value) }
@@ -566,15 +577,6 @@ private fun ProviderSettings(
                 )
                 McpSignInList(model, Modifier.fillMaxWidth().bleed(8.dp))
             }
-        }
-        val permissionTarget = rememberLabelTarget()
-        Field("Default Permission Mode", permissionTarget) {
-            SelectField(
-                config?.permissionMode ?: "bypassPermissions",
-                PermissionModeOptions,
-                onValueChange = { state.saveField(provider, "permission_mode", it) },
-                label = permissionTarget,
-            )
         }
         val promptTarget = rememberLabelTarget()
         val prompt = rememberFieldText(revision, config?.systemPrompt.orEmpty())
