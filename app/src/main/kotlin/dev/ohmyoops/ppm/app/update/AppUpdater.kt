@@ -64,6 +64,14 @@ class AppUpdater(private val context: Context, private val model: AppModel) {
     /** The update handed to the installer, while this run of the app has not heard how that ended. */
     private var pending: Pair<AppRelease, Update>? = null
 
+    /**
+     * The install session [pending] went into. Abandoning an earlier session makes Android answer for
+     * that one too ("aborted"), and on Android 10 that answer arrives before the new session's: only
+     * this session's answers count.
+     */
+    @Volatile
+    private var pendingSession: Int? = null
+
     /** A downloaded update: the APK, and the profile Android compiles it with when there is one. */
     private class Update(val apk: File, val profile: File?)
 
@@ -247,12 +255,17 @@ class AppUpdater(private val context: Context, private val model: AppModel) {
     @Suppress("DEPRECATION")
     private fun refusal(file: File): String? {
         val manager = context.packageManager
-        val update = manager.getPackageArchiveInfo(file.path, SIGNERS) ?: return "Android cannot read the downloaded file."
+        // Android 9-12 leave `signingInfo` null for an archive (measured on Android 10: an update signed
+        // with the app's own key was refused here), so ask for the old `signatures` too and use either.
+        val update = manager.getPackageArchiveInfo(file.path, SIGNERS or PackageManager.GET_SIGNATURES)
+            ?: return "Android cannot read the downloaded file."
         val installed = manager.getPackageInfo(context.packageName, SIGNERS)
+        val updateSigners = update.signers().ifEmpty { update.signatures.orEmpty().toSet() }
         return when {
             update.packageName != context.packageName -> "The download is not PPM for Android."
             PackageInfoCompat.getLongVersionCode(update) <= PackageInfoCompat.getLongVersionCode(installed) -> "The download is not newer than this app."
-            update.signers().intersect(installed.signers()).isEmpty() ->
+            // Still unknown: the installer itself refuses an update signed with another key.
+            updateSigners.isNotEmpty() && updateSigners.intersect(installed.signers()).isEmpty() ->
                 "The update is signed with another key than this app. Uninstall this app, then install the update."
             else -> null
         }
@@ -298,6 +311,7 @@ class AppUpdater(private val context: Context, private val model: AppModel) {
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
         params.setAppPackageName(context.packageName)
         val id = installer.createSession(params)
+        pendingSession = id
         try {
             installer.openSession(id).use { session ->
                 session.write("base.apk", update.apk)
@@ -328,6 +342,7 @@ class AppUpdater(private val context: Context, private val model: AppModel) {
     /** How the install of [pending] is going, as the installer tells it. */
     private fun installStatus(intent: Intent) {
         val (release, update) = pending ?: return
+        if (intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1) != pendingSession) return
         val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
         if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
             val confirm = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_INTENT, Intent::class.java)
