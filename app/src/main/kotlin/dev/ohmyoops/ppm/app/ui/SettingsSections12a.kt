@@ -608,7 +608,7 @@ private fun AboutBlock(model: AppModel) {
                 )
             }
             Separator()
-            AppVersionRow(appUpdateCheck, onLearnPpm = { model.learnPpmMode = false })
+            AppVersionRow(appUpdateCheck)
         }
         crashExitInfo?.let { info ->
             PreviousExitCrashCard(
@@ -2716,9 +2716,13 @@ private fun PhoneInterfaceChoice() {
     }
 }
 
-/** The PPM Android App row of About: its version, Learn PPM and Check for updates, and what a check found. */
+/**
+ * The PPM Android App row of About, laid out as the PPM Server row above it: name and version on the
+ * left, Check for updates on the right, and what a check found under it. The guided tour is opened
+ * from the Learn PPM block at the top of General, as on the web.
+ */
 @Composable
-internal fun AppVersionRow(appUpdateCheck: AppUpdateCheck, onLearnPpm: () -> Unit) {
+internal fun AppVersionRow(appUpdateCheck: AppUpdateCheck) {
     val tokens = LocalPpmTokens.current
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
@@ -2726,27 +2730,19 @@ internal fun AppVersionRow(appUpdateCheck: AppUpdateCheck, onLearnPpm: () -> Uni
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            BasicText("PPM Android App", style = ppmText(12f, FontWeight.Medium).copy(color = tokens.text.color))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                SettingsButton(
-                    label = "Learn PPM",
-                    modifier = Modifier.testTag("settings-learn-ppm-btn"),
-                    onClick = onLearnPpm,
-                )
-                SettingsButton(
-                    label = appUpdateCheck.label,
-                    enabled = !appUpdateCheck.checking,
-                    modifier = Modifier.testTag("settings-app-check-updates-btn"),
-                    onClick = appUpdateCheck::run,
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                BasicText("PPM Android App", style = ppmText(12f, FontWeight.Medium).copy(color = tokens.text.color))
                 BasicText(
                     "v${BuildConfig.VERSION_NAME}",
                     style = ppmText(11f, kind = FontKind.MONO).copy(color = tokens.text3.color),
                 )
             }
+            SettingsButton(
+                label = appUpdateCheck.label,
+                enabled = !appUpdateCheck.checking,
+                modifier = Modifier.testTag("settings-app-check-updates-btn"),
+                onClick = appUpdateCheck::run,
+            )
         }
         appUpdateCheck.note?.let { note ->
             BasicText(

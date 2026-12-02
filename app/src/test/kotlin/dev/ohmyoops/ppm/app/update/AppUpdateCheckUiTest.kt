@@ -13,6 +13,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import dev.ohmyoops.ppm.app.ui.AppVersionRow
 import dev.ohmyoops.ppm.app.ui.phone.settings.PhoneAboutContent
+import dev.ohmyoops.ppm.app.BuildConfig
 import dev.ohmyoops.ppm.app.withComposeActivity
 import dev.ohmyoops.ppm.design.BuiltInThemes
 import dev.ohmyoops.ppm.design.PpmThemeProvider
@@ -112,12 +113,10 @@ class AppUpdateCheckUiTest {
     @Test
     @Config(sdk = [34], qualifiers = "sw800dp-w1280dp-h800dp")
     fun `on a tablet the PPM Android App row checks and shows what it found`() {
-        var learned = false
         composeRule.setContent {
             PpmThemeProvider(theme = BuiltInThemes.auroraDark, mobile = false) {
                 AppVersionRow(
                     appUpdateCheck = rememberAppUpdateCheck { AppUpdater.CheckResult.Available("0.2.3") },
-                    onLearnPpm = { learned = true },
                 )
             }
         }
@@ -126,8 +125,9 @@ class AppUpdateCheckUiTest {
         composeRule.onNodeWithTag("settings-app-check-updates-btn").assertIsDisplayed().performClick()
         composeRule.onNodeWithTag("settings-app-update-note", useUnmergedTree = true)
             .assertTextEquals("v0.2.3 is available")
-        composeRule.onNodeWithTag("settings-learn-ppm-btn").performClick()
-        assertEquals(true, learned)
+        // The guided tour opens from General's Learn PPM block, not from this row.
+        composeRule.onNodeWithTag("settings-learn-ppm-btn").assertDoesNotExist()
+        composeRule.onNodeWithText("v${BuildConfig.VERSION_NAME}").assertIsDisplayed()
     }
 
     @Test
@@ -139,7 +139,6 @@ class AppUpdateCheckUiTest {
                     appUpdateCheck = rememberAppUpdateCheck {
                         AppUpdater.CheckResult.Failed(IOException("Unable to resolve host").message!!)
                     },
-                    onLearnPpm = {},
                 )
             }
         }
