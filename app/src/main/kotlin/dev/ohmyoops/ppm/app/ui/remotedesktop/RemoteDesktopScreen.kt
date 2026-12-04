@@ -120,6 +120,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.ohmyoops.ppm.app.AppModel
+import dev.ohmyoops.ppm.app.ownsKeyboard
 import dev.ohmyoops.ppm.client.SocketConnection
 import dev.ohmyoops.ppm.client.openRemoteDesktopConnection
 import dev.ohmyoops.ppm.client.remoteDesktopCapabilities
@@ -1200,6 +1201,9 @@ fun RemoteDesktopViewer(
             .background(Color.Black)
             .focusRequester(stageFocusRequester)
             .onFocusChanged { stageInput.onStageFocusChanged(it.isFocused) }
+            // Focus inside (the picture, the toolbar, the keyboard field) owns the keyboard: PPM's
+            // shortcuts stand aside (KeyboardOwner, `keyboard-owner.ts`).
+            .ownsKeyboard()
             .focusable()
             .onPreviewKeyEvent { keyEvent ->
                 val nativeCode = keyEvent.nativeKeyEvent.keyCode

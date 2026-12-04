@@ -69,6 +69,9 @@ class KeyboardShortcuts(private val model: AppModel) {
     fun dispatch(event: KeyEvent, nativeEditor: Boolean = false): Boolean {
         DragModifierKeys.track(event)
         val code = event.keyCode
+        // A remote desktop viewer with the focus owns every key: it goes to the machine, not to
+        // PPM. Only the release of a key whose press already ran a shortcut is still kept from it.
+        if (KeyboardOwner.active) return event.action == KeyEvent.ACTION_UP && taken.remove(code)
         val isShift = code == KeyEvent.KEYCODE_SHIFT_LEFT || code == KeyEvent.KEYCODE_SHIFT_RIGHT
         when (event.action) {
             KeyEvent.ACTION_DOWN -> Unit
