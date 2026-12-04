@@ -1,0 +1,32 @@
+name: release
+
+# A new android-v* tag (made by `scripts/release.sh --tag-only`) is built and released on the
+# self-hosted runner on anh's PC: signed release APK + Baseline Profiles → GitHub Release.
+on:
+  push:
+    tags: ["android-v*"]
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: [self-hosted, home]
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Keep build outputs between runs so Gradle builds incrementally.
+          clean: false
+      - run: scripts/release.sh --from-tag "$GITHUB_REF_NAME"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # Public fingerprint of the release certificate (CN=PPM Android, O=oh-my-oops), not a secret.
+          PPM_RELEASE_CERT_SHA256: b113e79ac9b5b4791566a7c7df13afec297e81ded2598e16db67d8f913700afe
+          # gradle.properties gives Gradle 2 GB; compiling the whole app from a fresh checkout
+          # runs out of heap in :app:compileReleaseKotlin (seen 2026-12-04), 6 GB is enough.
+          GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx6g -Dkotlin.daemon.jvmargs=-Xmx6g
