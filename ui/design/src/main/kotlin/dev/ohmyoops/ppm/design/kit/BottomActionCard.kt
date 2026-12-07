@@ -57,6 +57,8 @@ fun BottomActionCard(
     topContent: (@Composable ColumnScope.() -> Unit)? = null,
     chipsContent: (@Composable RowScope.() -> Unit)? = null,
     primaryAction: (@Composable () -> Unit)? = null,
+    // false: the chips row keeps its width and a chip given `weight` shrinks instead of scrolling off the edge.
+    scrollChips: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val tokens = LocalPpmTokens.current
@@ -106,7 +108,7 @@ fun BottomActionCard(
                     Row(
                         modifier = Modifier
                             .weight(1f)
-                            .horizontalScroll(rememberScrollState()),
+                            .then(if (scrollChips) Modifier.horizontalScroll(rememberScrollState()) else Modifier),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {

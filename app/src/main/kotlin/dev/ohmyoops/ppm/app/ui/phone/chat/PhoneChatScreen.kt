@@ -496,7 +496,9 @@ fun PhoneChatScreen(
                             showCaret = true,
                             alert = effortNotice != null,
                             onClick = onOpenModelEffortSheet,
-                            modifier = Modifier.semantics {
+                            // The web's `[data-model-slot]`: the one chip that yields width, its name cut with "…".
+                            shrinkLabel = true,
+                            modifier = Modifier.weight(1f, fill = false).semantics {
                                 contentDescription = buildString {
                                     append("Model ").append(modelLabel).append(", effort ").append(effortLabel.ifEmpty { "none" })
                                     effortNotice?.let { append(" (").append(it.title).append(")") }
@@ -504,6 +506,7 @@ fun PhoneChatScreen(
                             },
                         )
                     },
+                    scrollChips = false,
                     primaryAction = {
                         if (voiceRecording && onToggleVoiceRecording != null) {
                             ActionPrimaryButton(

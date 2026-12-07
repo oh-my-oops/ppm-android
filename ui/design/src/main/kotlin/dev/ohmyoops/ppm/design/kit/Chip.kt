@@ -49,6 +49,9 @@ fun Chip(
     enabled: Boolean = true,
     showCaret: Boolean = false,
     monoLabel: Boolean = false,
+    // The label ellipsizes when the chip is given less width than it asks for. Only in a bounded row:
+    // under a horizontal scroll a weighted label would get no width at all.
+    shrinkLabel: Boolean = false,
 ) {
     val tokens = LocalPpmTokens.current
     val pillShape = RoundedCornerShape(999.dp)
@@ -116,6 +119,7 @@ fun Chip(
             if (label.isNotEmpty()) {
                 BasicText(
                     text = label,
+                    modifier = if (shrinkLabel) Modifier.weight(1f, fill = false) else Modifier,
                     style = ppmText(
                         size = 12.5f,
                         weight = if (selected || alert) FontWeight.SemiBold else FontWeight.Medium,
