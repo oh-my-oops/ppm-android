@@ -229,7 +229,18 @@ class AssistantUiTest {
         composeRule.onNodeWithTag("assistant-decision-tab-d1").assertIsDisplayed().performClick()
         composeRule.onNodeWithTag("assistant-decision-tile-ok").performScrollTo().performClick()
         composeRule.onNodeWithTag("assistant-decision-send-all").performScrollTo().assertIsEnabled()
-        node("Send all answered (1/2)").assertIsDisplayed()
+        // Under the web's 26rem (the phone's 400 dp) both labels are short and Prev/Next are gone.
+        node(if (mobile) "Send all · 1" else "Send all answered (1/2)").assertIsDisplayed()
+        if (mobile) {
+            val row = composeRule.onNodeWithTag("assistant-decision-actions").getUnclippedBoundsInRoot()
+            val one = composeRule.onNodeWithTag("assistant-decision-send-one").getUnclippedBoundsInRoot()
+            val all = composeRule.onNodeWithTag("assistant-decision-send-all").getUnclippedBoundsInRoot()
+            assertTrue("no Prev/Next on a narrow set", composeRule.onAllNodes(hasContentDescription("Previous card")).fetchSemanticsNodes().isEmpty())
+            // Send this one's bounds are read inside its 1 dp border (cssBorder insets the clickable), so 2 dp less.
+            assertEquals("each button gets half the row", (one.right - one.left).value, (all.right - all.left).value, 2.5f)
+            assertTrue("Send all ends inside the row", all.right <= row.right)
+            node("Send this").assertIsDisplayed()
+        }
         composeRule.onNodeWithTag("assistant-decision-send-all").performClick()
         node("Send 1 answer?").assertIsDisplayed()
         node("No answer yet — keeps waiting").assertIsDisplayed()
@@ -323,7 +334,7 @@ class AssistantUiTest {
         composeRule.onNodeWithTag("assistant-decision-tab-d2").assertIsDisplayed()
         composeRule.waitUntil(5_000) { composeRule.onAllNodes(hasTestTag("assistant-decision-flash")).fetchSemanticsNodes().isNotEmpty() }
         composeRule.onNode(hasText("Sent “Title d1”", substring = true), useUnmergedTree = true).assertIsDisplayed()
-        assertEquals("Send all answered (0/1)", composeRule.onNodeWithTag("assistant-decision-send-all").fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.Text].joinToString { it.text })
+        assertEquals(if (mobile) "Send all · 0" else "Send all answered (0/1)", composeRule.onNodeWithTag("assistant-decision-send-all").fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.Text].joinToString { it.text })
         assertTrue(store.view.value.decisions.picks.isEmpty())
     }
 

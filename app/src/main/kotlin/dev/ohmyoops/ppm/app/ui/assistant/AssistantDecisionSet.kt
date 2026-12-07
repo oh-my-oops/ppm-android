@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -202,16 +203,22 @@ fun DecisionSetView(
         Box(Modifier.fillMaxWidth().height(1.dp).background(tokens.border.color))
         val currentReady = currentPick(current, d.picks)?.let { answerIsReady(current, it.answer) } == true
         val sending = current.id in d.sending
+        // `@container/set`: under 26rem the web drops Prev/Next and the spacer, shortens both labels and
+        // gives each button half the row, so "Send all answered (1/1)" is never squeezed to "Se…".
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val narrow = maxWidth < DECISION_SET_NARROW
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).testTag("assistant-decision-actions"),
+            horizontalArrangement = Arrangement.spacedBy(if (narrow) 6.dp else 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            HeadIconButton(ProductIcon.ChevronLeft, "Previous card", { show(ids[(index - 1).coerceAtLeast(0)]) })
-            HeadIconButton(ProductIcon.ChevronRight, "Next card", { show(ids[(index + 1).coerceAtMost(ids.size - 1)]) })
-            Spacer(Modifier.weight(1f))
+            if (!narrow) {
+                HeadIconButton(ProductIcon.ChevronLeft, "Previous card", { show(ids[(index - 1).coerceAtLeast(0)]) })
+                HeadIconButton(ProductIcon.ChevronRight, "Next card", { show(ids[(index + 1).coerceAtMost(ids.size - 1)]) })
+                Spacer(Modifier.weight(1f))
+            }
             CardButton(
-                if (sending) "Sending…" else "Send this one",
+                if (sending) "Sending…" else if (narrow) "Send this" else "Send this one",
                 {
                     // Held on this card while it goes; once it leaves, the next card that waits opens.
                     val next = nextWaitingTab(ids, current.id, d.sending.keys)
@@ -220,15 +227,16 @@ fun DecisionSetView(
                 },
                 icon = ProductIcon.Send,
                 enabled = currentReady && !sending,
-                modifier = Modifier.testTag("assistant-decision-send-one"),
+                modifier = (if (narrow) Modifier.weight(1f) else Modifier).testTag("assistant-decision-send-one"),
             )
             CardButton(
-                "Send all answered (${plan.size}/$count)",
+                if (narrow) "Send all · ${plan.size}" else "Send all answered (${plan.size}/$count)",
                 { review = true },
                 variant = CardButtonVariant.PRIMARY,
                 enabled = plan.isNotEmpty() && d.sending.isEmpty(),
-                modifier = Modifier.testTag("assistant-decision-send-all"),
+                modifier = (if (narrow) Modifier.weight(1f) else Modifier).testTag("assistant-decision-send-all"),
             )
+        }
         }
     }
     if (review) {
@@ -441,3 +449,6 @@ private fun ReviewSheet(plan: List<Pair<AssistantCard, DecisionAnswer>>, left: L
         }
     }
 }
+
+/** The web's `@max-[26rem]/set` breakpoint for the set's action row (26rem = 416 px). */
+internal val DECISION_SET_NARROW = 416.dp
