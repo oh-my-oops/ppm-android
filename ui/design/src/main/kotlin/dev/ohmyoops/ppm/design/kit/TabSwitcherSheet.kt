@@ -39,6 +39,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import dev.ohmyoops.ppm.design.FontKind
@@ -46,6 +47,7 @@ import dev.ohmyoops.ppm.design.LocalPpmTokens
 import dev.ohmyoops.ppm.design.LucideIcon
 import dev.ohmyoops.ppm.design.PpmIcon
 import dev.ohmyoops.ppm.design.ProductIcon
+import dev.ohmyoops.ppm.design.CssSides
 import dev.ohmyoops.ppm.design.cssBorder
 import dev.ohmyoops.ppm.design.ppmClickable
 import dev.ohmyoops.ppm.design.ppmText
@@ -167,17 +169,21 @@ fun TabSwitcherContent(
     onLongPressTab: ((String) -> Unit)? = null,
 ) {
     val tokens = LocalPpmTokens.current
+    val listScroll = rememberScrollState()
 
+    // Only the tab list scrolls: the "New tab" grid stays fixed at the foot, however many tabs are open.
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
             .padding(bottom = 16.dp),
     ) {
         Column(
             modifier = Modifier
+                .weight(1f, fill = false)
                 .fillMaxWidth()
-                .padding(start = 12.dp, end = 12.dp, top = 10.dp),
+                .verticalScroll(listScroll)
+                .padding(start = 12.dp, end = 12.dp, top = 10.dp)
+                .testTag("tab-switcher-list"),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             for (tab in tabs) {
@@ -191,14 +197,21 @@ fun TabSwitcherContent(
             }
         }
 
-        if (newTabOptions.isNotEmpty()) {
+        if (newTabOptions.isNotEmpty()) Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp)
+                // A line over the fixed grid only while tabs scroll under it.
+                .then(if (listScroll.maxValue > 0) Modifier.cssBorder(tokens.borderSoft.color, width = 1.dp, sides = CssSides.Top) else Modifier)
+                .testTag("tab-switcher-new-tab"),
+        ) {
             BasicText(
                 text = "NEW TAB",
                 style = ppmText(11f, FontWeight.SemiBold, lineHeight = 14f).copy(
                     color = tokens.text3.color,
                     letterSpacing = androidx.compose.ui.unit.TextUnit(0.77f, androidx.compose.ui.unit.TextUnitType.Sp),
                 ),
-                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 6.dp),
+                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 6.dp),
             )
             Column(
                 modifier = Modifier
