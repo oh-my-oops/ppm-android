@@ -171,7 +171,8 @@ class AppAssistant internal constructor(private val model: AppModel) {
      * newly opened tab into a window of its own, which closing closes the tab; a phone keeps it a tab.
      */
     fun open(sessionId: String? = null, providerId: String? = null) {
-        model.onWorkspace { store -> openIn(store, sessionId, providerId) }
+        // Shown on the phone too (a tapped Assistant notification), whose screen follows its own history.
+        model.onWorkspace { store -> openIn(store, sessionId, providerId).takeIf { it.isNotEmpty() }?.let(model::requestPhoneVisit) }
     }
 
     /** `openAssistantNewSession`: the Assistant on screen on a new session with [providerId]. */

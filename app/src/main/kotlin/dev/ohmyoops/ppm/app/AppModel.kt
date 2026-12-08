@@ -4059,19 +4059,25 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
     }
 
     /** `autoOpenFromUrl`: the focused panel's tab with the address's id, or a new tab built from the address. */
-    private fun openFromUrl(store: WorkspaceStore, type: String, identifier: String?, project: String) {
+    internal fun openFromUrl(store: WorkspaceStore, type: String, identifier: String?, project: String) {
         if (type == "settings") return openSettingsWhenWindowsReady()
         val state = store.state.value
         val focused = state.panels[state.focusedPanelId]
         val expected = tabIdFromUrl(type, identifier)
-        if (focused != null && focused.tabs.any { it.id == expected }) return activate(expected, focused.id)
+        // A link (a tapped notification, a deep link) is shown on the phone too, whose screen follows its own history.
+        if (focused != null && focused.tabs.any { it.id == expected }) {
+            activate(expected, focused.id)
+            requestPhoneVisit(expected)
+            return
+        }
         val metadata = buildMetadataFromUrl(type, identifier, project) ?: return
-        openNewTab(store, NewTab(type, buildTitleFromUrl(type, identifier), projectId = project, metadata = metadata))
+        requestPhoneVisit(openNewTab(store, NewTab(type, buildTitleFromUrl(type, identifier), projectId = project, metadata = metadata)))
     }
 
-    private fun openNewTab(store: WorkspaceStore, tab: NewTab) {
-        store.openTab(tab)
+    private fun openNewTab(store: WorkspaceStore, tab: NewTab): String {
+        val id = store.openTab(tab)
         tab.metadata["sessionId"]?.jsonPrimitive?.contentOrNull?.let { events?.markRead(it) }
+        return id
     }
 
     /** Shows a tab the user picked: its chat's unread clears even when it was marked by hand. */
