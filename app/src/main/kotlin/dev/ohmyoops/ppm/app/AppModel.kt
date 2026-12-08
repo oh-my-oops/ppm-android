@@ -3131,6 +3131,7 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
         scope.launch { showWorkspace(name) }
         sessionsLoad = Load.Loading
         syncsRunning++
+        val listAsked = System.currentTimeMillis()
         try {
             coroutineScope {
                 val providers = async { quietly { api.providers(name) } }
@@ -3144,6 +3145,9 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
                 this@AppModel.tags = tags.await() ?: ProjectTags()
                 sessionsLoad = Load.Loaded
                 sessionsSyncError = null
+                // The phone's list once spun for minutes with the server idle (12-08); the requests' own lines say where.
+                val tookMs = System.currentTimeMillis() - listAsked
+                if (tookMs >= 5_000L) PpmLog.w("PPM", "the chat list of $name took ${tookMs / 1000} s")
             }
         } catch (error: CancellationException) {
             throw error

@@ -46,6 +46,7 @@ object AppTrace {
     fun install(app: Application) {
         if (client != null) return
         PpmHttp.userAgent = userAgent(app)
+        PpmHttp.slowCallSink = { line -> PpmLog.w("http", line) }
         val deviceId = TraceDeviceId.get(PrefsStore(app))
         val trace = TraceClient(
             transport = HttpTraceTransport { front?.get()?.api },

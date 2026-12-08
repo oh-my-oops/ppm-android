@@ -57,8 +57,26 @@ object PpmHttp {
     /** `SETTINGS_CLIENT_HEADER`. */
     const val SETTINGS_CLIENT_HEADER = "x-ppm-settings-client"
 
+    /** Gets a line for each request that waited 5 s or more for its answer ([SlowCalls]); the app logs it. */
+    @Volatile
+    var slowCallSink: ((String) -> Unit)? = null
+
+    private val slowCalls = SlowCalls(report = { line -> slowCallSink?.invoke(line) }, dispatcher = { client.dispatcher })
+
+    init {
+        // Its own thread: whatever holds the requests up must not hold this up too.
+        java.util.Timer("ppm-slow-calls", true).schedule(
+            object : java.util.TimerTask() {
+                override fun run() = slowCalls.sweep()
+            },
+            5_000L,
+            5_000L,
+        )
+    }
+
     /** A POST may take as long as the work behind it (the web gives one no timeout at all). */
     val client: OkHttpClient = OkHttpClient.Builder()
+        .eventListenerFactory(slowCalls)
         .addInterceptor { chain ->
             val request = chain.request()
             val agent = userAgent
