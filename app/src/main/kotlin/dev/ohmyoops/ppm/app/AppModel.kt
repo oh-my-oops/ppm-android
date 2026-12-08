@@ -3805,6 +3805,29 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
      * workspace when it is this project's; another project's in a floating window on a tablet, and
      * through the project switch on a phone (`planChatOpen`); an Assistant session in the Assistant.
      */
+    /** A tab a session link opened (Open session, a turn chip, a from-session bubble), for the phone to show. */
+    data class PhoneTabVisit(val tabId: String, val seq: Long)
+
+    /**
+     * The phone's screen follows its own tab history, not [activeTabId], so a tab opened from inside a chat
+     * stayed behind the chat that asked for it: Open session did nothing visible (2026-12-08).
+     */
+    var phoneTabVisit by mutableStateOf<PhoneTabVisit?>(null)
+        private set
+    private var phoneTabVisitSeq = 0L
+    private var phoneTabVisitFollowed = 0L
+
+    internal fun requestPhoneVisit(tabId: String) {
+        phoneTabVisit = PhoneTabVisit(tabId, ++phoneTabVisitSeq)
+    }
+
+    /** True once per visit, so a rebuilt phone shell does not jump to an old one again. */
+    fun takePhoneTabVisit(visit: PhoneTabVisit): Boolean {
+        if (visit.seq <= phoneTabVisitFollowed) return false
+        phoneTabVisitFollowed = visit.seq
+        return true
+    }
+
     fun openLinkedSession(projectName: String, sessionId: String, providerId: String, title: String) {
         val canonical = if (sessionId.startsWith("chat:")) sessionId.substringAfter('/') else sessionId
         val resolvedProvider = providerId.ifEmpty {
@@ -3825,7 +3848,7 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
             return
         }
         withWorkspace { store ->
-            store.openTab(
+            val tabId = store.openTab(
                 NewTab(
                     type = "chat",
                     title = resolvedTitle,
@@ -3837,6 +3860,7 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
                     },
                 ),
             )
+            requestPhoneVisit(tabId)
             events?.markRead(canonical)
         }
     }
@@ -3845,7 +3869,7 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
     private fun switchToLinkedSession(projectName: String, canonical: String, resolvedProvider: String, resolvedTitle: String) {
         scope.launch {
             openProject(projectName) { store ->
-                store.openTab(
+                val tabId = store.openTab(
                     NewTab(
                         type = "chat",
                         title = resolvedTitle,
@@ -3857,6 +3881,7 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
                         },
                     ),
                 )
+                requestPhoneVisit(tabId)
                 events?.markRead(canonical)
             }
         }

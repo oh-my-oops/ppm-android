@@ -111,6 +111,12 @@ fun PhoneShell(
         nav.syncOpenTabs(openTabIds = openTabIds, activeTabId = activeWorkspaceTabId)
     }
 
+    // A session opened from inside a chat (Open session, a turn chip) is shown, not left behind the chat.
+    val tabVisit = model.phoneTabVisit
+    LaunchedEffect(tabVisit, openTabIds) {
+        if (tabVisit != null && tabVisit.tabId in openTabIds && model.takePhoneTabVisit(tabVisit)) nav.visitTab(tabVisit.tabId)
+    }
+
     // A chat that starts as a spec gets its spec once its first message makes the session.
     LaunchedEffect(openTabIds) {
         model.specs.armPending(openTabs)
