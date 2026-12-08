@@ -3150,6 +3150,9 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
                 if (tookMs >= 5_000L) PpmLog.w("PPM", "the chat list of $name took ${tookMs / 1000} s")
             }
         } catch (error: CancellationException) {
+            // A caller that gave up half way must not leave the list "loading" for good: opening
+            // the project again skips a list that is loading (12-09, the phone spun for minutes).
+            if (selectedProject == name && sessionsLoad == Load.Loading) sessionsLoad = Load.Idle
             throw error
         } catch (error: Exception) {
             sessionsLoad = Load.Failed(describe(error))

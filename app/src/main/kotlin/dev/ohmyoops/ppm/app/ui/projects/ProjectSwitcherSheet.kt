@@ -279,7 +279,7 @@ internal fun ProjectSwitcherBody(
                                 val target = shown.getOrNull(highlightIdx) ?: shown.firstOrNull()
                                 if (target != null) {
                                     onDismiss()
-                                    scope.launch { model.openProject(target.name) }
+                                    model.scope.launch { model.openProject(target.name) }
                                 }
                                 true
                             }
@@ -360,7 +360,7 @@ internal fun ProjectSwitcherBody(
                     onOpen = {
                         if (model.phoneProjectRename != project.name) {
                             onDismiss()
-                            scope.launch { model.openProject(project.name) }
+                            model.scope.launch { model.openProject(project.name) }
                         }
                     },
                     onOpenActions = {
