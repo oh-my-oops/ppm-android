@@ -30,6 +30,7 @@ android {
         versionName = appVersion
         versionCode = appVersion.split(".").map(String::toInt).let { (major, minor, patch) -> major * 1_000_000 + minor * 1_000 + patch }
         buildConfigField("String", "RELEASES_URL", releasesUrl?.let { "\"$it\"" } ?: "null")
+        manifestPlaceholders["appLabel"] = "PPM"
     }
     signingConfigs {
         if (releaseKey != null) create("release") {
@@ -40,6 +41,12 @@ android {
         }
     }
     buildTypes {
+        // A debug build installs beside the release app (its own id and name), so a fix can be
+        // tried on a phone before it is released without replacing the app in daily use.
+        debug {
+            applicationIdSuffix = ".debug"
+            manifestPlaceholders["appLabel"] = "PPM debug"
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
