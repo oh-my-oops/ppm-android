@@ -2,6 +2,7 @@ package dev.ohmyoops.ppm.app.push
 
 import dev.ohmyoops.ppm.client.ApiClient
 import dev.ohmyoops.ppm.client.FcmAndroidConfig
+import dev.ohmyoops.ppm.client.FcmPushKeys
 import dev.ohmyoops.ppm.client.FcmServerConfig
 import dev.ohmyoops.ppm.client.KeyValueStore
 import dev.ohmyoops.ppm.client.subscribeFcmPush
@@ -46,9 +47,30 @@ fun choosePushTransport(
     return PushTransport.Firebase(android)
 }
 
-/** The PPM payload of an FCM data message: `data["ppm"]` holds the same JSON a Web Push carries. */
-fun fcmPushPayload(data: Map<String, String>): WebPushPayload? =
-    data[FCM_PAYLOAD_KEY]?.let(WebPushPayload::fromJson)
+/**
+ * The PPM payload of an FCM data message. `data["ppm"]` holds the same JSON a Web Push carries,
+ * either encrypted for this install (RFC 8291 `aes128gcm`, the body in base64url) and opened with
+ * [decrypt], or as plain JSON from a server that does not encrypt (ppm-rs, and TS before the
+ * change). `null` when there is nothing readable: no `ppm`, a body that does not decrypt, or JSON
+ * that is no payload. Never throws.
+ */
+fun fcmPushPayload(data: Map<String, String>, decrypt: (ByteArray) -> ByteArray? = { null }): WebPushPayload? =
+    runCatching {
+        val raw = data[FCM_PAYLOAD_KEY]?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        if (raw.startsWith("{")) return WebPushPayload.fromJson(raw)
+        val body = FcmWebPushKeys.decodeBase64(raw) ?: return null
+        decrypt(body)?.let { WebPushPayload.fromBytes(it) }
+    }.getOrNull()
+
+/**
+ * What is shown for a PPM message with nothing readable in it: the generic push a server sends a
+ * token without keys, or a payload that did not decrypt. One at a time (its own tag); a tap opens PPM.
+ */
+val GENERIC_FCM_PAYLOAD = WebPushPayload(
+    title = "PPM",
+    body = "New notification. Open PPM to see it.",
+    tag = "ppm-generic",
+)
 
 const val FCM_PAYLOAD_KEY = "ppm"
 
@@ -76,6 +98,7 @@ interface FirebaseGateway {
 object FcmEnrollment {
     private const val KEY_INSTANCES = "push.fcm.instances"
     private const val KEY_OPTIONS = "push.fcm.options"
+    private fun keySentKey(instance: String) = "push.fcm.p256dh.$instance"
 
     fun instances(store: KeyValueStore): List<String> =
         store.get(KEY_INSTANCES)?.split('\n')?.filter { it.isNotBlank() }.orEmpty()
@@ -96,10 +119,18 @@ object FcmEnrollment {
         store.put(KEY_OPTIONS, config.toJson().toString())
     }
 
+    /** The public key (`p256dh`) [instance]'s server was last sent with the token, `null` for none. */
+    fun sentKey(store: KeyValueStore, instance: String): String? =
+        store.get(keySentKey(PushDeviceManager.normalizeInstance(instance)))?.takeIf { it.isNotBlank() }
+
+    fun recordSentKey(store: KeyValueStore, instance: String, p256dh: String?) =
+        store.put(keySentKey(PushDeviceManager.normalizeInstance(instance)), p256dh)
+
     /** Forgets [instance]; answers whether any server still has this device through FCM. */
     fun remove(store: KeyValueStore, instance: String): Boolean {
         val norm = PushDeviceManager.normalizeInstance(instance)
         PushDeviceManager.clearRegistration(store, norm)
+        recordSentKey(store, norm, null)
         val left = instances(store) - norm
         store.put(KEY_INSTANCES, left.joinToString("\n").ifEmpty { null })
         if (left.isEmpty()) store.put(KEY_OPTIONS, null)
@@ -107,11 +138,16 @@ object FcmEnrollment {
     }
 }
 
-/** Subscribing this device to servers through FCM, and keeping them current when the token changes. */
+/**
+ * Subscribing this device to servers through FCM, and keeping them current when the token or the
+ * Web Push [keys] change. Without [keys] (or when they cannot be made) the token goes alone, and
+ * such a server sends only a generic push.
+ */
 class FcmPushRegistration(
     private val store: KeyValueStore,
     private val gateway: FirebaseGateway,
     private val label: String,
+    private val keys: FcmWebPushKeys?,
 ) {
     /** Initialises Firebase with [config], subscribes the token on [api]; answers the subscription id. */
     suspend fun enroll(instance: String, api: ApiClient, config: FcmAndroidConfig, serverUrl: String?): String {
@@ -121,8 +157,10 @@ class FcmPushRegistration(
         val token = gateway.token()
         // An earlier subscription of this device (UnifiedPush, or an old token) is replaced in place.
         val previous = PushDeviceManager.savedDeviceId(store, instance)
-        val device = api.subscribeFcmPush(token = token, label = label, deviceId = previous)
+        val sent = subscriptionKeys()
+        val device = api.subscribeFcmPush(token = token, label = label, deviceId = previous, keys = sent)
         FcmEnrollment.record(store, instance, device.id, serverUrl, config)
+        FcmEnrollment.recordSentKey(store, instance, sent?.p256dh)
         return device.id
     }
 
@@ -144,18 +182,42 @@ class FcmPushRegistration(
 
     /** A new token: every server that has this device through FCM gets it, replacing the old entry. */
     suspend fun refreshToken(token: String, apiFor: (String) -> ApiClient?) {
-        for (instance in FcmEnrollment.instances(store)) {
-            val api = apiFor(instance) ?: continue
-            try {
-                val previous = PushDeviceManager.savedDeviceId(store, instance)
-                val device = api.subscribeFcmPush(token = token, label = label, deviceId = previous)
-                PushDeviceManager.recordDeviceId(store, instance, device.id)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                PpmLog.w(TAG, "Failed to send the new FCM token to a PPM server: ${e.message}")
-            }
+        val sent = subscriptionKeys()
+        for (instance in FcmEnrollment.instances(store)) resubscribe(instance, token, sent, apiFor)
+    }
+
+    /**
+     * Gives the Web Push keys to every enrolled server that does not have the current ones: one
+     * enrolled before the app had keys, or before they were made again. Sends nothing otherwise.
+     */
+    suspend fun sendKeysIfChanged(apiFor: (String) -> ApiClient?) {
+        val enrolled = FcmEnrollment.instances(store).takeIf { it.isNotEmpty() } ?: return
+        val sent = subscriptionKeys() ?: return
+        val behind = enrolled.filter { FcmEnrollment.sentKey(store, it) != sent.p256dh }
+        if (behind.isEmpty()) return
+        val token = gateway.token()
+        for (instance in behind) resubscribe(instance, token, sent, apiFor)
+    }
+
+    private suspend fun resubscribe(instance: String, token: String, sent: FcmPushKeys?, apiFor: (String) -> ApiClient?) {
+        val api = apiFor(instance) ?: return
+        try {
+            val previous = PushDeviceManager.savedDeviceId(store, instance)
+            val device = api.subscribeFcmPush(token = token, label = label, deviceId = previous, keys = sent)
+            PushDeviceManager.recordDeviceId(store, instance, device.id)
+            FcmEnrollment.recordSentKey(store, instance, sent?.p256dh)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            PpmLog.w(TAG, "Failed to send the FCM token to a PPM server: ${e.message}")
         }
+    }
+
+    /** This install's keys as a server takes them; `null` (the token goes alone) when they cannot be made. */
+    private fun subscriptionKeys(): FcmPushKeys? = keys?.let { held ->
+        runCatching { held.getOrCreate().subscriptionKeys }
+            .onFailure { PpmLog.w(TAG, "No Web Push keys for FCM; the token goes without them: ${it.message}") }
+            .getOrNull()
     }
 
     private companion object {

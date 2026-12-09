@@ -129,7 +129,7 @@ class FcmPushTest {
         assertEquals("ppm://ppm.example/project/app?openChat=claude%2Fs1", buildPpmDeepLink(payload))
     }
 
-    @Test fun `a message without a PPM payload is dropped`() {
+    @Test fun `a message without a PPM payload has none (the service shows a generic one)`() {
         assertNull(fcmPushPayload(emptyMap()))
         assertNull(fcmPushPayload(mapOf("other" to "{}")))
         assertNull(fcmPushPayload(mapOf("ppm" to "not json")))
@@ -177,7 +177,7 @@ class FcmPushTest {
         server.enqueue(json("""{"ok":true,"data":{"id":"dev-1","kind":"fcm","label":"Android · Pixel 7","endpoint":""}}"""))
         val store = Memory()
         val gateway = FakeGateway()
-        val id = FcmPushRegistration(store, gateway, "Android · Pixel 7").enroll("srv-1", api, config, "http://a:3210")
+        val id = FcmPushRegistration(store, gateway, "Android · Pixel 7", null).enroll("srv-1", api, config, "http://a:3210")
 
         assertEquals("dev-1", id)
         assertEquals(listOf(config), gateway.initialized)
@@ -195,7 +195,7 @@ class FcmPushTest {
         val api = api()
         val gateway = FakeGateway(initOk = false)
         try {
-            FcmPushRegistration(Memory(), gateway, "Android · X").enroll("srv-1", api, config, null)
+            FcmPushRegistration(Memory(), gateway, "Android · X", null).enroll("srv-1", api, config, null)
             fail("expected a refusal")
         } catch (e: IllegalStateException) {
             assertTrue(e.message!!.contains("another server"))
@@ -211,7 +211,7 @@ class FcmPushTest {
         FcmEnrollment.record(store, "srv-1", "dev-1", null, config)
         FcmEnrollment.record(store, "srv-2", "dev-2", null, config)
         val asked = mutableListOf<String>()
-        FcmPushRegistration(store, FakeGateway(), "L").refreshToken("tok-2") { asked += it; api }
+        FcmPushRegistration(store, FakeGateway(), "L", null).refreshToken("tok-2") { asked += it; api }
 
         assertEquals(listOf("srv-1", "srv-2"), asked)
         val bodies = List(2) { server.takeRequest(2, TimeUnit.SECONDS)!!.json() }
@@ -230,7 +230,7 @@ class FcmPushTest {
         val store = Memory()
         FcmEnrollment.record(store, "srv-1", "dev-1", null, config)
         FcmEnrollment.record(store, "srv-2", "dev-2", null, config)
-        FcmPushRegistration(store, FakeGateway(), "L").refreshToken("tok-2") { api }
+        FcmPushRegistration(store, FakeGateway(), "L", null).refreshToken("tok-2") { api }
         assertEquals(2, server.requestCount)
     }
 
@@ -242,7 +242,7 @@ class FcmPushTest {
         val gateway = FakeGateway()
         FcmEnrollment.record(store, "srv-1", "dev-1", null, config)
         FcmEnrollment.record(store, "srv-2", "dev-2", null, config)
-        val registration = FcmPushRegistration(store, gateway, "L")
+        val registration = FcmPushRegistration(store, gateway, "L", null)
 
         registration.unenroll("srv-1", api)
         val first = server.takeRequest(2, TimeUnit.SECONDS)!!

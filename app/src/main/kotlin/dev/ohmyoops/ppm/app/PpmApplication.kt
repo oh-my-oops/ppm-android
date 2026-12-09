@@ -2,6 +2,7 @@ package dev.ohmyoops.ppm.app
 
 import android.app.Application
 import dev.ohmyoops.ppm.app.push.AndroidFirebaseGateway
+import dev.ohmyoops.ppm.app.push.PpmFirebaseMessagingService
 import dev.ohmyoops.ppm.app.recentphoto.RecentPhotos
 import dev.ohmyoops.ppm.design.PpmFonts
 import dev.ohmyoops.ppm.design.SyntaxHighlighter
@@ -45,6 +46,8 @@ class PpmApplication : Application() {
         SyntaxHighlighter.get(this).warm()
         // Before any FCM message is handled: the init provider is removed, so Firebase starts here.
         AndroidFirebaseGateway.startSaved(this)
+        // A server enrolled before the app had Web Push keys gets them, so its pushes come encrypted.
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch { PpmFirebaseMessagingService.sendKeysIfChanged(this@PpmApplication) }
         PpmFonts.warm()
     }
 }

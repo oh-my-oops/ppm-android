@@ -12,11 +12,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import dev.ohmyoops.ppm.app.KeystoreSecrets
 import dev.ohmyoops.ppm.app.PrefsStore
 import dev.ohmyoops.ppm.app.push.AndroidFirebaseGateway
 import dev.ohmyoops.ppm.app.push.FcmEnrollment
 import dev.ohmyoops.ppm.app.push.FcmFallbackReason
 import dev.ohmyoops.ppm.app.push.FcmPushRegistration
+import dev.ohmyoops.ppm.app.push.FcmWebPushKeys
 import dev.ohmyoops.ppm.app.push.FirebaseGateway
 import dev.ohmyoops.ppm.app.push.NotificationChannels
 import dev.ohmyoops.ppm.app.push.PushDeviceManager
@@ -26,6 +28,7 @@ import dev.ohmyoops.ppm.app.ui.phone.settings.areSystemNotificationsEnabled
 import dev.ohmyoops.ppm.client.ApiClient
 import dev.ohmyoops.ppm.client.FcmAndroidConfig
 import dev.ohmyoops.ppm.client.KeyValueStore
+import dev.ohmyoops.ppm.client.SecretStore
 import dev.ohmyoops.ppm.client.defaultAndroidPushLabel
 import dev.ohmyoops.ppm.client.notificationsGetFcm
 import dev.ohmyoops.ppm.state.settings.PushDeviceRow
@@ -67,8 +70,9 @@ internal class UnifiedPushThisDeviceRegistrar(
     private val prefs: KeyValueStore,
     private val api: ApiClient?,
     private val firebase: FirebaseGateway = AndroidFirebaseGateway(context),
+    secrets: SecretStore = KeystoreSecrets(context),
 ) : PushThisDeviceRegistrar {
-    private val fcm = FcmPushRegistration(prefs, firebase, defaultAndroidPushLabel(Build.MODEL))
+    private val fcm = FcmPushRegistration(prefs, firebase, defaultAndroidPushLabel(Build.MODEL), FcmWebPushKeys(secrets))
 
     override fun distributors(): List<String> = PushDeviceManager.availableDistributors(context)
     override fun isEnabled(instance: String): Boolean = PushDeviceManager.isEnabled(prefs, instance)

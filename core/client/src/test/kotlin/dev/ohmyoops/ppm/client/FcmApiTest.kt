@@ -112,6 +112,15 @@ class FcmApiTest {
         )
     }
 
+    @Test fun `the install's Web Push keys go with the token, shaped as a browser subscription's`() = withServer { server, api ->
+        server.enqueue(json("""{"ok":true,"data":{"id":"dev-1","kind":"fcm","label":"Android · Pixel 7"}}"""))
+        api.subscribeFcmPush(token = "tok", label = "Android · Pixel 7", origin = "", keys = FcmPushKeys(p256dh = "BPub", auth = "QXV0aA"))
+        assertEquals(
+            WireJson.parseOrNull("""{"kind":"fcm","token":"tok","label":"Android · Pixel 7","keys":{"p256dh":"BPub","auth":"QXV0aA"}}"""),
+            WireJson.parseOrNull(server.takeRequest(2, TimeUnit.SECONDS)!!.body!!.utf8()),
+        )
+    }
+
     @Test fun `a server without FCM subscriptions refuses the subscribe as an error`() = withServer { server, api ->
         server.enqueue(json("""{"ok":false,"error":"Invalid subscription"}""", 400))
         try {

@@ -81,15 +81,29 @@ suspend fun ApiClient.notificationsGetFcm(): FcmServerConfig = try {
     if (err.reason.contains("404")) FcmServerConfig.NOT_CONFIGURED else throw err
 }
 
+/**
+ * This install's Web Push keys, as a browser's `PushSubscription.keys`: [p256dh] the uncompressed
+ * P-256 public key, [auth] the 16-byte auth secret, both base64url without padding. With them the
+ * server encrypts `data.ppm` (RFC 8291); a token sent without them gets only a generic push.
+ */
+data class FcmPushKeys(val p256dh: String, val auth: String)
+
 /** Body of `POST /api/notifications/push/subscribe` for an FCM device. */
 fun buildFcmSubscribeRequestBody(
     token: String,
     label: String = defaultAndroidPushLabel(),
     deviceId: String? = null,
     origin: String = "",
+    keys: FcmPushKeys? = null,
 ): JsonObject = buildJsonObject {
     put("kind", "fcm")
     put("token", token)
+    keys?.let {
+        put("keys", buildJsonObject {
+            put("p256dh", it.p256dh)
+            put("auth", it.auth)
+        })
+    }
     put("label", label)
     deviceId?.takeIf { it.isNotBlank() }?.let { put("deviceId", it) }
     // With it the server sends an absolute `url`, so a tap opens on the server that sent the push.
@@ -99,15 +113,17 @@ fun buildFcmSubscribeRequestBody(
 /**
  * Subscribes this device's FCM [token] via `POST /api/notifications/push/subscribe`. [deviceId] is
  * this device's earlier subscription (UnifiedPush, or an older token), which the server replaces in
- * place, keeping its id.
+ * place, keeping its id. [keys] go with it when the app has them; a server that does not know them
+ * ignores the field.
  */
 suspend fun ApiClient.subscribeFcmPush(
     token: String,
     label: String = defaultAndroidPushLabel(),
     deviceId: String? = null,
     origin: String = originUrl(),
+    keys: FcmPushKeys? = null,
 ): PushSubscriptionDevice {
-    val body = buildFcmSubscribeRequestBody(token, label, deviceId, origin)
+    val body = buildFcmSubscribeRequestBody(token, label, deviceId, origin, keys)
     val data = call("POST", "/api/notifications/push/subscribe", body = body)
     return PushSubscriptionDevice.from(data)
         ?: throw PpmError.BadResponse("Invalid push subscription response.")

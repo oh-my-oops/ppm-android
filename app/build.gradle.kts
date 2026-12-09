@@ -92,6 +92,10 @@ dependencies {
     implementation("com.google.android.gms:play-services-base:18.9.0")
     implementation("com.google.android.gms:play-services-basement:18.9.0")
     implementation("com.google.android.gms:play-services-tasks:18.4.0")
+    // Opens an encrypted FCM payload (RFC 8291, as a browser opens a Web Push). Built on Java Tink
+    // 1.23.0, the Tink the UnifiedPush connector already brings (tink-android beside it would be
+    // every class twice).
+    implementation("com.google.crypto.tink:apps-webpush:1.15.0")
     implementation(libs.androidx.compose.ui.tooling.preview)
     // Hands the Baseline Profile to Android on an install that is not from Play, where nothing else
     // would: the system compiles it when the device is next idle.
