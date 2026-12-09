@@ -26,6 +26,12 @@ interface SecretStore {
     fun read(account: String): String?
     fun write(account: String, secret: String)
     fun delete(account: String)
+
+    /**
+     * Whether a secret is stored for [account], readable or not: [read] answers `null` both when
+     * there is none and when the one stored cannot be opened right now.
+     */
+    fun contains(account: String): Boolean = read(account) != null
 }
 
 /** The servers added to this app, and which one is open. */

@@ -34,17 +34,47 @@ class FcmWebPushKeys(private val secrets: SecretStore) {
             get() = FcmPushKeys(p256dh = base64Url(publicKey), auth = base64Url(authSecret))
     }
 
+    /** What [getOrCreate] found. */
+    sealed interface Loaded {
+        /** The keys: the stored ones, or new ones just made and stored. */
+        class Ready(val keys: Material) : Loaded
+
+        /**
+         * Keys are stored but cannot be opened right now (the Keystore failing for a moment). They
+         * are left as they are: making new ones would leave every server with keys this install no
+         * longer has.
+         */
+        data object Unreadable : Loaded
+
+        /** None are stored and new ones could not be stored: the Keystore cannot be used here. */
+        data object Unavailable : Loaded
+    }
+
     /** The keys already made, `null` when there are none or they cannot be read. Never makes any. */
     fun current(): Material? = runCatching { secrets.read(ACCOUNT)?.let(::parse) }
         .onFailure { PpmLog.w(TAG, "Could not read the FCM push keys: ${it.message}") }
         .getOrNull()
 
-    /** The keys, made and stored the first time; the same ones on every later call. */
-    fun getOrCreate(): Material = synchronized(LOCK) {
-        current()?.let { return it }
+    /**
+     * The keys, made and stored the first time; the same ones on every later call. New keys replace
+     * stored ones only when there are none, or when the stored entry opens but is not keys.
+     */
+    fun getOrCreate(): Loaded = synchronized(LOCK) {
+        val raw = runCatching { secrets.read(ACCOUNT) }.getOrNull()
+        if (raw != null) {
+            parse(raw)?.let { return Loaded.Ready(it) }
+            PpmLog.w(TAG, "The stored FCM push keys are not keys; making new ones")
+        } else if (runCatching { secrets.contains(ACCOUNT) }.getOrDefault(true)) {
+            PpmLog.w(TAG, "The stored FCM push keys cannot be opened now; leaving them as they are")
+            return Loaded.Unreadable
+        }
         val made = generate()
-        secrets.write(ACCOUNT, serialize(made))
-        made
+        runCatching { secrets.write(ACCOUNT, serialize(made)) }
+            .onFailure {
+                PpmLog.w(TAG, "Could not store FCM push keys: ${it.message}")
+                return Loaded.Unavailable
+            }
+        Loaded.Ready(made)
     }
 
     /**

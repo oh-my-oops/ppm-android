@@ -130,6 +130,8 @@ class KeystoreSecrets(context: Context) : SecretStore {
 
     override fun delete(account: String) = prefs.edit { remove(account) }
 
+    override fun contains(account: String): Boolean = prefs.contains(account)
+
     private fun key(): SecretKey {
         val keystore = KeyStore.getInstance(KEYSTORE).apply { load(null) }
         (keystore.getKey(ALIAS, null) as? SecretKey)?.let { return it }

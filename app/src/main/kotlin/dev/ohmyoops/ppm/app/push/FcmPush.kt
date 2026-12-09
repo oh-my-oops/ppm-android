@@ -157,7 +157,10 @@ class FcmPushRegistration(
         val token = gateway.token()
         // An earlier subscription of this device (UnifiedPush, or an old token) is replaced in place.
         val previous = PushDeviceManager.savedDeviceId(store, instance)
-        val sent = subscriptionKeys()
+        val sent = when (val choice = subscriptionKeys()) {
+            is KeyChoice.Send -> choice.keys
+            KeyChoice.Wait -> throw IllegalStateException("This device's push keys cannot be read right now; try again")
+        }
         val device = api.subscribeFcmPush(token = token, label = label, deviceId = previous, keys = sent)
         FcmEnrollment.record(store, instance, device.id, serverUrl, config)
         FcmEnrollment.recordSentKey(store, instance, sent?.p256dh)
@@ -182,8 +185,13 @@ class FcmPushRegistration(
 
     /** A new token: every server that has this device through FCM gets it, replacing the old entry. */
     suspend fun refreshToken(token: String, apiFor: (String) -> ApiClient?) {
-        val sent = subscriptionKeys()
-        for (instance in FcmEnrollment.instances(store)) resubscribe(instance, token, sent, apiFor)
+        val instances = FcmEnrollment.instances(store)
+        when (val choice = subscriptionKeys()) {
+            is KeyChoice.Send -> for (instance in instances) resubscribe(instance, token, choice.keys, apiFor)
+            // Sending the token without the keys would leave each server with none. Nothing goes
+            // now; forgetting what each server was sent makes the next launch send token and keys.
+            KeyChoice.Wait -> for (instance in instances) FcmEnrollment.recordSentKey(store, instance, null)
+        }
     }
 
     /**
@@ -192,7 +200,7 @@ class FcmPushRegistration(
      */
     suspend fun sendKeysIfChanged(apiFor: (String) -> ApiClient?) {
         val enrolled = FcmEnrollment.instances(store).takeIf { it.isNotEmpty() } ?: return
-        val sent = subscriptionKeys() ?: return
+        val sent = (subscriptionKeys() as? KeyChoice.Send)?.keys ?: return
         val behind = enrolled.filter { FcmEnrollment.sentKey(store, it) != sent.p256dh }
         if (behind.isEmpty()) return
         val token = gateway.token()
@@ -213,11 +221,25 @@ class FcmPushRegistration(
         }
     }
 
-    /** This install's keys as a server takes them; `null` (the token goes alone) when they cannot be made. */
-    private fun subscriptionKeys(): FcmPushKeys? = keys?.let { held ->
-        runCatching { held.getOrCreate().subscriptionKeys }
-            .onFailure { PpmLog.w(TAG, "No Web Push keys for FCM; the token goes without them: ${it.message}") }
-            .getOrNull()
+    /** What goes to a server with the token. */
+    private sealed interface KeyChoice {
+        /** The token with these [keys]; `null` (the token alone) when this install can keep none. */
+        class Send(val keys: FcmPushKeys?) : KeyChoice
+
+        /** Keys are stored but cannot be read now: send nothing rather than the token without them. */
+        data object Wait : KeyChoice
+    }
+
+    private fun subscriptionKeys(): KeyChoice {
+        val held = keys ?: return KeyChoice.Send(null)
+        return when (val loaded = held.getOrCreate()) {
+            is FcmWebPushKeys.Loaded.Ready -> KeyChoice.Send(loaded.keys.subscriptionKeys)
+            FcmWebPushKeys.Loaded.Unavailable -> {
+                PpmLog.w(TAG, "No Web Push keys for FCM; the token goes without them")
+                KeyChoice.Send(null)
+            }
+            FcmWebPushKeys.Loaded.Unreadable -> KeyChoice.Wait
+        }
     }
 
     private companion object {

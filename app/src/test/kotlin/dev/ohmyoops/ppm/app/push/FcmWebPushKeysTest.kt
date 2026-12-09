@@ -21,6 +21,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -37,10 +38,12 @@ import java.util.concurrent.TimeUnit
 @Config(sdk = [34])
 class FcmWebPushKeysTest {
 
+    /** As [dev.ohmyoops.ppm.app.KeystoreSecrets]: [failReads] is the Keystore failing for a moment. */
     private class Secrets : SecretStore {
         val values = mutableMapOf<String, String>()
         var writes = 0
-        override fun read(account: String): String? = values[account]
+        var failReads = false
+        override fun read(account: String): String? = if (failReads) null else values[account]
         override fun write(account: String, secret: String) {
             writes++
             values[account] = secret
@@ -48,14 +51,19 @@ class FcmWebPushKeysTest {
         override fun delete(account: String) {
             values.remove(account)
         }
+        override fun contains(account: String) = account in values
     }
 
-    /** As [dev.ohmyoops.ppm.app.KeystoreSecrets] where the Keystore cannot be used. */
+    /** As [dev.ohmyoops.ppm.app.KeystoreSecrets] where the Keystore cannot be used: nothing can be stored. */
     private class BrokenSecrets : SecretStore {
-        override fun read(account: String): String? = throw IllegalStateException("no keystore")
+        override fun read(account: String): String? = null
         override fun write(account: String, secret: String) = throw IllegalStateException("no keystore")
         override fun delete(account: String) = Unit
+        override fun contains(account: String) = false
     }
+
+    private fun FcmWebPushKeys.ready(): FcmWebPushKeys.Material =
+        (getOrCreate() as FcmWebPushKeys.Loaded.Ready).keys
 
     private class Memory : KeyValueStore {
         val values = mutableMapOf<String, String>()
@@ -184,9 +192,9 @@ class FcmWebPushKeysTest {
         val secrets = Secrets()
         val keys = FcmWebPushKeys(secrets)
         assertNull(keys.current())
-        val first = keys.getOrCreate()
-        val again = keys.getOrCreate()
-        val restarted = FcmWebPushKeys(secrets).getOrCreate()
+        val first = keys.ready()
+        val again = keys.ready()
+        val restarted = FcmWebPushKeys(secrets).ready()
         assertEquals(1, secrets.writes)
         for (k in listOf(again, restarted, keys.current()!!)) {
             assertArrayEquals(first.privateKey, k.privateKey)
@@ -207,7 +215,7 @@ class FcmWebPushKeysTest {
     @Test fun `keys made here open what a server encrypts for them`() {
         val secrets = Secrets()
         val keys = FcmWebPushKeys(secrets)
-        val made = keys.getOrCreate()
+        val made = keys.ready()
         val plaintext = """{"title":"Hello","body":"From a server"}""".toByteArray()
         val body = WebPushHybridEncrypt.Builder()
             .withAuthSecret(made.authSecret)
@@ -220,13 +228,34 @@ class FcmWebPushKeysTest {
         assertNull(FcmWebPushKeys(Secrets()).decrypt(body))
     }
 
-    @Test fun `stored keys that cannot be read are made again`() {
+    @Test fun `a stored entry that opens but is not keys is replaced by new keys`() {
         val secrets = Secrets()
         secrets.values["push.fcm.webpush-keys"] = """{"v":1,"d":"short","p256dh":"x","auth":"y"}"""
         val keys = FcmWebPushKeys(secrets)
         assertNull(keys.current())
-        val made = keys.getOrCreate()
+        val made = keys.ready()
+        assertEquals(1, secrets.writes)
         assertArrayEquals(made.publicKey, keys.current()!!.publicKey)
+    }
+
+    @Test fun `stored keys that cannot be opened for now are left as they are, never replaced`() {
+        val secrets = Secrets()
+        val keys = FcmWebPushKeys(secrets)
+        val original = keys.ready()
+        val stored = secrets.values.getValue("push.fcm.webpush-keys")
+        secrets.failReads = true
+
+        assertEquals(FcmWebPushKeys.Loaded.Unreadable, keys.getOrCreate())
+        assertEquals(FcmWebPushKeys.Loaded.Unreadable, FcmWebPushKeys(secrets).getOrCreate())
+        assertEquals(1, secrets.writes)
+        assertEquals(stored, secrets.values["push.fcm.webpush-keys"])
+
+        secrets.failReads = false
+        assertArrayEquals(original.privateKey, keys.ready().privateKey)
+    }
+
+    @Test fun `with no Keystore nothing is stored and nothing is read as stored`() {
+        assertEquals(FcmWebPushKeys.Loaded.Unavailable, FcmWebPushKeys(BrokenSecrets()).getOrCreate())
     }
 
     // --- the keys go to the server with the token -------------------------------------------------
@@ -252,7 +281,7 @@ class FcmWebPushKeysTest {
         server.enqueue(ok("dev-1"))
         val store = Memory()
         val keys = FcmWebPushKeys(Secrets())
-        val made = keys.getOrCreate().subscriptionKeys
+        val made = keys.ready().subscriptionKeys
         FcmEnrollment.record(store, "srv-1", "dev-1", null, config)
         FcmPushRegistration(store, FakeGateway(), "L", keys).refreshToken("tok-2") { api }
         val body = WireJson.parseOrNull(server.takeRequest(2, TimeUnit.SECONDS)!!.body!!.utf8())!!.obj!!
@@ -266,7 +295,7 @@ class FcmWebPushKeysTest {
         server.enqueue(ok("dev-1"))
         val store = Memory()
         val keys = FcmWebPushKeys(Secrets())
-        val current = keys.getOrCreate().subscriptionKeys
+        val current = keys.ready().subscriptionKeys
         FcmEnrollment.record(store, "srv-old", "dev-1", null, config) // enrolled before the app had keys
         FcmEnrollment.record(store, "srv-new", "dev-2", null, config)
         FcmEnrollment.recordSentKey(store, "srv-new", current.p256dh)
@@ -291,7 +320,7 @@ class FcmWebPushKeysTest {
         server.enqueue(ok("dev-1"))
         val store = Memory()
         FcmEnrollment.record(store, "srv-1", "dev-1", null, config)
-        FcmEnrollment.recordSentKey(store, "srv-1", FcmWebPushKeys(Secrets()).getOrCreate().subscriptionKeys.p256dh)
+        FcmEnrollment.recordSentKey(store, "srv-1", FcmWebPushKeys(Secrets()).ready().subscriptionKeys.p256dh)
         val keys = FcmWebPushKeys(Secrets()) // the old keys are gone
         FcmPushRegistration(store, FakeGateway(), "L", keys).sendKeysIfChanged { api }
         val sent = keys.current()!!.subscriptionKeys.p256dh
@@ -311,6 +340,42 @@ class FcmWebPushKeysTest {
         // Nor is anything sent at launch while there are none.
         FcmPushRegistration(store, FakeGateway(), "L", FcmWebPushKeys(BrokenSecrets())).sendKeysIfChanged { api }
         assertEquals(1, server.requestCount)
+    }
+
+    @Test fun `while stored keys cannot be opened no server is sent the token without them`() = runBlocking {
+        val api = api()
+        val store = Memory()
+        val secrets = Secrets()
+        val keys = FcmWebPushKeys(secrets)
+        val original = keys.ready().subscriptionKeys
+        FcmEnrollment.record(store, "srv-1", "dev-1", null, config)
+        FcmEnrollment.recordSentKey(store, "srv-1", original.p256dh)
+        val registration = FcmPushRegistration(store, FakeGateway(), "L", keys)
+        secrets.failReads = true
+
+        // Switching push on fails before any request, so the user can try again.
+        try {
+            registration.enroll("srv-2", api, config, null)
+            fail("expected a refusal")
+        } catch (e: IllegalStateException) {
+            assertTrue(e.message!!.contains("cannot be read"))
+        }
+        // A new token waits; the launch check is told this server is behind.
+        registration.refreshToken("tok-2") { api }
+        assertNull(FcmEnrollment.sentKey(store, "srv-1"))
+        registration.sendKeysIfChanged { api }
+        assertEquals(0, server.requestCount)
+        assertEquals(1, secrets.writes)
+
+        // Once the keys open again, the next launch sends the current token with the same keys.
+        secrets.failReads = false
+        server.enqueue(ok("dev-1"))
+        registration.sendKeysIfChanged { api }
+        val body = WireJson.parseOrNull(server.takeRequest(2, TimeUnit.SECONDS)!!.body!!.utf8())!!.obj!!
+        assertEquals("tok-1", body["token"].string)
+        assertEquals(original.p256dh, body["keys"]["p256dh"].string)
+        assertEquals(original.auth, body["keys"]["auth"].string)
+        assertEquals(original.p256dh, FcmEnrollment.sentKey(store, "srv-1"))
     }
 
     @Test fun `forgetting a server forgets which keys it had`() {
