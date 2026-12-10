@@ -3560,7 +3560,7 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
     private fun shownTabs(state: WorkspaceState): List<WorkspaceTab> = if (wide) {
         (state.gridPanelIds + state.panels.keys.filter(::isWindowPanelId)).mapNotNull { state.panels[it]?.activeTab }
     } else {
-        listOfNotNull(state.activeGridTab)
+        phoneShownTabs(state)
     }
 
     /**

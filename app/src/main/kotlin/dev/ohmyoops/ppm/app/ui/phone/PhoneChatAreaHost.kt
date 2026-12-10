@@ -33,6 +33,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import dev.ohmyoops.ppm.app.AppModel
+import dev.ohmyoops.ppm.app.phoneChatAreaTab
 import dev.ohmyoops.ppm.app.ChatTab
 import dev.ohmyoops.ppm.app.NewChatGate
 import dev.ohmyoops.ppm.app.attach
@@ -125,10 +126,7 @@ internal fun PhoneChatAreaHost(
     nav: PhoneNav,
     showHistoryInitially: Boolean = false,
 ) {
-    val openChatTab = remember(tab, model.openTabs) {
-        tab?.takeIf { it.type == "chat" }
-            ?: model.openTabs.map { it.first }.lastOrNull { it.type == "chat" }
-    }
+    val openChatTab = remember(tab, model.openTabs) { phoneChatAreaTab(tab, model.openTabs.map { it.first }) }
     // Read on every composition: the tab's chat is made after the tab appears (`syncChats`).
     val chatTab: ChatTab? = openChatTab?.let { model.chat(it.id) }
     PhoneChatContent(model, chatTab, openChatTab?.title, nav::visitTab, showHistoryInitially)
