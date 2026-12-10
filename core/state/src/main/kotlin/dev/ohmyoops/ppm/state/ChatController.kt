@@ -119,6 +119,11 @@ data class ChatState(
     val worktree: SessionWorktree? = null,
     /** A new Claude chat's choice to run in a worktree of its own, sent with its first message ([ChatController.setWorktreeWanted]). */
     val worktreeWanted: Boolean = false,
+    /**
+     * The server has greeted this socket (`session_state`), as the web's `isConnected` waits for. A message sent
+     * before the greeting meets an idle one that asks for the history, which does not hold it yet.
+     */
+    val greeted: Boolean = false,
 ) {
     val isRunning: Boolean get() = phase.isRunning
     /** The socket is open. A message sent while it is not shows at once and goes out once it is. */
@@ -762,6 +767,7 @@ class ChatController(
             historyPredecessorId = transcript.historyPredecessorId,
             versionMap = transcript.versionMap,
             connection = connection,
+            greeted = transcript.greeted,
             historyError = historyError,
             hasEarlier = transcript.historyStart > 0 || transcript.unexpandedCompact != null,
             loadingEarlier = loadingEarlier,

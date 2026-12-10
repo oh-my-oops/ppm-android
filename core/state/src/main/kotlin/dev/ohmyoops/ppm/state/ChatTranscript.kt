@@ -216,6 +216,10 @@ class ChatTranscript(var providerId: String? = null) {
 
     val isRunning: Boolean get() = phase.isRunning
 
+    /** The server's `session_state` greeting has come on this socket: what it says of the session is known. */
+    var greeted = false
+        private set
+
     // Socket
 
     /**
@@ -223,6 +227,7 @@ class ChatTranscript(var providerId: String? = null) {
      * snapshot. The cursor is learned again from those.
      */
     fun socketOpened() {
+        greeted = false
         cursorKnown = false
         resyncInFlight = false
         replayTruncated = false
@@ -492,6 +497,7 @@ class ChatTranscript(var providerId: String? = null) {
     }
 
     private fun applySessionState(state: SessionStateFrame, now: Long, effects: MutableList<ChatEffect>) {
+        greeted = true
         mcpNeedsAuth = state.mcpNeedsAuth
         // Read back from the session trace on every connect; a greeting without them keeps the ones held.
         state.aiApproved?.let { marks -> aiApproved = marks.associateBy { it.toolUseId } }
