@@ -17,6 +17,7 @@ val releaseKey = listOf("StoreFile", "StorePassword", "KeyAlias", "KeyPassword")
 // and `-PppmReleasesUrl` points a build at a releases list of its own, to test updating.
 val appVersion = providers.gradleProperty("ppmVersion").getOrElse("0.1.0")
 val releasesUrl = providers.gradleProperty("ppmReleasesUrl").orNull
+val testBuildTypeName = providers.gradleProperty("ppmTestBuildType").orNull ?: "debug"
 
 android {
     namespace = "dev.ohmyoops.ppm.app"
@@ -31,7 +32,11 @@ android {
         versionCode = appVersion.split(".").map(String::toInt).let { (major, minor, patch) -> major * 1_000_000 + minor * 1_000 + patch }
         buildConfigField("String", "RELEASES_URL", releasesUrl?.let { "\"$it\"" } ?: "null")
         manifestPlaceholders["appLabel"] = "PPM"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
+    // `-PppmTestBuildType=release` runs the instrumented tests against R8's output, the code a
+    // release ships (FcmMinifiedPushTest); debug otherwise.
+    testBuildType = testBuildTypeName
     signingConfigs {
         if (releaseKey != null) create("release") {
             storeFile = file(releaseKey.getValue("StoreFile")!!)
@@ -51,6 +56,9 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            // The test APK uses the app's copy of what both depend on (androidx.tracing for the
+            // runner), which R8 would otherwise strip. Only for a test run: a release is built without it.
+            if (testBuildTypeName == "release") proguardFiles("proguard-android-test.pro")
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
@@ -105,6 +113,8 @@ dependencies {
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.compose.ui.test.junit4)
     testImplementation(libs.okhttp.mockwebserver)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation("androidx.test:runner:1.7.0")
     baselineProfile(project(":baselineprofile"))
 }
 
