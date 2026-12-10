@@ -63,6 +63,19 @@ class ChatGreetingClockTest {
     }
 
     @Test
+    fun `a first message sent before the greeting is not wiped by the history the greeting asks for`() {
+        val chat = ChatTranscript()
+        chat.applyHistory(emptyPage(), chat.activity, 0)
+        chat.socketOpened()
+        // A new chat's first message goes the moment the socket opens, ahead of the idle greeting.
+        chat.send("hello", now = 1_000)
+        val effects = chat.handle(frame("""{"type":"session_state","phase":"idle","streamSeq":0}"""), 60_000)
+        // The session's transcript does not hold the message yet: a reload would replace it with nothing.
+        if (ChatEffect.ReloadHistory in effects) chat.applyHistory(emptyPage(), chat.activity, 60_000)
+        assertEquals(listOf("hello"), chat.shown.map { it.text })
+    }
+
+    @Test
     fun `a greeting from an older server keeps the older rule`() {
         val chat = ChatTranscript()
         chat.applyHistory(emptyPage(), chat.activity, 0)
