@@ -495,9 +495,11 @@ internal class NewChats(private val model: AppModel) {
                 "pickedAccountProvider" to null,
                 "pendingMessage" to null,
             )
-            // Bounded: a socket that never says hello would keep the message with nothing on screen.
+            // Bounded: a socket that never says hello would keep the message with nothing on screen. Sent
+            // once the server's greeting is in, as the web's, not at the socket's opening: the idle greeting
+            // after a message reloads a transcript that does not hold it yet and wipes its bubble.
             val connected = withTimeoutOrNull(PENDING_SEND_MILLIS) {
-                chat.controller?.state?.first { it.sessionId == session.id && it.connected }
+                chat.controller?.state?.first { it.sessionId == session.id && it.connected && it.greeted }
             }
             if (attempt != chat.firstSendAttempt) return@launch
             if (connected == null) abandon(chat, "The chat did not connect in time.") else chat.flushFirst(mode)

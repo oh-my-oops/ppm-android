@@ -63,15 +63,26 @@ class ChatGreetingClockTest {
     }
 
     @Test
-    fun `a first message sent before the greeting is not wiped by the history the greeting asks for`() {
+    fun `a chat is greeted once the server's session_state is in, on each socket`() {
+        val chat = ChatTranscript()
+        assertFalse(chat.greeted)
+        chat.socketOpened()
+        assertFalse(chat.greeted)
+        chat.handle(frame("""{"type":"session_state","phase":"idle","streamSeq":0}"""), 1_000)
+        assertTrue(chat.greeted)
+        chat.socketOpened()
+        assertFalse(chat.greeted)
+    }
+
+    @Test
+    fun `a first message sent after the greeting stays on screen`() {
         val chat = ChatTranscript()
         chat.applyHistory(emptyPage(), chat.activity, 0)
         chat.socketOpened()
-        // A new chat's first message goes the moment the socket opens, ahead of the idle greeting.
-        chat.send("hello", now = 1_000)
-        val effects = chat.handle(frame("""{"type":"session_state","phase":"idle","streamSeq":0}"""), 60_000)
-        // The session's transcript does not hold the message yet: a reload would replace it with nothing.
-        if (ChatEffect.ReloadHistory in effects) chat.applyHistory(emptyPage(), chat.activity, 60_000)
+        // Within the history's 5 s, as a new chat's first send is; the greeting asks for nothing.
+        assertEquals(none, chat.handle(frame("""{"type":"session_state","phase":"idle","streamSeq":0}"""), 1_000))
+        chat.send("hello", now = 2_000)
+        chat.handle(frame("""{"type":"session_state","phase":"idle","streamSeq":0}"""), 3_000)
         assertEquals(listOf("hello"), chat.shown.map { it.text })
     }
 
