@@ -41,11 +41,14 @@ open class MainActivity : ComponentActivity() {
 
     protected open fun createModel(app: PpmApplication): AppModel = app.model(DebugLaunch.from(this, intent))
 
+    private val networkRecovery = NetworkRecovery(this) { if (::model.isInitialized) model.networkChanged() }
+
     override fun onStart() {
         super.onStart()
         model.windowVisible = true
         model.store.refresh()
         model.becameActive()
+        networkRecovery.start()
         (application as PpmApplication).recentPhotos.start(this)
     }
 
@@ -55,6 +58,7 @@ open class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        networkRecovery.stop()
         (application as PpmApplication).recentPhotos.stop(this)
         model.windowVisible = false
         super.onStop()

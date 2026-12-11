@@ -3,6 +3,8 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Hearing that a network or a VPN came up, to open a server that failed to open (NetworkRecovery). -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- The chat mic: asked for the first time it is pressed. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Handing Android's installer an update downloaded from GitHub Releases. Android still

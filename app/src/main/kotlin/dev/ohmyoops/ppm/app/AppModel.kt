@@ -118,6 +118,7 @@ import dev.ohmyoops.ppm.state.GlobalEvents
 import dev.ohmyoops.ppm.state.GroupChat
 import dev.ohmyoops.ppm.state.HealthCheck
 import dev.ohmyoops.ppm.state.HealthWatch
+import dev.ohmyoops.ppm.state.OpenRetry
 import dev.ohmyoops.ppm.state.HistoryList
 import dev.ohmyoops.ppm.state.KeyBindings
 import dev.ohmyoops.ppm.state.LineComments
@@ -1498,6 +1499,7 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
         ApiClient(url, password).checkAuth()
         store.updateToken(password, server)
         showSignIn = false
+        openRetry.reset()
         opening?.cancel()
         opening = scope.launch { openSelectedServer() }
     }
@@ -1511,6 +1513,7 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
     fun logOut() {
         val server = store.selected ?: return
         store.forgetToken(server)
+        openRetry.reset()
         opening?.cancel()
         opening = scope.launch { openSelectedServer() }
     }
@@ -1526,12 +1529,14 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
         val key = if (debug != null) "debug" else store.selectedId.value
         if (key == opened) return
         opened = key
+        openRetry.reset()
         opening?.cancel()
         opening = scope.launch { openSelectedServer() }
     }
 
     /** Called whenever the selected server changes, and again once its password is given. */
     private suspend fun openSelectedServer() {
+        openRetryJob?.cancel()
         projectListRevision++
         projectRefresh?.cancel()
         if (serverKey != historyServer) {
@@ -1623,8 +1628,43 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
         scope.launch { readAddresses(api) }
         coroutineScope {
             launch { loadTheme() }
-            loadProjects()
+            loadProjects(retryOpen = true)
         }
+    }
+
+    /** Opening the server failed in a way that can pass: when the next try runs, and how long it waited. */
+    private val openRetry = OpenRetry()
+    private var openRetryJob: Job? = null
+
+    private fun scheduleOpenRetry() {
+        val wait = openRetry.failed()
+        openRetryJob?.cancel()
+        openRetryJob = scope.launch {
+            delay(wait)
+            retryOpen()
+        }
+    }
+
+    private fun retryOpen() {
+        openRetry.attemptStarted(System.currentTimeMillis())
+        reopenServer()
+    }
+
+    /**
+     * A server that failed to open (Tailscale was off at launch, the machine was asleep) is
+     * tried again now, not after its backoff: the app came to the front, the network or a VPN
+     * came up, or Retry was tapped. Nothing happens when the server opened.
+     */
+    fun reconnectNow() {
+        if (openRetry.kick(System.currentTimeMillis())) retryOpen()
+    }
+
+    /** A network, Wi-Fi, mobile data or a VPN such as Tailscale, became available or changed. */
+    fun networkChanged() {
+        reconnectNow()
+        events?.wake()
+        extensions?.wake()
+        for (group in groupChats.values) group.chat.wake()
     }
 
     /**
@@ -1793,7 +1833,8 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
         openProject(added.name)
     }
 
-    suspend fun loadProjects() {
+    /** [retryOpen]: this is the read that opens the server, so a failure that can pass is tried again ([OpenRetry]). */
+    suspend fun loadProjects(retryOpen: Boolean = false) {
         val api = api ?: return
         projectsLoad = Load.Loading
         try {
@@ -1834,6 +1875,7 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
             }
             this.projects = projects
             projectsLoad = Load.Loaded
+            if (retryOpen) openRetry.succeeded()
             // Only on the server it was for: that one may not have opened, and another opened since.
             val link = pendingLink?.takeIf { it.first == serverKey }?.second
             pendingLink = null
@@ -1856,6 +1898,7 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
             throw error
         } catch (error: Exception) {
             projectsLoad = Load.Failed(describe(error))
+            if (retryOpen && OpenRetry.retryable(error)) scheduleOpenRetry() else if (retryOpen) openRetry.reset()
         }
     }
 
@@ -2218,6 +2261,7 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
     fun becameActive() {
         resumes++
         AppTrace.front(this)
+        reconnectNow()
         refreshProjectRegistrations()
         for (tab in chats.values) tab.controller?.resumed()
         for (group in groupChats.values) group.chat.wake()
