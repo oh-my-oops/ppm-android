@@ -62,9 +62,20 @@ fun escapeHiddenCharacters(text: String): String = buildString {
     }
 }
 
-/** The tiles a card offers; none when the server says it is not shown whole here. */
+/**
+ * Whether an answer pressed or written here can go anywhere: every OK, choice and reply goes to the
+ * card's manager chat, and the server refuses all three ("This card has no manager chat") on a card
+ * that names none, such as the handed-off work checker's in a project without a manager chat
+ * (ppm/121). The server may still say `okOffered` on such a card.
+ */
+fun cardTakesAnswersHere(card: AssistantCard): Boolean = card.sessionId != null
+
+/** What a card that cannot take an answer says instead of its buttons. */
+const val NO_MANAGER_CHAT_NOTE = "This project has no manager chat, so no answer can be sent from this card. Dismiss it once you have read it."
+
+/** The tiles a card offers; none when the server says it is not shown whole here, or there is no manager chat to send to. */
 fun decisionTiles(card: AssistantCard): List<DecisionTile> {
-    if (!card.okOffered) return emptyList()
+    if (!card.okOffered || !cardTakesAnswersHere(card)) return emptyList()
     val options = card.payload.options
     if (options.isNotEmpty()) return options.map { DecisionTile("choose:${it.id}", it.label, it.description.orEmpty(), DecisionAnswer.Choose(it.id)) }
     val draft = card.payload.draft

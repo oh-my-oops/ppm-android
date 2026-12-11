@@ -84,6 +84,8 @@ import dev.ohmyoops.ppm.state.assistant.escapeHiddenCharacters
 import dev.ohmyoops.ppm.state.assistant.AnsweredCardPreview
 import dev.ohmyoops.ppm.state.assistant.answeredCardPreview
 import dev.ohmyoops.ppm.state.assistant.isAnsweredDecision
+import dev.ohmyoops.ppm.state.assistant.NO_MANAGER_CHAT_NOTE
+import dev.ohmyoops.ppm.state.assistant.cardTakesAnswersHere
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -471,12 +473,14 @@ fun DecisionCardView(model: AppModel, card: AssistantCard) {
     val draft = card.payload.draft
     val options = card.payload.options
     val open = card.status == "open"
+    // An OK or a choice goes to the manager chat; with none, the server refuses it whatever okOffered says.
+    val pressable = card.okOffered && cardTakesAnswersHere(card)
     CardShell(
         model, card,
         CardLook(if (urgent) "Urgent" else "Needs your decision", if (urgent) ProductIcon.TriangleAlert else ProductIcon.BellRing, CardTone.NEED),
         error = action.error,
         actions = {
-            if (card.okOffered && options.isEmpty()) {
+            if (pressable && options.isEmpty()) {
                 CardButton(if (draft != null) "OK, send" else "OK", { action.run { store?.ok(card) } }, icon = ProductIcon.Check, variant = CardButtonVariant.PRIMARY, enabled = !action.busy)
             }
             CardButton("Reply", { (host?.replyTo ?: { c -> store?.replyTo(c) })(card) }, icon = ProductIcon.Undo2, enabled = card.sessionId != null)
@@ -490,9 +494,10 @@ fun DecisionCardView(model: AppModel, card: AssistantCard) {
         if (card.body.isNotEmpty()) CardText(card.body, fold = card.status != "open")
         CardImages(model, card.payload.images)
         CardFiles(model, card.payload.files)
+        if (open && !cardTakesAnswersHere(card)) Subtle(NO_MANAGER_CHAT_NOTE)
         if (options.isNotEmpty()) {
-            CardChoices(options, pressable = open && card.okOffered, chosenId = card.answer?.choice?.id, disabled = action.busy) { id -> action.run { store?.choose(card, id) } }
-            if (!card.okOffered && open) Subtle("These choices are too long or hold a hidden value, so they cannot be pressed here. Answer with Reply, or open the manager chat.")
+            CardChoices(options, pressable = open && pressable, chosenId = card.answer?.choice?.id, disabled = action.busy) { id -> action.run { store?.choose(card, id) } }
+            if (!card.okOffered && open && cardTakesAnswersHere(card)) Subtle("These choices are too long or hold a hidden value, so they cannot be pressed here. Answer with Reply, or open the manager chat.")
         }
         if (draft != null) {
             CardDraftView(draft)

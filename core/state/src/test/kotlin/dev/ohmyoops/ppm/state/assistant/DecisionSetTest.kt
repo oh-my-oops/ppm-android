@@ -29,6 +29,20 @@ class DecisionSetTest {
     }
 
     @Test
+    fun `a card with no manager chat offers nothing to send, even when the server offers its OK`() {
+        // The handed-off work checker's card in a project with no manager chat (ppm/121): the server
+        // said okOffered, then refused every OK with "This card has no manager chat".
+        val checker = card("c", okOffered = true).copy(sessionId = null)
+        assertTrue(decisionTiles(checker).isEmpty())
+        assertTrue(!answerIsReady(checker, DecisionAnswer.Ok(null)))
+        val picks = mapOf("c" to DecisionPick(DecisionAnswer.Ok(null), cardVersion(checker)))
+        assertTrue(sendPlan(listOf(checker), picks).isEmpty())
+        assertTrue(decisionTiles(card("c", payload = choices).copy(sessionId = null)).isEmpty())
+        assertTrue(!cardTakesAnswersHere(checker))
+        assertTrue(cardTakesAnswersHere(card("c")))
+    }
+
+    @Test
     fun `a pick is for the card as it was, and a changed card loses it and is left out of Send all`() {
         val c = card("c", payload = draft)
         val picks = mapOf("c" to DecisionPick(DecisionAnswer.Ok("h1"), cardVersion(c)))

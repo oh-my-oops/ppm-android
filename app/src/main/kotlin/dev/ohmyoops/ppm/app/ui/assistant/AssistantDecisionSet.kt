@@ -66,6 +66,8 @@ import dev.ohmyoops.ppm.state.assistant.answerLabel
 import dev.ohmyoops.ppm.state.assistant.cardTime
 import dev.ohmyoops.ppm.state.assistant.currentPick
 import dev.ohmyoops.ppm.state.assistant.decisionTiles
+import dev.ohmyoops.ppm.state.assistant.NO_MANAGER_CHAT_NOTE
+import dev.ohmyoops.ppm.state.assistant.cardTakesAnswersHere
 import dev.ohmyoops.ppm.state.assistant.escapeHiddenCharacters
 import dev.ohmyoops.ppm.state.assistant.isDecisionCard
 import dev.ohmyoops.ppm.state.assistant.isStaleForReply
@@ -314,6 +316,7 @@ private fun DecisionTabBody(model: AppModel, store: AssistantStore, card: Assist
     }
     if (tiles.isEmpty() && card.status == "open") {
         val note = when {
+            !cardTakesAnswersHere(card) -> NO_MANAGER_CHAT_NOTE
             card.payload.draft != null -> "This draft is too long or holds a hidden value, so it cannot be approved here. Answer with Reply, or open the manager chat."
             card.payload.options.isNotEmpty() -> "These choices are too long or hold a hidden value, so they cannot be pressed here. Answer with Reply, or open the manager chat."
             else -> "This card is not shown whole here. Answer in words, or open the manager chat."
