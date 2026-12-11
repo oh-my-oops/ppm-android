@@ -17,14 +17,20 @@ import android.os.Looper
  * also fires once for each network already up when it is registered; whoever listens must
  * treat that as a no-op when nothing failed ([AppModel.networkChanged] does).
  */
-class NetworkRecovery(context: Context, private val onChange: () -> Unit) {
-    private val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+class NetworkRecovery(private val context: Context, private val onChange: () -> Unit) {
     private val main = Handler(Looper.getMainLooper())
     private var callback: ConnectivityManager.NetworkCallback? = null
+    private var manager: ConnectivityManager? = null
 
+    /**
+     * From `onStart` on. The service is looked up here, never in the constructor: an activity
+     * builds its fields before `onCreate`, when it has no system services yet (that crashed
+     * every launch of 6f40590a).
+     */
     fun start() {
         if (callback != null) return
-        val manager = manager ?: return
+        val manager = context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        this.manager = manager
         val request = NetworkRequest.Builder()
             .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
@@ -41,5 +47,6 @@ class NetworkRecovery(context: Context, private val onChange: () -> Unit) {
         val current = callback ?: return
         callback = null
         runCatching { manager?.unregisterNetworkCallback(current) }
+        manager = null
     }
 }
