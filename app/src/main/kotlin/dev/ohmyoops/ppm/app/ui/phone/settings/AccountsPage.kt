@@ -133,7 +133,8 @@ private fun SpinningRefreshIcon() {
 
 data class PhoneUsageMeterItem(
     val label: String,
-    val percent: Int,
+    /** Null is drawn "—": a window that is over, in a reading nothing has renewed (ppm/125). */
+    val percent: Int?,
     val resetHint: String? = null,
 )
 
@@ -910,7 +911,7 @@ private fun PhoneAccountCard(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 for (meter in card.meters) {
-                    val clamped = meter.percent.coerceIn(0, 100)
+                    val clamped = (meter.percent ?: 0).coerceIn(0, 100)
                     val barColor = when {
                         clamped >= 90 -> tokens.error.color
                         clamped >= 75 -> tokens.warning.color
@@ -927,7 +928,7 @@ private fun PhoneAccountCard(
                                 style = ppmText(11f, FontWeight.Medium).copy(color = tokens.text2.color),
                             )
                             val rightText = buildString {
-                                append("$clamped%")
+                                append(if (meter.percent == null) "—" else "$clamped%")
                                 if (!meter.resetHint.isNullOrBlank()) {
                                     append(" · ")
                                     append(meter.resetHint)
@@ -1017,7 +1018,7 @@ private fun PhoneAccountProfileView(
                         for (m in card.meters) {
                             ProfileFieldRow(
                                 label = m.label,
-                                value = "${m.percent}%" + (m.resetHint?.let { " ($it)" } ?: ""),
+                                value = (m.percent?.let { "$it%" } ?: "—") + (m.resetHint?.let { " ($it)" } ?: ""),
                             )
                         }
                     }

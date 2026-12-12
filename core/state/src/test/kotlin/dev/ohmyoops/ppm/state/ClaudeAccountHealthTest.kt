@@ -109,8 +109,8 @@ class ClaudeAccountHealthTest {
         )
         val view = claudeCardView(account(expiresAt = 1_797_008_987L), usage, now)
 
-        // The 5-hour window reset at 18:10 the evening before: nothing is known to be used in it now.
-        assertEquals(0, view.sessionPercent)
+        // The 5-hour window reset at 18:10 the evening before, and nothing has been read since: no number is known.
+        assertNull(view.sessionPercent)
         assertNull(view.sessionReset)
         assertEquals(60, view.weeklyPercent)
         assertEquals("5d 10h 24m", view.weeklyReset)
@@ -118,6 +118,29 @@ class ClaudeAccountHealthTest {
         assertEquals("18h 27m ago", view.updatedAgo)
         assertEquals(false, view.tokenNote?.needsSignIn)
         assertEquals("Can't renew the token — the numbers below may be out of date", view.tokenNote?.text)
+    }
+
+    @Test
+    fun `a window that is over reads 0 percent in a recent reading and a dash in a stale one`() {
+        val over = bucket(1.0, "2026-12-12T09:00:00Z", minutes = 30)
+        assertEquals(0, claudeBucketPercent(over, now, stale = false))
+        assertNull(claudeBucketPercent(over, now, stale = true))
+        // A window still ahead, or with no moment, keeps its number either way.
+        assertEquals(60, claudeBucketPercent(bucket(0.6, "2026-12-17T20:00:00Z"), now, stale = true))
+        assertEquals(40, claudeBucketPercent(bucket(0.4, ""), now, stale = true))
+        assertTrue(isWindowOver(over, now))
+        assertFalse(isWindowOver(bucket(0.4, ""), now))
+        assertFalse(isWindowOver(bucket(0.4, "soon"), now))
+
+        // Read 40 minutes ago with the session window over since: the card shows a dash, the weekly number stays.
+        val usage = AccountUsage(
+            lastFetchedAt = Instant.ofEpochMilli(now - 40 * 60_000).toString(),
+            session = over,
+            weekly = bucket(0.3, "2026-12-17T20:00:00Z", window = 168.0),
+        )
+        val view = claudeCardView(null, usage, now)
+        assertNull(view.sessionPercent)
+        assertEquals(30, view.weeklyPercent)
     }
 
     @Test

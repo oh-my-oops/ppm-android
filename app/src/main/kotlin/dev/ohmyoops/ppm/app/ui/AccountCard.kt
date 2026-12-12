@@ -86,6 +86,7 @@ import dev.ohmyoops.ppm.state.DailyGuardState
 import dev.ohmyoops.ppm.state.UsageTone
 import dev.ohmyoops.ppm.state.claudeTokenNote
 import dev.ohmyoops.ppm.state.currentClaudeUsage
+import dev.ohmyoops.ppm.state.isWindowOver
 import dev.ohmyoops.ppm.state.formatExpiry
 import dev.ohmyoops.ppm.state.formatLastUpdated
 import dev.ohmyoops.ppm.state.formatResetTime
@@ -232,11 +233,16 @@ fun AccountCard(
         }
         if (usage.hasBuckets) {
             Column(gap.alpha(if (readLongAgo) 0.5f else 1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                AccountBucketRow("5-Hour Session", usage.session, now)
-                AccountBucketRow("Weekly", usage.weekly, now)
-                AccountBucketRow("Weekly (Opus)", usage.weeklyOpus, now)
-                AccountBucketRow("Weekly (Sonnet)", usage.weeklySonnet, now)
-                for (scoped in usage.weeklyScoped) AccountBucketRow(scopedBucketLabel(scoped.label), scoped, now)
+                // `usage` has its over windows already reset to 0; the raw reading still knows which were over.
+                val raw = entry.usage
+                fun unknown(bucket: LimitBucket?) = readLongAgo && bucket != null && isWindowOver(bucket, now)
+                AccountBucketRow("5-Hour Session", usage.session, now, unknown(raw.session))
+                AccountBucketRow("Weekly", usage.weekly, now, unknown(raw.weekly))
+                AccountBucketRow("Weekly (Opus)", usage.weeklyOpus, now, unknown(raw.weeklyOpus))
+                AccountBucketRow("Weekly (Sonnet)", usage.weeklySonnet, now, unknown(raw.weeklySonnet))
+                usage.weeklyScoped.forEachIndexed { i, scoped ->
+                    AccountBucketRow(scopedBucketLabel(scoped.label), scoped, now, unknown(raw.weeklyScoped.getOrNull(i)))
+                }
             }
         } else {
             BasicText(
@@ -660,9 +666,10 @@ private fun BarTrack(pct: Int?, color: Rgba, modifier: Modifier) {
 
 /** A Claude window as a usage bar (`AccountBucketRow`); nothing when the window is absent. */
 @Composable
-fun AccountBucketRow(label: String, bucket: LimitBucket?, now: Long) {
+fun AccountBucketRow(label: String, bucket: LimitBucket?, now: Long, unknown: Boolean = false) {
     bucket ?: return
-    AccountUsageBar(label, usagePercent(bucket.utilization), formatResetTime(bucket, now))
+    // [unknown]: the window is over and the reading is stale, so no number is known for it: "—", not 0 % (ppm/125).
+    AccountUsageBar(label, if (unknown) null else usagePercent(bucket.utilization), formatResetTime(bucket, now))
 }
 
 /** Tailwind's `shadow-sm` under a switch's track, and `shadow-lg` under its thumb (and a dialog). */

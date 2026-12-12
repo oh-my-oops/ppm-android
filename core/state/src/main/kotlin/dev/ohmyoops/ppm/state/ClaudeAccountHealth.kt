@@ -32,6 +32,20 @@ fun currentUsageBucket(bucket: LimitBucket, now: Long): LimitBucket {
     return bucket.copy(utilization = 0.0, resetsAt = "", resetsInMinutes = null, resetsInHours = null)
 }
 
+/** True when the window's reset moment is known and has passed: what was read for it describes a window that is over. */
+fun isWindowOver(bucket: LimitBucket, now: Long): Boolean {
+    val resetAt = isoMillis(bucket.resetsAt) ?: return false
+    return resetAt <= now
+}
+
+/**
+ * The percent a window shows. A window that is over reads 0 % when the reading is recent (the server just has not read
+ * the new window yet) but null, drawn as "—", when the reading is [stale]: after hours without an answer nothing says
+ * the new window is empty, and 0 % would read as a fact.
+ */
+fun claudeBucketPercent(bucket: LimitBucket, now: Long, stale: Boolean): Int? =
+    if (stale && isWindowOver(bucket, now)) null else usagePercent(currentUsageBucket(bucket, now).utilization)
+
 /** [usage] with every window brought up to [now] (see [currentUsageBucket]). */
 fun currentClaudeUsage(usage: AccountUsage, now: Long): AccountUsage = usage.copy(
     session = usage.session?.let { currentUsageBucket(it, now) },
@@ -63,8 +77,9 @@ fun claudeTokenNote(info: AccountInfo?, now: Long): AccountTokenNote? {
 
 /** What the phone's Claude card draws, decided once so a test can read it. */
 data class ClaudeCardView(
-    val sessionPercent: Int,
-    val weeklyPercent: Int,
+    /** Null (drawn "—") for a window that is over in a [stale] reading; 0 for a window the usage does not have. */
+    val sessionPercent: Int?,
+    val weeklyPercent: Int?,
     val sessionReset: String?,
     val weeklyReset: String?,
     /** The numbers are older than [STALE_CLAUDE_USAGE_MS]: drawn dimmed, with [updatedAgo] beside them. */
@@ -78,8 +93,9 @@ fun claudeCardView(info: AccountInfo?, usage: AccountUsage, now: Long): ClaudeCa
     val current = currentClaudeUsage(usage, now)
     val stale = isClaudeUsageStale(usage.lastFetchedAt, now)
     return ClaudeCardView(
-        sessionPercent = current.session?.let { usagePercent(it.utilization) } ?: 0,
-        weeklyPercent = current.weekly?.let { usagePercent(it.utilization) } ?: 0,
+        // `?.let { … } ?: 0` would turn the null of an over window into 0 too.
+        sessionPercent = if (usage.session == null) 0 else claudeBucketPercent(usage.session!!, now, stale),
+        weeklyPercent = if (usage.weekly == null) 0 else claudeBucketPercent(usage.weekly!!, now, stale),
         sessionReset = formatResetTime(current.session, now),
         weeklyReset = formatResetTime(current.weekly, now),
         stale = stale,

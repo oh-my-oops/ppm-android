@@ -59,6 +59,9 @@ fun isoMillis(iso: String?): Long? {
  * ([LimitBucket.resetsInMinutes], [LimitBucket.resetsInHours]) were counted when the server read the usage and stand
  * still, so a reading hours old would keep announcing the reset it had then (ppm/125). A moment that does not parse
  * falls back to the countdowns, then reads as now, as NaN does there.
+ *
+ * Deliberately not the web's order: the web (TS `formatResetTime`) reads the countdowns first. The app keeps accounts
+ * on screen for hours without a new reading, which the web's page refetch does not, so it takes the moment instead.
  */
 fun formatResetTime(bucket: LimitBucket?, now: Long): String? {
     if (bucket == null) return null

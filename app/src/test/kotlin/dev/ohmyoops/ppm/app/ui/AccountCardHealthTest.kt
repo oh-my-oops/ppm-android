@@ -72,8 +72,9 @@ class AccountCardHealthTest {
 
         composeRule.onNodeWithTag("account-card-cannot-renew-a1", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithTag("account-card-last-read-a1-stale", useUnmergedTree = true).assertIsDisplayed()
-        // The 5-hour window reset at 18:10 the evening before, so no countdown is shown for it.
+        // The 5-hour window reset at 18:10 the evening before, so no countdown is shown for it, and no number is known: a dash.
         assertFalse(shown("account-card-last-read-a1-fresh"))
+        composeRule.onNodeWithText("—", useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test

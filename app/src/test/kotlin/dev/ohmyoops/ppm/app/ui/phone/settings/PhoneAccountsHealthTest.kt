@@ -1,10 +1,13 @@
 package dev.ohmyoops.ppm.app.ui.phone.settings
 
 import android.app.Application
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ApplicationProvider
 import dev.ohmyoops.ppm.app.AppModel
 import dev.ohmyoops.ppm.app.withComposeActivity
@@ -96,6 +99,9 @@ class PhoneAccountsHealthTest {
         composeRule.waitUntil(5_000) { shown("phone-account-note-acc-stuck") }
         composeRule.onNodeWithTag("phone-account-note-acc-stuck").assertTextContains("Can't renew the token", substring = true)
         composeRule.onNodeWithTag("phone-account-stale-acc-stuck").assertTextContains("Updated 18h", substring = true)
+        // The 5-hour window ended 15 hours ago and nothing has been read since: a dash, not 0 %.
+        composeRule.onNodeWithText("—", useUnmergedTree = true).assertIsDisplayed()
+        assertFalse(composeRule.onAllNodesWithText("0%", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
         // Not proven to need a sign-in: the toggle stays, there is no Sign in button.
         assertTrue(shown("phone-account-toggle-acc-stuck"))
         assertFalse(shown("phone-account-signin-acc-stuck"))
