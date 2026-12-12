@@ -4,6 +4,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.unit.dp
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -23,6 +31,7 @@ import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import java.time.Instant
 
 /**
@@ -31,6 +40,7 @@ import java.time.Instant
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w800dp-h1280dp")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class AccountCardHealthTest {
     private val composeRule = createComposeRule()
 
@@ -82,6 +92,41 @@ class AccountCardHealthTest {
         show(entry("2026-12-12T09:35:00Z", "2026-12-12T12:00:00Z"), info(expiresAt = now / 1000 + 3_600, reauth = true))
 
         composeRule.onNodeWithText("Sign in again").assertIsDisplayed()
+    }
+
+    @Test
+    fun `in a narrow card with a long name the chips stay on one line and the name is cut`() {
+        val long = "developers.operations@nxsys-example.technology"
+        composeRule.setContent {
+            PpmThemeProvider(theme = BuiltInThemes.auroraDark, mobile = false) {
+                Column(Modifier.width(220.dp)) {
+                    AccountCard(
+                        entry = entry("2026-12-12T09:35:00Z", "2026-12-12T12:00:00Z").copy(accountLabel = long),
+                        isActive = true,
+                        accountInfo = info(expiresAt = now / 1000 - 3_600, refresh = false),
+                        layout = AccountCardLayout.Grid,
+                        now = now,
+                    )
+                }
+            }
+        }
+        val lines = mutableListOf<Int>()
+        fun walk(node: androidx.compose.ui.semantics.SemanticsNode) {
+            val layouts = mutableListOf<TextLayoutResult>()
+            node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(layouts)
+            for (l in layouts) {
+                val text = l.layoutInput.text.text
+                if (text == "Active" || text == "Expired") lines += l.lineCount
+                if (text == long) {
+                    assertEquals(1, l.lineCount)
+                    assertTrue("name lines=${l.lineCount} size=${l.size} constraints=${l.layoutInput.constraints} overflowW=${l.didOverflowWidth}", l.isLineEllipsized(0))
+                }
+            }
+            node.children.forEach(::walk)
+        }
+        composeRule.onRoot(useUnmergedTree = true).fetchSemanticsNode().let(::walk)
+        // Both chips ("Active" and, for the lapsed login, "Expired") were laid out, each on a single line.
+        assertEquals(listOf(1, 1), lines)
     }
 
     @Test

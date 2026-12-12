@@ -208,17 +208,17 @@ fun AccountCard(
             val badge = ppmText(10f, FontWeight.Medium, lineHeight = 15f)
             // `AccountHint`s with nothing to do: `cursor-help`, for the tooltip behind them.
             val hint = Modifier.pointerHoverIcon(WebCursor.Help)
-            if (isActive) BasicText("Active", hint, style = badge.copy(color = tokens.accent.color))
+            if (isActive) BasicText("Active", hint, style = badge.copy(color = tokens.accent.color), maxLines = 1, softWrap = false)
             if (onSelect != null && !isActive) UseButton(selecting, refused = refusedReason != null) { onSelect(entry.accountId) }
             if (isExpired) {
                 ReauthChip("Expired", onReauth?.let { { it(entry.accountId) } })
             } else if (needsReauth) {
                 ReauthChip("Sign in again", onReauth?.let { { it(entry.accountId) } })
             }
-            if (!entry.isOAuth && !isExpired) BasicText("API key", hint, style = ppmText(10f, lineHeight = 15f).copy(color = tokens.text3.color))
+            if (!entry.isOAuth && !isExpired) BasicText("API key", hint, style = ppmText(10f, lineHeight = 15f).copy(color = tokens.text3.color), maxLines = 1, softWrap = false)
             planLabel?.let {
                 // `uppercase tracking-wide`: 0.025em.
-                BasicText(it.uppercase(), hint, style = ppmText(10f, lineHeight = 15f).copy(color = tokens.text3.color, letterSpacing = 0.25.sp))
+                BasicText(it.uppercase(), hint, style = ppmText(10f, lineHeight = 15f).copy(color = tokens.text3.color, letterSpacing = 0.25.sp), maxLines = 1, softWrap = false)
             }
             // `flex items-center gap-0.5 shrink-0`, there even when empty, so its gap still counts.
             Box {

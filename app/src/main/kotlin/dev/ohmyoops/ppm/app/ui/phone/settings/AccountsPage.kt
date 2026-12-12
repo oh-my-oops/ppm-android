@@ -811,8 +811,11 @@ private fun PhoneAccountCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
+                    // The status chip keeps its own width and the name takes what is left, cut with "…": a long
+                    // email once squeezed "Active" into three lines.
                     BasicText(
                         text = card.label,
+                        modifier = Modifier.weight(1f, fill = false),
                         style = ppmText(14f, FontWeight.SemiBold).copy(color = tokens.text.color),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -833,11 +836,14 @@ private fun PhoneAccountCard(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(999.dp))
                                 .background(badgeColor.opacity(0.14).color)
-                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                                .testTag("phone-account-badge-${card.id}"),
                         ) {
                             BasicText(
                                 text = badgeText,
                                 style = ppmText(10f, FontWeight.SemiBold).copy(color = badgeColor.color),
+                                maxLines = 1,
+                                softWrap = false,
                             )
                         }
                     }
