@@ -47,7 +47,7 @@ class UsageTest {
     }
 
     @Test
-    fun `resets in reads minutes, then hours, then the moment, and shows the largest units`() {
+    fun `resets in reads the moment, then minutes, then hours, and shows the largest units`() {
         assertEquals("2h 10m", formatResetTime(bucket(0.1, minutes = 130), now))
         assertEquals("1d 2h", formatResetTime(bucket(0.1, minutes = 1560), now))
         assertEquals("3d", formatResetTime(bucket(0.1, minutes = 4320), now))

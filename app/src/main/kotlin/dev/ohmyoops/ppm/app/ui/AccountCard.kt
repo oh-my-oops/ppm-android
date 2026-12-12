@@ -84,9 +84,12 @@ import dev.ohmyoops.ppm.protocol.AccountUsageEntry
 import dev.ohmyoops.ppm.protocol.LimitBucket
 import dev.ohmyoops.ppm.state.DailyGuardState
 import dev.ohmyoops.ppm.state.UsageTone
+import dev.ohmyoops.ppm.state.claudeTokenNote
+import dev.ohmyoops.ppm.state.currentClaudeUsage
 import dev.ohmyoops.ppm.state.formatExpiry
 import dev.ohmyoops.ppm.state.formatLastUpdated
 import dev.ohmyoops.ppm.state.formatResetTime
+import dev.ohmyoops.ppm.state.isClaudeUsageStale
 import dev.ohmyoops.ppm.state.isExpired
 import dev.ohmyoops.ppm.state.isoMillis
 import dev.ohmyoops.ppm.state.scopedBucketLabel
@@ -143,7 +146,10 @@ fun AccountCard(
     now: Long = System.currentTimeMillis(),
 ) {
     val tokens = LocalPpmTokens.current
-    val usage = entry.usage
+    // A window whose reset has passed has restarted (ppm/125); the numbers of one read long ago are dimmed.
+    val usage = currentClaudeUsage(entry.usage, now)
+    val readLongAgo = isClaudeUsageStale(usage.lastFetchedAt, now)
+    val cannotRenew = claudeTokenNote(accountInfo, now)?.takeIf { !it.needsSignIn }
     val status = accountInfo?.status ?: entry.accountStatus
     val isExpired = accountInfo?.isExpired(now) == true
     val ts = tokenStatus(accountInfo, now)
@@ -225,7 +231,7 @@ fun AccountCard(
             }
         }
         if (usage.hasBuckets) {
-            Column(gap, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(gap.alpha(if (readLongAgo) 0.5f else 1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 AccountBucketRow("5-Hour Session", usage.session, now)
                 AccountBucketRow("Weekly", usage.weekly, now)
                 AccountBucketRow("Weekly (Opus)", usage.weeklyOpus, now)
@@ -251,7 +257,7 @@ fun AccountCard(
         ) {
             val fact = ppmText(10f, lineHeight = 15f)
             usage.lastFetchedAt?.let(::isoMillis)?.let { read ->
-                val stale = staleUsageHint != null
+                val stale = staleUsageHint != null || readLongAgo
                 FooterFact(
                     ProductIcon.RefreshCw,
                     formatLastUpdated(read, now).orEmpty(),
@@ -263,7 +269,9 @@ fun AccountCard(
             if (grantExpiresAtMs != null && !needsReauth) {
                 FooterFact(ProductIcon.KeyRound, "sign-in ${formatExpiry(grantExpiresAtMs, now)}", if (grantEndingSoon) tokens.warning else tokens.text3, fact)
             }
-            if (showTokenStatus) BasicText("© ${ts.label}", Modifier.pointerHoverIcon(WebCursor.Help), style = fact.copy(color = tokens.tone(ts.tone).color))
+            if (cannotRenew != null) {
+                BasicText(cannotRenew.text, Modifier.testTag("account-card-cannot-renew-${entry.accountId}"), style = fact.copy(color = tokens.warning.color))
+            } else if (showTokenStatus) BasicText("© ${ts.label}", Modifier.pointerHoverIcon(WebCursor.Help), style = fact.copy(color = tokens.tone(ts.tone).color))
         }
     }
 }
