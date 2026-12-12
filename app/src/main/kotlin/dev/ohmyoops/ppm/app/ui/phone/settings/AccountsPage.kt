@@ -13,6 +13,13 @@ import dev.ohmyoops.ppm.protocol.ClaudeLimitResets
 import dev.ohmyoops.ppm.state.CodexCredit
 import dev.ohmyoops.ppm.state.claudeResetResultMessage
 import dev.ohmyoops.ppm.state.resetCreditOutcome
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.rotate
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -103,6 +110,25 @@ import dev.ohmyoops.ppm.state.usagePercent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
+/** A click spins the icon at least this long, as the web's `MIN_REFRESH_SPIN_MS` does. */
+internal const val MIN_REFRESH_SPIN_MS = 400L
+
+/** The refresh icon while it waits for Anthropic's numbers; the tag is what tests (and TalkBack's tree) find it by. */
+@Composable
+private fun SpinningRefreshIcon() {
+    val spin = rememberInfiniteTransition(label = "accountsRefreshSpin")
+    val angle by spin.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing)),
+        label = "accountsRefreshSpinAngle",
+    )
+    PpmIcon(
+        ProductIcon.RefreshCw, 18.dp, LocalPpmTokens.current.text2.color,
+        Modifier.rotate(angle).testTag("phone-accounts-refresh-spinning"),
+    )
+}
+
 data class PhoneUsageMeterItem(
     val label: String,
     val percent: Int,
@@ -155,6 +181,8 @@ fun PhoneAccountsPage(
     var codexCards by remember { mutableStateOf<List<PhoneAccountCardData>>(emptyList()) }
     var antigravityCards by remember { mutableStateOf<List<PhoneAccountCardData>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
+    // The refresh button asked Anthropic and the numbers have not landed (or not been on screen for MIN_REFRESH_SPIN_MS).
+    var refreshing by remember { mutableStateOf(false) }
     var statusMsg by remember { mutableStateOf<String?>(null) }
     var isError by remember { mutableStateOf(false) }
 
@@ -164,13 +192,13 @@ fun PhoneAccountsPage(
     var codexBrowserFlow by remember { mutableStateOf<CodexBrowserLoginFlow?>(null) }
     var antigravityFlow by remember { mutableStateOf<AntigravityLoginFlow?>(null) }
 
-    suspend fun reloadAll() {
+    suspend fun reloadAll(refresh: Boolean = false) {
         val client = api ?: return
         loading = true
         try {
             val now = System.currentTimeMillis()
             val accs = runCatching { client.accounts() }.getOrDefault(emptyList())
-            val usages = runCatching { client.accountUsages() }.getOrDefault(emptyList())
+            val usages = runCatching { client.accountUsages(refresh = refresh) }.getOrDefault(emptyList())
             val activeId = runCatching { client.activeAccount()?.id }.getOrNull()
             val infoById = accs.associateBy { it.id }
             claudeCards = usages.map { entry ->
@@ -277,13 +305,26 @@ fun PhoneAccountsPage(
                         .size(48.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .ppmClickable(
+                            enabled = !refreshing,
                             onClickLabel = "Refresh accounts",
-                            onClick = { scope.launch { reloadAll() } },
+                            onClick = {
+                                refreshing = true
+                                scope.launch {
+                                    val clicked = System.currentTimeMillis()
+                                    try {
+                                        reloadAll(refresh = true)
+                                        // An answer that comes at once (a refresh inside 30 s of the last) still shows it happened.
+                                        delay((clicked + MIN_REFRESH_SPIN_MS - System.currentTimeMillis()).coerceAtLeast(0))
+                                    } finally {
+                                        refreshing = false
+                                    }
+                                }
+                            },
                         )
                         .testTag("phone-accounts-refresh"),
                     contentAlignment = Alignment.Center,
                 ) {
-                    PpmIcon(ProductIcon.RefreshCw, 18.dp, LocalPpmTokens.current.text2.color)
+                    if (refreshing) SpinningRefreshIcon() else PpmIcon(ProductIcon.RefreshCw, 18.dp, LocalPpmTokens.current.text2.color)
                 }
             },
         )

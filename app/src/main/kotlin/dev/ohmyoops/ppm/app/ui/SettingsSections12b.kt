@@ -409,12 +409,12 @@ private fun ClaudeAccountsPane(model: AppModel, focus: AccountFocusRequest? = nu
     var historyAccount by remember { mutableStateOf<AccountInfo?>(null) }
     var historyPoints by remember { mutableStateOf<List<UsageSnapshotPoint>>(emptyList()) }
 
-    suspend fun reload() {
+    suspend fun reload(refresh: Boolean = false) {
         val client = api ?: return
         loading = true
         try {
             accounts = client.accounts()
-            usages = client.accountUsages()
+            usages = client.accountUsages(refresh = refresh)
             activeId = client.activeAccount()?.id
             rotation = parseAccountRotationSettings(client.accountsGetSettings())
         } catch (t: Throwable) {
@@ -484,7 +484,7 @@ private fun ClaudeAccountsPane(model: AppModel, focus: AccountFocusRequest? = nu
             SettingsButton(
                 label = if (loading) "Refreshing…" else "Refresh",
                 enabled = api != null && !loading,
-                onClick = { scope.launch { reload() } },
+                onClick = { scope.launch { reload(refresh = true) } },
             )
         }
 

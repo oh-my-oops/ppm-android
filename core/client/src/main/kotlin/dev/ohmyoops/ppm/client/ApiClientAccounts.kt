@@ -40,9 +40,14 @@ suspend fun ApiClient.accounts(): List<AccountInfo> = call("GET", "/api/accounts
 /** `GET /api/accounts/active`: the account the rotation would pick next, if any. */
 suspend fun ApiClient.activeAccount(): AccountInfo? = AccountInfo.from(call("GET", "/api/accounts/active"))
 
-/** `GET /api/accounts/usage`: every Claude account's windows. */
-suspend fun ApiClient.accountUsages(): List<AccountUsageEntry> =
-    call("GET", "/api/accounts/usage").array.orEmpty().mapNotNull(AccountUsageEntry::from)
+/**
+ * `GET /api/accounts/usage`: every Claude account's windows. [refresh] (the refresh button, as the web's
+ * `getAllAccountUsages({ refresh })`) has the server ask Anthropic for every account first, which can take seconds;
+ * without it the server answers the readings it already holds.
+ */
+suspend fun ApiClient.accountUsages(refresh: Boolean = false): List<AccountUsageEntry> =
+    call("GET", "/api/accounts/usage", query = if (refresh) listOf("refresh" to "1") else emptyList()).array.orEmpty()
+        .mapNotNull(AccountUsageEntry::from)
 
 /**
  * `PATCH /api/accounts/:id {status}`: switches a Claude account on or off. Switching one back on
