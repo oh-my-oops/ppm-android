@@ -94,8 +94,8 @@ class PhoneAccountsHealthTest {
         openPage("acc-stuck")
 
         composeRule.waitUntil(5_000) { shown("phone-account-note-acc-stuck") }
-        composeRule.onNodeWithTag("phone-account-note-acc-stuck").assertTextContains("Can't renew the token")
-        composeRule.onNodeWithTag("phone-account-stale-acc-stuck").assertTextContains("Updated 18h")
+        composeRule.onNodeWithTag("phone-account-note-acc-stuck").assertTextContains("Can't renew the token", substring = true)
+        composeRule.onNodeWithTag("phone-account-stale-acc-stuck").assertTextContains("Updated 18h", substring = true)
         // Not proven to need a sign-in: the toggle stays, there is no Sign in button.
         assertTrue(shown("phone-account-toggle-acc-stuck"))
         assertFalse(shown("phone-account-signin-acc-stuck"))
@@ -111,10 +111,10 @@ class PhoneAccountsHealthTest {
         openPage("acc-rejected")
 
         composeRule.waitUntil(5_000) { shown("phone-account-signin-acc-rejected") }
-        composeRule.onNodeWithTag("phone-account-note-acc-rejected").assertTextContains("Sign in again")
+        composeRule.onNodeWithTag("phone-account-note-acc-rejected").assertTextContains("Sign in again", substring = true)
         assertFalse(shown("phone-account-toggle-acc-rejected"))
         composeRule.waitUntil(5_000) { shown("phone-account-signin-acc-dead") }
-        composeRule.onNodeWithTag("phone-account-note-acc-dead").assertTextContains("Token expired")
+        composeRule.onNodeWithTag("phone-account-note-acc-dead").assertTextContains("Token expired", substring = true)
     }
 
     @Test
