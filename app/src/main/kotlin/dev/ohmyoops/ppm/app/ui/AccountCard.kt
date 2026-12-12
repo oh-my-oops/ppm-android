@@ -84,9 +84,13 @@ import dev.ohmyoops.ppm.protocol.AccountUsageEntry
 import dev.ohmyoops.ppm.protocol.LimitBucket
 import dev.ohmyoops.ppm.state.DailyGuardState
 import dev.ohmyoops.ppm.state.UsageTone
+import dev.ohmyoops.ppm.state.claudeTokenNote
+import dev.ohmyoops.ppm.state.currentClaudeUsage
+import dev.ohmyoops.ppm.state.isWindowOver
 import dev.ohmyoops.ppm.state.formatExpiry
 import dev.ohmyoops.ppm.state.formatLastUpdated
 import dev.ohmyoops.ppm.state.formatResetTime
+import dev.ohmyoops.ppm.state.isClaudeUsageStale
 import dev.ohmyoops.ppm.state.isExpired
 import dev.ohmyoops.ppm.state.isoMillis
 import dev.ohmyoops.ppm.state.scopedBucketLabel
@@ -143,7 +147,10 @@ fun AccountCard(
     now: Long = System.currentTimeMillis(),
 ) {
     val tokens = LocalPpmTokens.current
-    val usage = entry.usage
+    // A window whose reset has passed has restarted (ppm/125); the numbers of one read long ago are dimmed.
+    val usage = currentClaudeUsage(entry.usage, now)
+    val readLongAgo = isClaudeUsageStale(usage.lastFetchedAt, now)
+    val cannotRenew = claudeTokenNote(accountInfo, now)?.takeIf { !it.needsSignIn }
     val status = accountInfo?.status ?: entry.accountStatus
     val isExpired = accountInfo?.isExpired(now) == true
     val ts = tokenStatus(accountInfo, now)
@@ -201,17 +208,17 @@ fun AccountCard(
             val badge = ppmText(10f, FontWeight.Medium, lineHeight = 15f)
             // `AccountHint`s with nothing to do: `cursor-help`, for the tooltip behind them.
             val hint = Modifier.pointerHoverIcon(WebCursor.Help)
-            if (isActive) BasicText("Active", hint, style = badge.copy(color = tokens.accent.color))
+            if (isActive) BasicText("Active", hint, style = badge.copy(color = tokens.accent.color), maxLines = 1, softWrap = false)
             if (onSelect != null && !isActive) UseButton(selecting, refused = refusedReason != null) { onSelect(entry.accountId) }
             if (isExpired) {
                 ReauthChip("Expired", onReauth?.let { { it(entry.accountId) } })
             } else if (needsReauth) {
                 ReauthChip("Sign in again", onReauth?.let { { it(entry.accountId) } })
             }
-            if (!entry.isOAuth && !isExpired) BasicText("API key", hint, style = ppmText(10f, lineHeight = 15f).copy(color = tokens.text3.color))
+            if (!entry.isOAuth && !isExpired) BasicText("API key", hint, style = ppmText(10f, lineHeight = 15f).copy(color = tokens.text3.color), maxLines = 1, softWrap = false)
             planLabel?.let {
                 // `uppercase tracking-wide`: 0.025em.
-                BasicText(it.uppercase(), hint, style = ppmText(10f, lineHeight = 15f).copy(color = tokens.text3.color, letterSpacing = 0.25.sp))
+                BasicText(it.uppercase(), hint, style = ppmText(10f, lineHeight = 15f).copy(color = tokens.text3.color, letterSpacing = 0.25.sp), maxLines = 1, softWrap = false)
             }
             // `flex items-center gap-0.5 shrink-0`, there even when empty, so its gap still counts.
             Box {
@@ -225,12 +232,17 @@ fun AccountCard(
             }
         }
         if (usage.hasBuckets) {
-            Column(gap, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                AccountBucketRow("5-Hour Session", usage.session, now)
-                AccountBucketRow("Weekly", usage.weekly, now)
-                AccountBucketRow("Weekly (Opus)", usage.weeklyOpus, now)
-                AccountBucketRow("Weekly (Sonnet)", usage.weeklySonnet, now)
-                for (scoped in usage.weeklyScoped) AccountBucketRow(scopedBucketLabel(scoped.label), scoped, now)
+            Column(gap.alpha(if (readLongAgo) 0.5f else 1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                // `usage` has its over windows already reset to 0; the raw reading still knows which were over.
+                val raw = entry.usage
+                fun unknown(bucket: LimitBucket?) = readLongAgo && bucket != null && isWindowOver(bucket, now)
+                AccountBucketRow("5-Hour Session", usage.session, now, unknown(raw.session))
+                AccountBucketRow("Weekly", usage.weekly, now, unknown(raw.weekly))
+                AccountBucketRow("Weekly (Opus)", usage.weeklyOpus, now, unknown(raw.weeklyOpus))
+                AccountBucketRow("Weekly (Sonnet)", usage.weeklySonnet, now, unknown(raw.weeklySonnet))
+                usage.weeklyScoped.forEachIndexed { i, scoped ->
+                    AccountBucketRow(scopedBucketLabel(scoped.label), scoped, now, unknown(raw.weeklyScoped.getOrNull(i)))
+                }
             }
         } else {
             BasicText(
@@ -251,7 +263,7 @@ fun AccountCard(
         ) {
             val fact = ppmText(10f, lineHeight = 15f)
             usage.lastFetchedAt?.let(::isoMillis)?.let { read ->
-                val stale = staleUsageHint != null
+                val stale = staleUsageHint != null || readLongAgo
                 FooterFact(
                     ProductIcon.RefreshCw,
                     formatLastUpdated(read, now).orEmpty(),
@@ -263,7 +275,9 @@ fun AccountCard(
             if (grantExpiresAtMs != null && !needsReauth) {
                 FooterFact(ProductIcon.KeyRound, "sign-in ${formatExpiry(grantExpiresAtMs, now)}", if (grantEndingSoon) tokens.warning else tokens.text3, fact)
             }
-            if (showTokenStatus) BasicText("© ${ts.label}", Modifier.pointerHoverIcon(WebCursor.Help), style = fact.copy(color = tokens.tone(ts.tone).color))
+            if (cannotRenew != null) {
+                BasicText(cannotRenew.text, Modifier.testTag("account-card-cannot-renew-${entry.accountId}"), style = fact.copy(color = tokens.warning.color))
+            } else if (showTokenStatus) BasicText("© ${ts.label}", Modifier.pointerHoverIcon(WebCursor.Help), style = fact.copy(color = tokens.tone(ts.tone).color))
         }
     }
 }
@@ -652,9 +666,10 @@ private fun BarTrack(pct: Int?, color: Rgba, modifier: Modifier) {
 
 /** A Claude window as a usage bar (`AccountBucketRow`); nothing when the window is absent. */
 @Composable
-fun AccountBucketRow(label: String, bucket: LimitBucket?, now: Long) {
+fun AccountBucketRow(label: String, bucket: LimitBucket?, now: Long, unknown: Boolean = false) {
     bucket ?: return
-    AccountUsageBar(label, usagePercent(bucket.utilization), formatResetTime(bucket, now))
+    // [unknown]: the window is over and the reading is stale, so no number is known for it: "—", not 0 % (ppm/125).
+    AccountUsageBar(label, if (unknown) null else usagePercent(bucket.utilization), formatResetTime(bucket, now))
 }
 
 /** Tailwind's `shadow-sm` under a switch's track, and `shadow-lg` under its thumb (and a dialog). */

@@ -55,17 +55,22 @@ fun isoMillis(iso: String?): Long? {
 
 /**
  * "Resets in" for a bucket (`formatResetTime`), from whichever of the three shapes the server
- * sent; null when it carries none. A time that does not parse reads as now, as NaN does there.
+ * sent; null when it carries none. The moment ([LimitBucket.resetsAt]) is read first, because the countdowns
+ * ([LimitBucket.resetsInMinutes], [LimitBucket.resetsInHours]) were counted when the server read the usage and stand
+ * still, so a reading hours old would keep announcing the reset it had then (ppm/125). A moment that does not parse
+ * falls back to the countdowns, then reads as now, as NaN does there.
+ *
+ * Deliberately not the web's order: the web (TS `formatResetTime`) reads the countdowns first. The app keeps accounts
+ * on screen for hours without a new reading, which the web's page refetch does not, so it takes the moment instead.
  */
 fun formatResetTime(bucket: LimitBucket?, now: Long): String? {
     if (bucket == null) return null
+    val moment = isoMillis(bucket.resetsAt)
     val totalMins: Long = when {
+        moment != null -> if (moment > now) ceil((moment - now) / 60_000.0).toLong() else 0
         bucket.resetsInMinutes != null -> bucket.resetsInMinutes!!
         bucket.resetsInHours != null -> floor(bucket.resetsInHours!! * 60 + 0.5).toLong()
-        bucket.resetsAt.isNotEmpty() -> {
-            val diff = isoMillis(bucket.resetsAt)?.let { it - now }
-            if (diff != null && diff > 0) ceil(diff / 60_000.0).toLong() else 0
-        }
+        bucket.resetsAt.isNotEmpty() -> 0
         else -> return null
     }
     if (totalMins <= 0) return "now"

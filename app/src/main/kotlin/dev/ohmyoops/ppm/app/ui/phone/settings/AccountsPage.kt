@@ -18,6 +18,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.rotate
 import kotlinx.coroutines.delay
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -95,6 +96,7 @@ import dev.ohmyoops.ppm.protocol.AntigravityAccount
 import dev.ohmyoops.ppm.protocol.UsageInfo
 import dev.ohmyoops.ppm.protocol.array
 import dev.ohmyoops.ppm.protocol.get
+import dev.ohmyoops.ppm.state.claudeCardView
 import dev.ohmyoops.ppm.state.codexPlanLabel
 import dev.ohmyoops.ppm.state.currentAntigravityUsage
 import dev.ohmyoops.ppm.state.formatResetTime
@@ -131,7 +133,8 @@ private fun SpinningRefreshIcon() {
 
 data class PhoneUsageMeterItem(
     val label: String,
-    val percent: Int,
+    /** Null is drawn "—": a window that is over, in a reading nothing has renewed (ppm/125). */
+    val percent: Int?,
     val resetHint: String? = null,
 )
 
@@ -151,6 +154,11 @@ data class PhoneAccountCardData(
     val limitResets: ClaudeLimitResets? = null,
     /** A Codex account's quota, which says what free resets it holds and whether a limit is reached. */
     val codexUsage: UsageInfo? = null,
+    /** What is wrong with the account's login, when something is (a rejected or unrenewable token). */
+    val tokenNote: String? = null,
+    /** The meters' numbers were read long ago and are drawn dimmed; [usageUpdated] says how long ago ("18h 29m ago"). */
+    val usageStale: Boolean = false,
+    val usageUpdated: String? = null,
 ) {
     val isEnabled: Boolean
         get() = status != "disabled"
@@ -203,10 +211,7 @@ fun PhoneAccountsPage(
             val infoById = accs.associateBy { it.id }
             claudeCards = usages.map { entry ->
                 val info = infoById[entry.accountId]
-                val sPct = entry.usage.session?.let { usagePercent(it.utilization) } ?: 0
-                val wPct = entry.usage.weekly?.let { usagePercent(it.utilization) } ?: 0
-                val sReset = formatResetTime(entry.usage.session, now)
-                val wReset = formatResetTime(entry.usage.weekly, now)
+                val view = claudeCardView(info, entry.usage, now)
                 PhoneAccountCardData(
                     id = entry.accountId,
                     provider = "claude",
@@ -215,13 +220,17 @@ fun PhoneAccountsPage(
                     planLabel = if (entry.isOAuth) "Claude Max / Pro" else "API Key",
                     status = entry.accountStatus,
                     isActive = entry.accountId == activeId,
-                    needsSignIn = entry.accountStatus == "expired" || entry.accountStatus == "error",
+                    needsSignIn = entry.accountStatus == "expired" || entry.accountStatus == "error" ||
+                        view.tokenNote?.needsSignIn == true,
                     renameCurrent = entry.accountLabel.orEmpty(),
                     limitResets = entry.usage.limitResets,
                     meters = listOf(
-                        PhoneUsageMeterItem("5-hour session", sPct, sReset),
-                        PhoneUsageMeterItem("7-day weekly", wPct, wReset),
+                        PhoneUsageMeterItem("5-hour session", view.sessionPercent, view.sessionReset),
+                        PhoneUsageMeterItem("7-day weekly", view.weeklyPercent, view.weeklyReset),
                     ),
+                    tokenNote = view.tokenNote?.text,
+                    usageStale = view.stale,
+                    usageUpdated = view.updatedAgo,
                 )
             }
 
@@ -802,8 +811,11 @@ private fun PhoneAccountCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
+                    // The status chip keeps its own width and the name takes what is left, cut with "…": a long
+                    // email once squeezed "Active" into three lines.
                     BasicText(
                         text = card.label,
+                        modifier = Modifier.weight(1f, fill = false),
                         style = ppmText(14f, FontWeight.SemiBold).copy(color = tokens.text.color),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -824,11 +836,14 @@ private fun PhoneAccountCard(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(999.dp))
                                 .background(badgeColor.opacity(0.14).color)
-                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                                .testTag("phone-account-badge-${card.id}"),
                         ) {
                             BasicText(
                                 text = badgeText,
                                 style = ppmText(10f, FontWeight.SemiBold).copy(color = badgeColor.color),
+                                maxLines = 1,
+                                softWrap = false,
                             )
                         }
                     }
@@ -879,11 +894,30 @@ private fun PhoneAccountCard(
             }
         }
 
-        // Stacked vertical usage meters
+        // What is wrong with the login: said once, above the numbers it makes untrustworthy.
+        if (card.tokenNote != null) {
+            BasicText(
+                text = card.tokenNote,
+                style = ppmText(11f, FontWeight.Medium).copy(color = tokens.warning.color),
+                modifier = Modifier.testTag("phone-account-note-${card.id}"),
+            )
+        }
+
+        // Stacked vertical usage meters. Numbers read long ago are dimmed, and say how long ago.
         if (card.meters.isNotEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (card.usageStale && card.usageUpdated != null) {
+                BasicText(
+                    text = "Updated ${card.usageUpdated}",
+                    style = ppmText(11f).copy(color = tokens.warning.color),
+                    modifier = Modifier.testTag("phone-account-stale-${card.id}"),
+                )
+            }
+            Column(
+                modifier = Modifier.alpha(if (card.usageStale) 0.5f else 1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 for (meter in card.meters) {
-                    val clamped = meter.percent.coerceIn(0, 100)
+                    val clamped = (meter.percent ?: 0).coerceIn(0, 100)
                     val barColor = when {
                         clamped >= 90 -> tokens.error.color
                         clamped >= 75 -> tokens.warning.color
@@ -900,7 +934,7 @@ private fun PhoneAccountCard(
                                 style = ppmText(11f, FontWeight.Medium).copy(color = tokens.text2.color),
                             )
                             val rightText = buildString {
-                                append("$clamped%")
+                                append(if (meter.percent == null) "—" else "$clamped%")
                                 if (!meter.resetHint.isNullOrBlank()) {
                                     append(" · ")
                                     append(meter.resetHint)
@@ -990,7 +1024,7 @@ private fun PhoneAccountProfileView(
                         for (m in card.meters) {
                             ProfileFieldRow(
                                 label = m.label,
-                                value = "${m.percent}%" + (m.resetHint?.let { " ($it)" } ?: ""),
+                                value = (m.percent?.let { "$it%" } ?: "—") + (m.resetHint?.let { " ($it)" } ?: ""),
                             )
                         }
                     }
