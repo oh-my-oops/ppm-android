@@ -1,5 +1,8 @@
 package dev.ohmyoops.ppm.app.ui.phone.chat
 
+import android.net.Uri
+import dev.ohmyoops.ppm.app.ui.pastesImages
+import dev.ohmyoops.ppm.app.ui.AcceptsKeyboardImages
 import dev.ohmyoops.ppm.app.ui.scrollEdgeFades
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -187,6 +190,8 @@ fun PhoneChatScreen(
     onRemoveAttachment: (String) -> Unit = {},
     /** Null hides Attach (no chat yet to attach to). */
     onOpenAttachSheet: (() -> Unit)? = null,
+    /** Pictures the keyboard or Paste hands the box, to attach; null leaves the box taking text only (no chat yet to attach to). */
+    onPasteImages: ((List<Uri>) -> Unit)? = null,
     voiceRecording: Boolean = false,
     voiceElapsedLabel: String = "0:00",
     /** Null hides the mic (no recogniser on this device). */
@@ -240,6 +245,7 @@ fun PhoneChatScreen(
     transcriptContent: @Composable () -> Unit = {},
 ) {
     val tokens = LocalPpmTokens.current
+    val context = androidx.compose.ui.platform.LocalContext.current
     val needsYouState: NeedsYouState = remember(pendingApproval, atBottom, cardKeyboardFocused) {
         resolveNeedsYouState(
             pendingApproval = pendingApproval,
@@ -523,6 +529,7 @@ fun PhoneChatScreen(
                         }
                     },
                 ) {
+                    AcceptsKeyboardImages(onPasteImages) {
                     PpmTextField(
                         state = composerState,
                         placeholder = placeholder,
@@ -532,12 +539,17 @@ fun PhoneChatScreen(
                             .fillMaxWidth()
                             // Two lines to start (`min-h-12`), room to grow.
                             .heightIn(min = 50.dp, max = 140.dp)
-                            .padding(horizontal = 4.dp, vertical = 4.dp),
+                            .padding(horizontal = 4.dp, vertical = 4.dp)
+                            .let { box ->
+                                if (onPasteImages == null) box
+                                else box.pastesImages(context) { onPasteImages(listOf(it)) }
+                            },
                         style = ppmText(15f, lineHeight = 21f),
                         // A textarea, as the old composer and the web's: long text wraps and the box grows to 140 dp.
                         lineLimits = TextFieldLineLimits.MultiLine(),
                         inputTransformation = composerInputTransformation,
                     )
+                    }
                 }
             }
         }

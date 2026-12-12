@@ -65,6 +65,7 @@ private fun attachmentsDir(context: Context) = File(context.cacheDir, "attachmen
 /** Copies from a run that ended with the files still in the box; none of them can come back. */
 internal fun clearAttachmentCopies(context: Context) {
     attachmentsDir(context).deleteRecursively()
+    File(context.cacheDir, dev.ohmyoops.ppm.app.ui.KEYBOARD_COPIES).deleteRecursively()
 }
 
 /**

@@ -627,6 +627,7 @@ internal fun ComposerField(
         focusQuietly.value = false
     }
     CompositionLocalProvider(LocalTextSelectionColors provides area.selectionColors(selectionColors), textareaClipboard()) {
+      AcceptsKeyboardImages({ uris -> uris.forEach(pasteImage) }) {
         BasicTextField(
             state = tab.draft,
             modifier = modifier
@@ -710,6 +711,7 @@ internal fun ComposerField(
                 ) { field() }
             },
         )
+      }
     }
 }
 

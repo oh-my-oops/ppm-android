@@ -388,6 +388,8 @@ internal fun PhoneChatContent(
                 attachments = phoneDraftAttachments(chatTab?.attachments.orEmpty()),
                 onRemoveAttachment = { id -> chatTab?.let { model.removeAttachment(it, id) } },
                 onOpenAttachSheet = if (chatTab != null) ({ showAttachSheet = true }) else null,
+                // The box pasted into keeps its focus, so the keyboard stays as it was.
+                onPasteImages = chatTab?.let { tab -> { uris -> model.attach(context, tab, uris, raiseKeyboard = false) } },
                 voiceRecording = listening || voiceRecorder != null,
                 voiceElapsedLabel = listeningSince?.let { phoneElapsedLabel(it, voiceNow) } ?: "0:00",
                 onToggleVoiceRecording = toggleMic,

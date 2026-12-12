@@ -9,6 +9,18 @@ import android.net.Uri
 import android.os.Build
 import android.os.Parcelable
 import android.provider.MediaStore
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.platform.InterceptPlatformTextInput
+import androidx.compose.ui.platform.PlatformTextInputInterceptor
+import androidx.compose.ui.platform.PlatformTextInputMethodRequest
+import androidx.compose.ui.platform.PlatformTextInputSession
+import androidx.core.view.inputmethod.EditorInfoCompat
+import androidx.core.view.inputmethod.InputConnectionCompat
+import androidx.core.view.inputmethod.InputContentInfoCompat
+import android.webkit.MimeTypeMap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
@@ -175,6 +187,93 @@ fun Modifier.pastesImages(context: Context, onPaste: (Uri) -> Unit): Modifier {
 }
 
 private object ImagePaste
+
+/**
+ * What the message box tells the keyboard: it takes pictures, so Gboard's clipboard strip, stickers and
+ * GIFs are offered and sent to [onImages] to be attached. It wraps the field's own input session
+ * rather than using `contentReceiver`, which would also make the box a drop target of its own and
+ * keep every drop from [ChatFileDrop].
+ */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+fun AcceptsKeyboardImages(onImages: ((List<Uri>) -> Unit)?, content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    val current by rememberUpdatedState(onImages)
+    val interceptor = remember(context) {
+        KeyboardImageInterceptor(
+            commit = KeyboardImageCommit(prepare = { uri -> keyboardCopy(context, uri) }) { current?.invoke(it) },
+            enabled = { current != null },
+        )
+    }
+    InterceptPlatformTextInput(interceptor, content)
+}
+
+internal val KEYBOARD_IMAGE_TYPES = arrayOf("image/*", "image/png", "image/jpeg", "image/gif", "image/webp")
+
+@OptIn(ExperimentalComposeUiApi::class)
+internal class KeyboardImageInterceptor(
+    private val commit: KeyboardImageCommit,
+    /** False while there is nowhere to attach to (no chat yet): the keyboard is then told nothing. */
+    private val enabled: () -> Boolean = { true },
+) : PlatformTextInputInterceptor {
+    override suspend fun interceptStartInputMethod(request: PlatformTextInputMethodRequest, nextHandler: PlatformTextInputSession): Nothing =
+        nextHandler.startInputMethod(
+            object : PlatformTextInputMethodRequest {
+                override fun createInputConnection(outAttributes: EditorInfo): InputConnection {
+                    val connection = request.createInputConnection(outAttributes)
+                    if (!enabled()) return connection
+                    EditorInfoCompat.setContentMimeTypes(outAttributes, KEYBOARD_IMAGE_TYPES)
+                    return InputConnectionCompat.createWrapper(connection, outAttributes) { info, flags, _ -> commit.commit(info, flags) }
+                }
+            },
+        )
+}
+
+/**
+ * A picture the keyboard commits. Its permission to read is held for the call alone, so [prepare]
+ * copies it before the call returns (null when it cannot be read, and the keyboard is told so);
+ * [onImages] gets the copy. [grant] asks for the permission where the keyboard did not give it.
+ */
+internal class KeyboardImageCommit(
+    private val grant: (InputContentInfoCompat, Int) -> Boolean = ::grantRead,
+    private val prepare: (Uri) -> Uri?,
+    private val onImages: (List<Uri>) -> Unit,
+) {
+    fun commit(info: InputContentInfoCompat, flags: Int): Boolean {
+        val description = info.description
+        if (!(0 until description.mimeTypeCount).any { description.getMimeType(it).startsWith("image/") }) return false
+        if (!grant(info, flags)) return false
+        val copy = try {
+            prepare(info.contentUri)
+        } finally {
+            runCatching { info.releasePermission() }
+        }
+        if (copy == null) return false
+        onImages(listOf(copy))
+        return true
+    }
+}
+
+private fun grantRead(info: InputContentInfoCompat, flags: Int): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1 || flags and InputConnectionCompat.INPUT_CONTENT_GRANT_READ_URI_PERMISSION == 0) return true
+    return runCatching { info.requestPermission() }.isSuccess
+}
+
+/**
+ * A keyboard's picture copied into the cache, named with the extension of its type (the copy has no
+ * content type of its own to be read back by); null when it cannot be read.
+ */
+private fun keyboardCopy(context: Context, uri: Uri): Uri? = runCatching {
+    val resolver = context.contentResolver
+    val extension = resolver.getType(uri)?.let { MimeTypeMap.getSingleton().getExtensionFromMimeType(it) } ?: "png"
+    val dir = File(context.cacheDir, KEYBOARD_COPIES).apply { mkdirs() }
+    val copy = File(dir, java.util.UUID.randomUUID().toString() + "." + extension)
+    (resolver.openInputStream(uri) ?: return null).use { input -> copy.outputStream().use { input.copyTo(it) } }
+    Uri.fromFile(copy)
+}.getOrNull()
+
+/** Where [keyboardCopy] puts its files; [clearAttachmentCopies] empties it. */
+internal const val KEYBOARD_COPIES = "keyboard-images"
 
 /** Whether the clipboard holds a picture, read from its description, which raises no "pasted" notice. */
 fun clipboardHoldsImage(context: Context): Boolean {
