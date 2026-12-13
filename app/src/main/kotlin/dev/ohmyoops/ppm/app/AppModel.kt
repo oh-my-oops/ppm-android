@@ -5145,7 +5145,7 @@ private val MINIMAL_SIDEBAR_SECTIONS = setOf("history", "explorer", "search")
 private val PROJECT_SORT_MODES = setOf("recent", "priority", "name")
 
 /** The web's toast when every window slot is taken. */
-private const val TOO_MANY_WINDOWS = "Too many windows open — close one first"
+internal const val TOO_MANY_WINDOWS = "Too many windows open — close one first"
 
 /** The phone's one full-screen explorer sheet, as [AppModel.openExplorer] answers it (`MOBILE_EXPLORER_WINDOW_ID`). */
 internal const val PHONE_EXPLORER_ID = "phone-explorer"

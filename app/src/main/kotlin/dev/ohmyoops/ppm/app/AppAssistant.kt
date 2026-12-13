@@ -24,6 +24,7 @@ import dev.ohmyoops.ppm.state.assistant.MANAGER_WINDOW_H
 import dev.ohmyoops.ppm.state.assistant.MANAGER_WINDOW_W
 import dev.ohmyoops.ppm.state.assistant.assistantSpawnRect
 import dev.ohmyoops.ppm.state.assistant.branchTakesMain
+import dev.ohmyoops.ppm.state.assistant.detachDockedAssistant
 import dev.ohmyoops.ppm.state.assistant.buildUiSummary
 import dev.ohmyoops.ppm.state.assistant.managerChatTitle
 import dev.ohmyoops.ppm.state.assistant.nextAssistantChatEpoch
@@ -257,6 +258,32 @@ class AppAssistant internal constructor(private val model: AppModel) {
 
     /** Whether the Assistant tab sits in a floating window. */
     fun inWindow(tabId: String): Boolean = model.layout?.panelOf(tabId)?.id?.let(::isWindowPanelId) == true
+
+    /**
+     * Whether the tab is docked in a tablet's grid, where no window titlebar carries the minimize,
+     * maximize and close buttons and the head must (a window has its own; a phone's tab is left by
+     * its own navigation).
+     */
+    fun dockedInGrid(tabId: String): Boolean {
+        val panel = model.layout?.panelOf(tabId)?.id ?: return false
+        return model.wide && model.windows != null && !isWindowPanelId(panel) && panel != DOCK_PANEL_ID
+    }
+
+    /** The docked head's close: the tab closes, as its × in the strip does. */
+    fun closeDocked(tabId: String) = model.closeTab(tabId)
+
+    /** The docked head's minimize: the tab becomes a window put away in the window dock. */
+    fun minimizeDocked(tabId: String) = detachDocked(tabId, WindowVisualState.Minimized)
+
+    /** The docked head's maximize: the tab becomes a maximized window, which its titlebar restores. */
+    fun maximizeDocked(tabId: String) = detachDocked(tabId, WindowVisualState.Maximized)
+
+    private fun detachDocked(tabId: String, visual: WindowVisualState) {
+        val windows = model.windows ?: return
+        model.onWorkspace { store ->
+            if (!detachDockedAssistant(store, windows, tabId, visual)) model.actionError(TOO_MANY_WINDOWS)
+        }
+    }
 
     // ------------------------------------------------------------------------------------------
     // Which session the tab's chat runs (`useAssistantSessionChoice`)

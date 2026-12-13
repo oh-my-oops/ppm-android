@@ -2,7 +2,12 @@ package dev.ohmyoops.ppm.state.assistant
 
 import dev.ohmyoops.ppm.state.windows.Bounds
 import dev.ohmyoops.ppm.state.windows.Rect
+import dev.ohmyoops.ppm.state.windows.WindowStore
+import dev.ohmyoops.ppm.state.windows.WindowVisualState
 import dev.ohmyoops.ppm.state.windows.clampRect
+import dev.ohmyoops.ppm.state.workspace.DOCK_PANEL_ID
+import dev.ohmyoops.ppm.state.workspace.WorkspaceStore
+import dev.ohmyoops.ppm.state.workspace.isWindowPanelId
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -53,3 +58,18 @@ fun assistantReturnOf(metadata: JsonObject?): AssistantReturn? {
 /** The epoch after the one [metadata] carries (`nextAssistantChatEpoch`). */
 fun nextAssistantChatEpoch(metadata: JsonObject?): Int =
     ((metadata?.get("assistantChatEpoch") as? JsonPrimitive)?.content?.toDoubleOrNull()?.toInt() ?: 0) + 1
+
+/**
+ * The head's minimize and maximize for an Assistant tab docked in a grid panel, which has no window
+ * titlebar to carry them: the tab moves into a window that is its home (closing it closes the tab, as
+ * the rail's open does) and takes [visual] — minimized to the window dock, or maximized, from where the
+ * window's own titlebar restores it. False, and nothing changed, when the tab is not in a grid panel or
+ * the window cap is reached.
+ */
+fun detachDockedAssistant(store: WorkspaceStore, windows: WindowStore, tabId: String, visual: WindowVisualState): Boolean {
+    val panelId = store.state.value.panelOf(tabId)?.id ?: return false
+    if (isWindowPanelId(panelId) || panelId == DOCK_PANEL_ID) return false
+    val windowId = store.popOutTab(tabId, panelId, closeTabsOnClose = true, rect = assistantSpawnRect(windows.state.value.bounds)) ?: return false
+    windows.setState(windowId, visual)
+    return true
+}

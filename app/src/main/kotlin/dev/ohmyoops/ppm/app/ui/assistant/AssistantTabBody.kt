@@ -183,6 +183,13 @@ private fun AssistantHead(model: AppModel, store: AssistantStore, view: Assistan
             )
         }
         HeadIconButton(ProductIcon.Settings, "PPM Assistant settings", { model.openSettings("assistant") }, tag = "assistant-settings")
+        if (model.assistant.dockedInGrid(tab.id)) {
+            AssistantWindowButtons(
+                onMinimize = { model.assistant.minimizeDocked(tab.id) },
+                onMaximize = { model.assistant.maximizeDocked(tab.id) },
+                onClose = { model.assistant.closeDocked(tab.id) },
+            )
+        }
     }
     Box(Modifier.fillMaxWidth().height(1.dp).background(tokens.border.color))
 }

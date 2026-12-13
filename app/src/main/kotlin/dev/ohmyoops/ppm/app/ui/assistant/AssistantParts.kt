@@ -171,6 +171,17 @@ fun HeadIconButton(icon: ProductIcon, label: String, onClick: () -> Unit, tag: S
     }
 }
 
+/**
+ * Minimize, maximize and close at the head's end, for an Assistant docked in a tablet's grid where
+ * no window titlebar has them (the order and the glyphs of a window's own caption buttons).
+ */
+@Composable
+fun AssistantWindowButtons(onMinimize: () -> Unit, onMaximize: () -> Unit, onClose: () -> Unit) {
+    HeadIconButton(ProductIcon.Minus, "Minimize Assistant", onMinimize, tag = "assistant-minimize")
+    HeadIconButton(ProductIcon.Maximize, "Maximize Assistant", onMaximize, tag = "assistant-maximize")
+    HeadIconButton(ProductIcon.X, "Close Assistant", onClose, tag = "assistant-close")
+}
+
 /** A row of buttons, spaced as the card's action row spaces them. */
 @Composable
 fun ButtonRow(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
