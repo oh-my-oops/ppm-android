@@ -166,6 +166,7 @@ import dev.ohmyoops.ppm.state.settings.validateAiResourceName
 import dev.ohmyoops.ppm.state.settings.validateMcpConfig
 import dev.ohmyoops.ppm.state.settings.validateMcpName
 import dev.ohmyoops.ppm.state.usagePercent
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -203,6 +204,8 @@ internal fun ToolsSettingsSection(model: AppModel) {
             hideBuiltinCron = loaded.hideBuiltinCron
             sessionCollab = loaded.sessionCollab
             errorMsg = null
+        } catch (e: CancellationException) {
+            throw e
         } catch (t: Throwable) {
             errorMsg = t.message ?: "Failed to load tools settings"
         } finally {
@@ -210,7 +213,10 @@ internal fun ToolsSettingsSection(model: AppModel) {
         }
     }
 
-    LaunchedEffect(api) {
+    // Read again when `ai` changes elsewhere (or this app's own save, announced back without its client id).
+    // The pane is not re-created for it, so the scroll position and in-pane state stay.
+    val liveRevision = model.liveSync.revision(settingsSectionsShown(SettingsCategory.Tools))
+    LaunchedEffect(api, liveRevision) {
         if (api != null) reload() else loading = false
     }
 

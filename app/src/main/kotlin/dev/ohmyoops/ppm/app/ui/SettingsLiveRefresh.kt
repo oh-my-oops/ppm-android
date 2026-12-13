@@ -30,11 +30,12 @@ internal fun settingsLiveRevision(model: AppModel, category: SettingsCategory): 
 /**
  * The categories whose pane reads again by itself when [settingsLiveRevision] moves, keeping what the
  * person is on: AI Provider's provider tab and scroll position (`useSettingsChanged` in the web's
- * `ai-settings-section.tsx` re-reads and keeps the open tab). Re-creating such a pane under the revision
- * sent it back to its first tab at the top after every save, because ppm-rs announces a save without
- * naming the app that made it, so the app takes its own save for another device's.
+ * `ai-settings-section.tsx` re-reads and keeps the open tab), and Tools' scroll position and edit
+ * state. Re-creating such a pane under the revision sent it back to the top (and AI Provider back
+ * to its first tab) after every save, because ppm-rs announces a save without naming the app that
+ * made it, so the app takes its own save for another device's.
  */
-private val SELF_REFRESHING_CATEGORIES = setOf(SettingsCategory.Ai)
+private val SELF_REFRESHING_CATEGORIES = setOf(SettingsCategory.Ai, SettingsCategory.Tools)
 
 /** What a category's pane is re-created under: [settingsLiveRevision], except for the panes that read again themselves. */
 internal fun settingsRemountKey(model: AppModel, category: SettingsCategory): Int =
