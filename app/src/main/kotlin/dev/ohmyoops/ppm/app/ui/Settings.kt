@@ -603,7 +603,7 @@ private fun SettingsPane(model: AppModel, category: SettingsCategory, split: Boo
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 // Changed on another device: the pane reads its values again.
-                key(settingsLiveRevision(model, category)) {
+                key(settingsRemountKey(model, category)) {
                 when (category) {
                     SettingsCategory.General -> GeneralSection(model)
                     SettingsCategory.Appearance -> AppearanceSection(model)

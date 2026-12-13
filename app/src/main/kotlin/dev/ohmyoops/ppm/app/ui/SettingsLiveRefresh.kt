@@ -27,6 +27,19 @@ internal fun settingsLiveRevision(model: AppModel, category: SettingsCategory): 
     model.liveSync.revision(settingsSectionsShown(category)) +
         if (category == SettingsCategory.Extensions) model.liveSync.extensionsRevision else 0
 
-/** The phone's full pages: Storage shows the session trace, which has no tablet category. */
-internal fun phoneSettingsLiveRevision(model: AppModel, category: SettingsCategory?, storage: Boolean): Int =
-    (category?.let { settingsLiveRevision(model, it) } ?: 0) + if (storage) model.liveSync.revision(listOf("session-trace")) else 0
+/**
+ * The categories whose pane reads again by itself when [settingsLiveRevision] moves, keeping what the
+ * person is on: AI Provider's provider tab and scroll position (`useSettingsChanged` in the web's
+ * `ai-settings-section.tsx` re-reads and keeps the open tab). Re-creating such a pane under the revision
+ * sent it back to its first tab at the top after every save, because ppm-rs announces a save without
+ * naming the app that made it, so the app takes its own save for another device's.
+ */
+private val SELF_REFRESHING_CATEGORIES = setOf(SettingsCategory.Ai)
+
+/** What a category's pane is re-created under: [settingsLiveRevision], except for the panes that read again themselves. */
+internal fun settingsRemountKey(model: AppModel, category: SettingsCategory): Int =
+    if (category in SELF_REFRESHING_CATEGORIES) 0 else settingsLiveRevision(model, category)
+
+/** The key of a phone full page (Storage shows the session trace, which has no tablet category). */
+internal fun phoneSettingsRemountKey(model: AppModel, category: SettingsCategory?, storage: Boolean): Int =
+    (category?.let { settingsRemountKey(model, it) } ?: 0) + if (storage) model.liveSync.revision(listOf("session-trace")) else 0

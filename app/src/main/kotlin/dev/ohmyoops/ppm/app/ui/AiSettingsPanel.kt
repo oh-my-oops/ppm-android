@@ -218,11 +218,18 @@ private class AiSettingsState(private val model: AppModel) {
     var probeStatuses by mutableStateOf<List<ProviderProbeStatus>>(emptyList())
     var probing by mutableStateOf(false)
 
+    /**
+     * The first read opens the default provider's tab. A later one (another device, the CLI, or this app's own
+     * save announced back) keeps the tab open, as the web's `useSettingsChanged` does, and bumps [revision] so
+     * the fields show what the server now holds.
+     */
     suspend fun load() {
         try {
             val loaded = api().aiSettings()
+            val reread = settings != null
             settings = loaded
-            activeTab = loaded.defaultProvider.ifEmpty { "claude" }
+            if (activeTab.isEmpty() || activeTab !in loaded.providerTabs) activeTab = loaded.defaultProvider.ifEmpty { "claude" }
+            if (reread) revision++
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -314,7 +321,9 @@ internal fun AiSettingsSection(model: AppModel) {
     val tokens = LocalPpmTokens.current
     val state = remember(model) { AiSettingsState(model) }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(state) { state.load() }
+    // Read again when `ai` changes elsewhere; the pane is not re-created for it, so the tab and the scroll stay.
+    val liveRevision = model.liveSync.revision(settingsSectionsShown(SettingsCategory.Ai))
+    LaunchedEffect(state, liveRevision) { state.load() }
     // A provider keeps its tab once configured, whatever chat can reach now: asked again on each
     // tab, so going back to one shows a retry that has since worked.
     LaunchedEffect(state, state.activeTab) {

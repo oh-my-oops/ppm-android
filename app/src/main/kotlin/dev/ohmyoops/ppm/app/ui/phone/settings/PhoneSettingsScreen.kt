@@ -30,7 +30,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import dev.ohmyoops.ppm.app.ui.phoneSettingsLiveRevision
+import dev.ohmyoops.ppm.app.ui.phoneSettingsRemountKey
 import dev.ohmyoops.ppm.app.AppModel
 import dev.ohmyoops.ppm.app.BuildConfig
 import dev.ohmyoops.ppm.app.ui.MemorySettingsSection
@@ -142,7 +142,7 @@ fun PhoneSettingsScreen(
                 )
             }
 
-            is PhoneSettingsRoute.FullPage -> key(phoneSettingsLiveRevision(model, current.section.category, current.section == PhoneSettingsSection.Storage)) {
+            is PhoneSettingsRoute.FullPage -> key(phoneSettingsRemountKey(model, current.section.category, current.section == PhoneSettingsSection.Storage)) {
                 when (current.section) {
                     PhoneSettingsSection.Accounts -> PhoneAccountsPage(
                         model = model,
@@ -224,7 +224,7 @@ fun PhoneSettingsScreen(
                 }
             }
 
-            is PhoneSettingsRoute.AllSettings -> key(phoneSettingsLiveRevision(model, current.section.category, false)) {
+            is PhoneSettingsRoute.AllSettings -> key(phoneSettingsRemountKey(model, current.section.category, false)) {
                 PhoneHostedSettingsPage(
                     title = current.title,
                     tag = "phone-settings-" + current.section.id + "-all-page",

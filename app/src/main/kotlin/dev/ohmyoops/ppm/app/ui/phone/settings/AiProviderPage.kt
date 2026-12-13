@@ -41,8 +41,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.ohmyoops.ppm.app.AppModel
+import dev.ohmyoops.ppm.app.ui.SettingsCategory
 import dev.ohmyoops.ppm.app.ui.htmlNumberValue
 import dev.ohmyoops.ppm.app.ui.jsParseInt
+import dev.ohmyoops.ppm.app.ui.settingsSectionsShown
 import dev.ohmyoops.ppm.client.aiSettings
 import dev.ohmyoops.ppm.client.probeProvider
 import dev.ohmyoops.ppm.client.providerStatuses
@@ -161,12 +163,17 @@ fun PhoneAiProviderPage(
     var probing by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(api) {
+    // Read again when `ai` changes elsewhere (or this app's own save, announced back without its client id). The
+    // page is not re-created for it, so the provider tab and the scroll position stay where the person left them.
+    val liveRevision = model.liveSync.revision(settingsSectionsShown(SettingsCategory.Ai))
+    var firstReadDone by remember { mutableStateOf(false) }
+    LaunchedEffect(api, liveRevision) {
         val client = api ?: return@LaunchedEffect
         try {
             val loaded = client.aiSettings()
             settings = loaded
-            activeProvider = loaded.defaultProvider.ifEmpty { "claude" }
+            if (!firstReadDone || activeProvider !in loaded.providerTabs) activeProvider = loaded.defaultProvider.ifEmpty { "claude" }
+            firstReadDone = true
             errorMsg = null
         } catch (e: CancellationException) {
             throw e
