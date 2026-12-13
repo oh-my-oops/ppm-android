@@ -485,6 +485,8 @@ internal fun PhoneChatContent(
                                     onReply = if (chatTab.draftLoading || chatTab.editForking) null else chatTab::selectReply,
                                     edits = edits,
                                     bottomFade = true,
+                                    // The phone's footer starts where the list ends (no `-12dp` pull as in `ChatPane`).
+                                    overlappedByFooter = false,
                                 )
                             }
                         }

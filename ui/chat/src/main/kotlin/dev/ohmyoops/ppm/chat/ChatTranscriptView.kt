@@ -473,6 +473,18 @@ private fun TranscriptList(
         val horizPad = with(density) {
             readingColumnHorizontalPadding(paneWidthPx.toDp().value, mobile).dp
         }
+        // Under the last item, the room the floating navigator takes where it lies over the text.
+        val navigatorShown = state.pendingApproval == null && historyView !is HistoryView.Window
+        val navigatorRoom = if (navigatorShown) {
+            navigatorTailClearance(
+                mobile = mobile,
+                alwaysOpen = shouldKeepNavigatorOpen(mobile = mobile, totalMessages = nav.total, hasPendingApproval = false),
+                horizontalPadding = horizPad,
+                overlappedByFooter = overlappedByFooter,
+            )
+        } else {
+            0.dp
+        }
         Box(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
                 TaskTracker(state.tasks)
@@ -515,7 +527,7 @@ private fun TranscriptList(
                         .then(fadeModifier)
                         .cssScrollbar(list),
                     state = list,
-                    contentPadding = PaddingValues(bottom = if (trailing || !bottomFade) 0.dp else 12.dp),
+                    contentPadding = PaddingValues(bottom = maxOf(if (trailing || !bottomFade) 0.dp else 12.dp, navigatorRoom)),
                 ) {
                     // `h-px`: 2.625 px at 2.625x, which pushes every message under it a fraction down.
                     if (hasEarlier) {
@@ -637,14 +649,14 @@ private fun TranscriptList(
                     goBottom = { scope.launch { scroll.toEnd() } },
                     jumps = jumps,
                     alwaysOpen = shouldKeepNavigatorOpen(mobile = mobile, totalMessages = nav.total, hasPendingApproval = false),
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = if (overlappedByFooter) 24.dp else 12.dp),
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = NAVIGATOR_END_PADDING, bottom = navigatorBottomOffset(overlappedByFooter)),
                 )
             }
             waitingApprovalPillLabel(state.pendingApproval, nav.atBottom)?.let { waitingLabel ->
                 WaitingApprovalPill(
                     label = waitingLabel,
                     onClick = { scope.launch { scroll.toEnd() } },
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = if (overlappedByFooter) 24.dp else 12.dp),
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = navigatorBottomOffset(overlappedByFooter)),
                 )
             }
             // Both over the top of the chat, the tracker too; the errors button above the other.
@@ -769,7 +781,7 @@ private class TranscriptScroll(
             if (first == null || info.viewportSize.height <= 0) return@collect
             val last = info.visibleItemsInfo.last()
             // How far the end is below the screen, null while it is past the items on screen.
-            val now = if (last.index == info.totalItemsCount - 1) last.offset + last.size - info.viewportEndOffset else null
+            val now = if (last.index == info.totalItemsCount - 1) last.offset + last.size + info.afterContentPadding - info.viewportEndOffset else null
             val opened = top == null
             // Nothing scrolled, so what moved the end was the content, or the screen, changing size.
             val resized = first.key == top && first.offset == topOffset
@@ -838,13 +850,17 @@ internal fun olderPageDue(firstIndex: Int, firstOffset: Int, averageItem: Float,
 /** `rootMargin: "300% 0px 0px 0px"`. */
 private const val EARLY_SCREENS = 3
 
-/** To the end of the list, [short] px before its last pixel. */
+/**
+ * To the end of the list, [short] px before its last pixel. The end counts the list's bottom padding
+ * (`viewportEndOffset` is the viewport's full height, which the padding is inside of): the room kept
+ * under the last item for the fade and the navigator is the part of the chat the reader scrolls to.
+ */
 private suspend fun LazyListState.scrollToEnd(short: Int) {
     val last = layoutInfo.totalItemsCount - 1
     if (last < 0) return
     if (layoutInfo.visibleItemsInfo.lastOrNull()?.index != last) scrollToItem(last)
     val end = layoutInfo.visibleItemsInfo.lastOrNull()?.takeIf { it.index == last } ?: return
-    val remaining = end.offset + end.size - layoutInfo.viewportEndOffset
+    val remaining = end.offset + end.size + layoutInfo.afterContentPadding - layoutInfo.viewportEndOffset
     if (remaining != short) scrollBy((remaining - short).toFloat())
 }
 
@@ -880,7 +896,7 @@ private fun LazyListState.messageNav(items: List<Int>, density: Density): Messag
     val tops = topsOf(items)
     val info = layoutInfo
     val last = info.visibleItemsInfo.lastOrNull()
-    val toEnd = if (last != null && last.index == info.totalItemsCount - 1) last.offset + last.size - info.viewportEndOffset else Int.MAX_VALUE
+    val toEnd = if (last != null && last.index == info.totalItemsCount - 1) last.offset + last.size + info.afterContentPadding - info.viewportEndOffset else Int.MAX_VALUE
     MessageNav(
         hasAbove = tops.any { it < -4.dp.toPx() },
         atBottom = toEnd < 8.dp.toPx(),
@@ -1220,6 +1236,31 @@ fun readingColumnHorizontalPadding(paneWidthDp: Float, mobile: Boolean): Float {
  */
 fun shouldKeepNavigatorOpen(mobile: Boolean, totalMessages: Int, hasPendingApproval: Boolean): Boolean =
     !mobile && totalMessages > 0 && !hasPendingApproval
+
+/** How far the navigator keeps from the pane's right edge. */
+private val NAVIGATOR_END_PADDING = 10.dp
+
+/**
+ * How far above the list's bottom edge the navigator floats: above the footer's 12 dp top padding
+ * (`bottom-6`) when the footer is pulled up over the list, `bottom-3` otherwise.
+ */
+fun navigatorBottomOffset(overlappedByFooter: Boolean): Dp = if (overlappedByFooter) 24.dp else 12.dp
+
+/**
+ * The room the list keeps under its last item for the floating navigator. The button lies over
+ * the foot of the list, so at the bottom of a chat it sat on the end of the last item (the idle
+ * notice's last words on a phone, the end of a code block): the list ends where the navigator's
+ * top does. Nothing is kept when the text column leaves the navigator's strip free, as on a
+ * tablet pane wider than the reading column. The folded puck (a phone) is 44 dp with its hit
+ * area; the open column (a tablet) is three 34 dp rows, the position line and 3 dp of padding
+ * either side.
+ */
+fun navigatorTailClearance(mobile: Boolean, alwaysOpen: Boolean, horizontalPadding: Dp, overlappedByFooter: Boolean): Dp {
+    val width = if (alwaysOpen || mobile) 44.dp else 30.dp
+    if (horizontalPadding >= NAVIGATOR_END_PADDING + width) return 0.dp
+    val height = if (alwaysOpen) 125.dp else if (mobile) 44.dp else 30.dp
+    return navigatorBottomOffset(overlappedByFooter) + height
+}
 
 /**
  * Tooltip / accessibility description for the message navigator (`Tablet 1 · Chat` Note 97:

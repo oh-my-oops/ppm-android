@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -37,6 +38,7 @@ internal fun IdleCacheNotice(cold: PromptCacheStatus.Cold) {
     Row(
         Modifier
             .padding(16.dp)
+            .testTag("chat-idle-cache-notice")
             .background(tokens.panel.color, shape)
             .cssBorder(tokens.border.color, shape)
             .padding(horizontal = 10.dp, vertical = 8.dp),
