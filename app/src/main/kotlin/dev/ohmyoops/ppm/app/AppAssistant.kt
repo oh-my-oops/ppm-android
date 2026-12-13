@@ -264,10 +264,8 @@ class AppAssistant internal constructor(private val model: AppModel) {
      * maximize and close buttons and the head must (a window has its own; a phone's tab is left by
      * its own navigation).
      */
-    fun dockedInGrid(tabId: String): Boolean {
-        val panel = model.layout?.panelOf(tabId)?.id ?: return false
-        return model.wide && model.windows != null && !isWindowPanelId(panel) && panel != DOCK_PANEL_ID
-    }
+    fun dockedInGrid(tabId: String): Boolean =
+        showsDockedControls(model.layout?.panelOf(tabId)?.id, model.wide, model.windows != null)
 
     /** The docked head's close: the tab closes, as its × in the strip does. */
     fun closeDocked(tabId: String) = model.closeTab(tabId)
@@ -565,3 +563,11 @@ internal fun AppModel.assistantChatReady(tab: WorkspaceTab): Boolean = assistant
 
 /** Opens the PPM Assistant (the palette's "PPM Assistant", the drawer tile, a deep link). */
 fun AppModel.openAssistant(sessionId: String? = null, providerId: String? = null) = assistant.open(sessionId, providerId)
+
+/**
+ * Whether the head carries minimize, maximize and close: on a tablet (wide, with a window layer) and
+ * only for a tab in a grid panel. A window has a titlebar with them; the bottom dock and a phone have
+ * their own ways to put a tab away; a tab nobody holds has nothing to detach.
+ */
+internal fun showsDockedControls(panelId: String?, wide: Boolean, hasWindows: Boolean): Boolean =
+    panelId != null && wide && hasWindows && !isWindowPanelId(panelId) && panelId != DOCK_PANEL_ID

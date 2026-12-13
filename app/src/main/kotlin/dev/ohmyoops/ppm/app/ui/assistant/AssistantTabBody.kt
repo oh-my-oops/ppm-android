@@ -150,16 +150,19 @@ private fun AssistantHead(model: AppModel, store: AssistantStore, view: Assistan
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        PpmIcon(ProductIcon.BotMessageSquare, if (mobile) 18.dp else 16.dp, tokens.accent.color)
-        BasicText(view.shortName, Modifier.weight(1f, fill = false), style = ppmText(if (mobile) 15f else 13f, FontWeight.SemiBold).copy(color = tokens.text.color), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (telegram != null && sessionId != null && sessionId in telegram.chatSessionIds) {
-            BasicText(
-                "Telegram",
-                Modifier.background(tokens.info.opacity(0.12).color, RoundedCornerShape(999.dp)).padding(horizontal = 8.dp, vertical = 2.dp).testTag("assistant-telegram-label"),
-                style = ppmText(11f, FontWeight.Medium).copy(color = tokens.info.color),
-            )
+        // The name's own row takes everything the buttons leave: a weighted name beside a weighted spacer
+        // would split the free width in two and leave the unused half empty, short of the right edge.
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PpmIcon(ProductIcon.BotMessageSquare, if (mobile) 18.dp else 16.dp, tokens.accent.color)
+            BasicText(view.shortName, Modifier.weight(1f, fill = false), style = ppmText(if (mobile) 15f else 13f, FontWeight.SemiBold).copy(color = tokens.text.color), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (telegram != null && sessionId != null && sessionId in telegram.chatSessionIds) {
+                BasicText(
+                    "Telegram",
+                    Modifier.background(tokens.info.opacity(0.12).color, RoundedCornerShape(999.dp)).padding(horizontal = 8.dp, vertical = 2.dp).testTag("assistant-telegram-label"),
+                    style = ppmText(11f, FontWeight.Medium).copy(color = tokens.info.color),
+                )
+            }
         }
-        Spacer(Modifier.weight(1f))
         AssistantModeHeadButton(model, store, view.permissionMode)
         if (telegram?.enabled == true) {
             val on = telegram.quietWhileInPpm

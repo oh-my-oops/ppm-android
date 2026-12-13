@@ -19,6 +19,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -176,6 +178,18 @@ class AssistantUiTest {
 
     @Test
     fun `the tab on a tablet shows its head, chips, filter and waiting cards`() = checkTab(mobile = false)
+
+    @Test
+    fun `the head's buttons sit against the right edge, with no window buttons while the tab is in no grid`() {
+        showTab(mobile = false, open = listOf(decision))
+        val head = composeRule.onNodeWithTag("assistant-head").getUnclippedBoundsInRoot()
+        val gear = composeRule.onNodeWithTag("assistant-settings").getUnclippedBoundsInRoot()
+        // The head's tag sits inside its padding: nothing may be left of the row after the last button.
+        assertEquals(0f, (head.right - gear.right).value, 0.5f)
+        for (tag in listOf("assistant-minimize", "assistant-maximize", "assistant-close")) {
+            composeRule.onAllNodesWithTag(tag).assertCountEquals(0)
+        }
+    }
 
     @Config(qualifiers = PHONE)
     @Test
