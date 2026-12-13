@@ -555,7 +555,8 @@ fun ChatPane(
                         val footerPadX = if (mobile) 8.dp else 12.dp
                         val footerPadBottom = if (mobile) 6.dp else 12.dp
                         val contextRowTopPad = if (footerDirectlyAfterList) 12.dp else if (mobile) 6.dp else 8.dp
-                        val contextRowBottomPad = if (mobile) 6.dp else 8.dp
+                        // A phone's chips sat 6 dp from the composer; an ordinary phone chat leaves them about 17 dp.
+        val contextRowBottomPad = if (mobile) 10.dp else 8.dp
 
                         Column(
                             Modifier

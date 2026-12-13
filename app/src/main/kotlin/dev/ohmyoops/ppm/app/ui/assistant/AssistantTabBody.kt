@@ -33,6 +33,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -527,6 +529,15 @@ fun CardReplyBar(model: AppModel, card: AssistantCard, onClose: () -> Unit) {
         }
     }
     val voiceBusy = voice != null && (voice.recording || voice.hasDraft)
+    // A new target starts fresh and its field takes the focus, so the keyboard comes up with the bar
+    // (`card-reply-bar.tsx`). Not while a recording stands in for the field.
+    val field = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(card.id) {
+        if (voiceBusy) return@LaunchedEffect
+        field.requestFocus()
+        keyboard?.show()
+    }
     val shape = RoundedCornerShape(12.dp)
     Column(
         Modifier
@@ -554,6 +565,7 @@ fun CardReplyBar(model: AppModel, card: AssistantCard, onClose: () -> Unit) {
                 "Your words go to the manager chat word for word…",
                 Modifier.fillMaxWidth().heightIn(min = 44.dp).testTag("assistant-reply-input"),
                 lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 1, maxHeightInLines = 6),
+                focusRequester = field,
             )
         }
         ReplyImageStrip(images) { gone -> images = images - gone }

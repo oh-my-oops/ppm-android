@@ -8,6 +8,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
@@ -323,6 +324,20 @@ class AssistantUiTest {
     @Config(qualifiers = PHONE)
     @Test
     fun `the reply bar on a phone sends the words to the manager chat`() = checkReplyBar(mobile = true)
+
+    /** The web's reply bar focuses its field for a new target, so the keyboard comes up with the bar (`card-reply-bar.tsx`). */
+    @Config(qualifiers = PHONE)
+    @Test
+    fun `the reply bar takes the focus as it opens, so the keyboard comes up`() {
+        val (model, store) = start(listOf(decision))
+        val target = AssistantCard.from(WireJson.parse(decision))!!
+        composeRule.setContent {
+            PpmThemeProvider(theme = BuiltInThemes.auroraDark, mobile = true) { CardReplyBar(model, target) {} }
+        }
+        waitRead(store)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("assistant-reply-input").assertIsFocused()
+    }
 
     private fun height(node: SemanticsNodeInteraction): Dp = node.getUnclippedBoundsInRoot().height
 

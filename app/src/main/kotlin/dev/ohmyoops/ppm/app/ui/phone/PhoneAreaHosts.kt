@@ -1,10 +1,22 @@
 package dev.ohmyoops.ppm.app.ui.phone
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import dev.ohmyoops.ppm.app.AppModel
 import dev.ohmyoops.ppm.app.ui.TabBody
 import dev.ohmyoops.ppm.app.ui.phone.specs.PhoneSpecsAreaHost
 import dev.ohmyoops.ppm.app.ui.projects.ProjectSwitcherSheet
+import dev.ohmyoops.ppm.design.LocalPpmTokens
 import dev.ohmyoops.ppm.state.workspace.WorkspaceTab
 
 /**
@@ -98,7 +110,20 @@ internal fun PhoneWorkspaceAreaBody(
         } else {
             dev.ohmyoops.ppm.app.ui.journal.JournalSidebarPanel(model)
         }
-        PhoneArea.ASSISTANT -> tab?.let { TabBody(model = model, tab = it) }
+        PhoneArea.ASSISTANT -> tab?.let {
+            // The web's chat pane assumes a page that ends above the system bars: lift it over the
+            // navigation bar and the keyboard, as `BottomActionCard` lifts an ordinary phone chat's
+            // composer. The pane's footer adds its own 6 dp, so this makes the 12 dp under that one.
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(LocalPpmTokens.current.panel.color)
+                    .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
+                    .padding(bottom = 6.dp),
+            ) {
+                TabBody(model = model, tab = it)
+            }
+        }
         PhoneArea.JIRA -> dev.ohmyoops.ppm.app.ui.jira.JiraPanel(model)
         PhoneArea.DESIGNS, PhoneArea.TEAMS, PhoneArea.AI_RESOURCES, PhoneArea.EXTENSIONS,
         PhoneArea.REMOTE_DESKTOP, PhoneArea.ANDROID, PhoneArea.WEB_BROWSER,
