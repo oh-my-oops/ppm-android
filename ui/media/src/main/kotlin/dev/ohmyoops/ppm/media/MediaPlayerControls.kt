@@ -2,17 +2,21 @@ package dev.ohmyoops.ppm.media
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionOnScreen
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.unit.toSize
 import dev.ohmyoops.ppm.design.*
 import dev.ohmyoops.ppm.state.media.MediaPlaybackState
 
@@ -32,9 +36,11 @@ internal fun MediaPlayerControls(
     transform: VideoTransform, fullscreen: Boolean,
     onAction: (MediaAction) -> Unit, onVolume: (Float) -> Unit, onSpeed: (Float) -> Unit,
     onTransform: (VideoTransform) -> Unit, onScrub: (Double) -> Unit, onSeek: () -> Unit,
+    onDownload: (() -> Unit)? = null,
 ) {
     val colors = LocalPpmTokens.current
     var settings by remember { mutableStateOf(false) }
+    var gear by remember { mutableStateOf<Rect?>(null) }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val showVolume = maxWidth >= 640.dp
         // The panel's colour runs under the navigation bar, the buttons and the seek bar stop above it: under gesture navigation
@@ -55,58 +61,20 @@ internal fun MediaPlayerControls(
                     if (volume.muted) "Unmute" else "Mute") { onAction(MediaAction.Mute) }
                 if (showVolume) MediaSlider("Volume", volume.effective.toDouble(), 1.0, 0.05, Modifier.width(80.dp), onChange = { onVolume(it.toFloat()) })
             }
-            MediaButton(ProductIcon.Settings, "Playback settings") { settings = !settings }
+            Box(Modifier.onGloballyPositioned { gear = it.boundsOnScreen() }) {
+                MediaButton(ProductIcon.Settings, "Playback settings") { settings = !settings }
+                // The rate on the gear when it is not normal, as the web's badge.
+                if (speed != 1f) BasicText(speedLabel(speed), Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 2.dp)
+                    .testTag("media-speed-badge").background(colors.accent.color, RoundedCornerShape(3.dp)).padding(horizontal = 3.dp, vertical = 1.dp),
+                    style = ppmText(9f, FontWeight.SemiBold).copy(color = colors.accentFg.color, fontFeatureSettings = "tnum"))
+            }
             if (video) MediaButton(if (fullscreen) ProductIcon.Minimize else ProductIcon.Maximize,
                 if (fullscreen) "Exit fullscreen" else "Fullscreen") { onAction(MediaAction.Fullscreen) }
         }
+        // The list holds the volume slider only where the bar has no room for it.
+        if (settings) MediaSettingsMenu(gear, fullscreen, video, speed, volume.takeIf { !showVolume }, transform,
+            onSpeed, onVolume, onTransform, onDownload) { settings = false }
     }
-    if (settings) MediaSettings(video, speed, volume, transform, onSpeed, onVolume, onTransform) { settings = false }
 }
 
-@Composable
-private fun MediaSettings(video: Boolean, speed: Float, volume: MediaVolume, transform: VideoTransform,
-                          onSpeed: (Float) -> Unit, onVolume: (Float) -> Unit, onTransform: (VideoTransform) -> Unit, onDismiss: () -> Unit) {
-    val colors = LocalPpmTokens.current
-    Dialog(onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Column(Modifier.width(264.dp).heightIn(max = maxHeight * 0.7f).background(colors.panel.color)
-                .cssBorder(colors.border.color).cssScrollY(rememberScrollState()).padding(12.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    BasicText("Playback settings", Modifier.weight(1f), style = ppmText(14f, FontWeight.Medium).copy(color = colors.text.color))
-                    MediaButton(ProductIcon.X, "Close settings", onClick = onDismiss)
-                }
-                BasicText("Speed", style = ppmText(12f).copy(color = colors.text2.color))
-                mediaSpeeds.chunked(4).forEach { speeds ->
-                    Row(Modifier.fillMaxWidth()) { speeds.forEach { rate ->
-                        Box(Modifier.weight(1f).height(44.dp).background(if (speed == rate) colors.accentWash.color else colors.panel.color)
-                            .ppmClickable(onClickLabel = "Speed ${rate}×", onClick = { onSpeed(rate) }), contentAlignment = Alignment.Center) {
-                            BasicText("${rate.toString().removeSuffix(".0")}×", style = ppmText(12f).copy(color = if (speed == rate) colors.accent.color else colors.text.color))
-                        }
-                    } }
-                }
-                BasicText("Volume", style = ppmText(12f).copy(color = colors.text2.color))
-                MediaSlider("Volume", volume.effective.toDouble(), 1.0, 0.05, Modifier.fillMaxWidth(), onChange = { onVolume(it.toFloat()) })
-                if (video) {
-                    BasicText("Orientation", style = ppmText(12f).copy(color = colors.text2.color))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        MediaButton(ProductIcon.RotateCcw, "Rotate left") { onTransform(transform.rotate(-1)) }
-                        MediaButton(ProductIcon.RotateCw, "Rotate right") { onTransform(transform.rotate(1)) }
-                        MediaButton(ProductIcon.FlipHorizontal, "Flip horizontally", selected = transform.flipH) { onTransform(transform.copy(flipH = !transform.flipH)) }
-                        MediaButton(ProductIcon.FlipVertical, "Flip vertically", selected = transform.flipV) { onTransform(transform.copy(flipV = !transform.flipV)) }
-                    }
-                    if (!transform.identity) BasicText("Reset orientation", Modifier.fillMaxWidth().heightIn(min = 44.dp)
-                        .ppmClickable(onClick = { onTransform(VideoTransform()) }).padding(vertical = 12.dp), style = ppmText(12f).copy(color = colors.text.color))
-                }
-                BasicText("Keyboard shortcuts", Modifier.padding(top = 8.dp, bottom = 4.dp), style = ppmText(12f).copy(color = colors.text2.color))
-                val shortcuts = listOf("Space / K" to "Play / pause", "← / →" to "Seek 5s", "J / L, Shift+← / →" to "Seek 10s",
-                    "↑ / ↓" to "Volume", "M" to "Mute", "< / >" to "Speed") + if (video) listOf("F" to "Fullscreen", "R / Shift+R" to "Rotate") else emptyList()
-                shortcuts.forEach { (keys, action) ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                        BasicText(keys, style = ppmText(11f).copy(color = colors.text3.color))
-                        BasicText(action, style = ppmText(11f).copy(color = colors.text2.color))
-                    }
-                }
-            }
-        }
-    }
-}
+private fun LayoutCoordinates.boundsOnScreen() = Rect(positionOnScreen(), size.toSize())

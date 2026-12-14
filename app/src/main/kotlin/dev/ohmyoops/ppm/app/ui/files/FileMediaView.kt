@@ -94,6 +94,7 @@ fun FileMediaView(model: AppModel, tab: WorkspaceTab) {
                 MediaQualityBar(toggle) { picked -> writeVideoQuality(prefs, picked); quality = picked }
             }
         } else null,
+        onDownload = download,
     ) { failure, retry ->
         MediaFailureView(failure, download, retry)
     }
