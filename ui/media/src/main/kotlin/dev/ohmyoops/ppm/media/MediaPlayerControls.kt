@@ -37,7 +37,10 @@ internal fun MediaPlayerControls(
     var settings by remember { mutableStateOf(false) }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val showVolume = maxWidth >= 640.dp
+        // The panel's colour runs under the navigation bar, the buttons and the seek bar stop above it: under gesture navigation
+        // the strip at the bottom edge is the system's, and a horizontal drag that starts there is taken from the app.
         Row(Modifier.fillMaxWidth().background(colors.panel.color).cssBorder(colors.border.color, sides = CssSides.Top)
+            .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
             .padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             MediaButton(if (state.playWhenReady) ProductIcon.Pause else ProductIcon.Play,
                 if (state.playWhenReady) "Pause" else "Play", enabled = state.playback != null) { onAction(MediaAction.Play) }
