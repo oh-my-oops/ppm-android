@@ -136,7 +136,9 @@ class AssistantStore(
     fun start() = refresh()
 
     fun refresh() {
-        reloadCards()
+        // A reconnect reads back as far as the stream had loaded: the newest page alone dropped every
+        // older page "Load earlier" had brought, and with it the card being read (ppm/161).
+        reloadCards(since = _view.value.cards?.lastOrNull()?.createdAt)
         refreshOpen()
         launchQuiet { val counts = api.assistantWaiting(); _view.update { it.copy(waiting = counts) } }
         refreshManagers()
@@ -189,13 +191,23 @@ class AssistantStore(
         }
     }
 
-    /** The first page again, for the filter as it is now. */
-    private fun reloadCards() {
+    /**
+     * The first page again, for the filter as it is now; with [since], every card back to that time
+     * (pages of 100, the server's largest), swapped in at once and never older than [since].
+     */
+    private fun reloadCards(since: Long? = null) {
         cardsJob?.cancel()
         val filter = _view.value.filter
         cardsJob = launchQuiet {
-            val page = api.assistantCards(project = filter)
-            if (_view.value.filter == filter) _view.update { it.copy(cards = page.cards, nextBefore = page.nextBefore) }
+            var page = api.assistantCards(limit = if (since == null) 30 else 100, project = filter)
+            val cards = page.cards.toMutableList()
+            while (since != null && page.nextBefore != null && (cards.isEmpty() || cards.last().createdAt > since)) {
+                page = api.assistantCards(before = page.nextBefore, limit = 100, project = filter)
+                cards += page.cards
+            }
+            val kept = if (since == null) cards else cards.filter { it.createdAt >= since }
+            val nextBefore = if (kept.size < cards.size) since else page.nextBefore
+            if (_view.value.filter == filter) _view.update { it.copy(cards = kept, nextBefore = nextBefore) }
         }
     }
 

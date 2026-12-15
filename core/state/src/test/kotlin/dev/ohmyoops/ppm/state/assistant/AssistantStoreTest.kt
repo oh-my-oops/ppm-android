@@ -6,6 +6,7 @@ import dev.ohmyoops.ppm.state.GlobalEvents
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
@@ -198,5 +199,58 @@ class AssistantStoreTest {
         assertNull(store.decideRules(card("""{"rulesHash":"h2"}"""), approve = false))
         assertTrue(routes.asked.contains("POST /api/assistant/managers/web/rules/decision"))
         assertEquals("This change can only be decided in Settings.", store.decideRules(card("{}"), approve = true))
+    }
+
+    /** The server's card pages: newest first, `before` exclusive, `nextBefore` the oldest sent. */
+    private class PagedCards(var cards: List<Pair<String, Long>>) : Dispatcher() {
+        val asked = CopyOnWriteArrayList<String>()
+        override fun dispatch(request: RecordedRequest): MockResponse {
+            val url = request.url
+            asked += "${request.method} ${request.target}"
+            if (url.encodedPath != "/api/assistant/cards") return MockResponse.Builder().body("""{"ok":true,"data":{}}""").build()
+            val limit = url.queryParameter("limit")!!.toInt()
+            val before = url.queryParameter("before")?.toLong() ?: Long.MAX_VALUE
+            val all = cards.sortedByDescending { it.second }.filter { it.second < before }
+            val page = all.take(limit)
+            val next = if (all.size > limit) page.last().second.toString() else "null"
+            val body = page.joinToString(",") { (id, at) -> """{"id":"$id","kind":"done","projectName":"web","title":"T$id","body":"","payload":{},"status":"info","createdAt":$at,"updatedAt":$at}""" }
+            return MockResponse.Builder().body("""{"ok":true,"data":{"cards":[$body],"nextBefore":$next}}""").build()
+        }
+    }
+
+    @Test
+    fun `a reconnect reads the cards back to the oldest loaded one, never fewer and never older`() = runBlocking {
+        val routes = PagedCards((0 until 400).map { "c$it" to 10_000L + it * 10 })
+        val server = MockWebServer()
+        server.dispatcher = routes
+        server.start()
+        val job = Job()
+        try {
+            val store = AssistantStore(ApiClient(server.url("/"), "t"), CoroutineScope(coroutineContext + job))
+            store.start()
+            waitFor("the first page") { store.view.value.cards?.size == 30 }
+            repeat(4) { i ->
+                store.loadEarlier()
+                waitFor("page ${i + 2}") { store.view.value.cards?.size == 30 * (i + 2) && !store.view.value.loadingEarlier }
+            }
+            val loaded = store.view.value.cards!!.map { it.id }
+            val nextBefore = store.view.value.nextBefore
+            // While the socket was down: a new card.
+            routes.cards = routes.cards + ("c400" to 20_000L)
+            val sizes = CopyOnWriteArrayList<Int>()
+            val watch = launch(job) { store.view.collect { sizes += it.cards?.size ?: 0 } }
+            routes.asked.clear()
+            store.refresh()
+            waitFor("the resync") { store.view.value.cards?.firstOrNull()?.id == "c400" }
+            watch.cancel()
+            assertEquals(listOf("c400") + loaded, store.view.value.cards!!.map { it.id })
+            assertTrue("never fewer than were loaded: $sizes", sizes.none { it < 150 })
+            assertEquals(nextBefore, store.view.value.nextBefore)
+            assertEquals(2, routes.asked.count { it.startsWith("GET /api/assistant/cards?") && it.contains("limit=100") })
+            assertTrue(routes.asked.none { it.startsWith("GET /api/assistant/cards?") && it.contains("limit=30") })
+        } finally {
+            job.cancel()
+            server.close()
+        }
     }
 }
