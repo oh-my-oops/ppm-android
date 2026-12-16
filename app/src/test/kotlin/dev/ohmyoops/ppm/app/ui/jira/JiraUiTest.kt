@@ -43,7 +43,9 @@ import org.junit.Test
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import android.os.Looper
 import java.time.Instant
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -180,6 +182,29 @@ class JiraUiTest {
         composeRule.onNodeWithTag("jira-debug-start").performClick()
         val body = WireJson.parse(waitForRequest("POST /api/jira/results/1/debug"))
         assertEquals("Fix BUG-1", body["prompt"].string)
+    }
+
+    @Test
+    fun `a prompt the user wrote before the watchers arrive is kept`() {
+        val model = model()
+        val gate = CountDownLatch(1)
+        jira.watchersGate = gate
+        show(mobile = false) { JiraPanel(model) }
+        waitForTag("jira-ticket-1")
+        composeRule.onNodeWithTag("jira-debug-1").performClick()
+        waitForTag("jira-debug-dialog")
+        waitForText("Debug Jira issue BUG-1: Login fails")
+        field("jira-debug-prompt").performTextReplacement("Look at the Safari login first")
+        gate.countDown()
+        // The watchers are in, and the user's words stay.
+        composeRule.waitUntil(5_000L) {
+            shadowOf(Looper.getMainLooper()).idle()
+            model.jira.watchers.isNotEmpty()
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("jira-debug-start").performClick()
+        val body = WireJson.parse(waitForRequest("POST /api/jira/results/1/debug"))
+        assertEquals("Look at the Safari login first", body["prompt"].string)
     }
 
     @Test

@@ -8,6 +8,7 @@ import androidx.test.core.app.ApplicationProvider
 import dev.ohmyoops.ppm.app.AppModel
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowMediaPlayer
+import java.io.IOException
 import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -21,12 +22,14 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import dev.ohmyoops.ppm.app.ui.VoiceReplySettings
+import dev.ohmyoops.ppm.app.ui.writeVoiceSample
 import dev.ohmyoops.ppm.app.ui.assistant.ScriptedAssistantServer
 import dev.ohmyoops.ppm.app.withComposeActivity
 import dev.ohmyoops.ppm.design.BuiltInThemes
 import dev.ohmyoops.ppm.design.PpmThemeProvider
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -163,6 +166,32 @@ abstract class VoiceReplySettingsUiTest(private val mobile: Boolean) {
         assertTrue("no player is made for a screen that is gone", made.isEmpty())
         assertTrue("nor any toast", model.toasts.isEmpty())
         assertTrue("nor a file left", samplesOnDisk().isEmpty())
+    }
+
+    @After
+    fun restoreWrite() {
+        writeVoiceSample = { file, bytes -> file.writeBytes(bytes) }
+    }
+
+    @Test
+    fun aSampleWhoseWriteFailsPartWay_isDeletedAndNeverPlays() {
+        val made = players()
+        server.route("POST /api/speech/tts/preview", "\"sample\"")
+        var written: java.io.File? = null
+        // A full disk: the file is made and half written, then the write fails.
+        writeVoiceSample = { file, bytes ->
+            written = file
+            file.writeBytes(bytes.copyOf(bytes.size / 2))
+            throw IOException("No space left on device")
+        }
+        val model = show(INSTALLED)
+        click("Listen")
+        composeRule.waitUntil(5_000) { model.toasts.isNotEmpty() }
+        assertEquals("Could not read the sample", model.toasts.single().message.title)
+        assertTrue("the write was reached", written != null)
+        assertFalse("the half-written file is deleted", written!!.exists())
+        assertTrue(samplesOnDisk().isEmpty())
+        assertTrue("nothing plays", made.isEmpty())
     }
 
     @Test

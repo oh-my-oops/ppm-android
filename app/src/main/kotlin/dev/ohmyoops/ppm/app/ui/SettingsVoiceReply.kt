@@ -49,6 +49,9 @@ import java.util.Locale
 
 private val SPEEDS = listOf(0.8, 0.9, 1.0, 1.1, 1.2, 1.3)
 
+/** Writes a Listen sample to its file; a test makes it fail part-way, as a full disk does. */
+internal var writeVoiceSample: (File, ByteArray) -> Unit = { file, bytes -> file.writeBytes(bytes) }
+
 private fun speedLabel(v: Double) = (if (v == Math.floor(v)) v.toInt().toString() else v.toString()) + "×"
 
 /** One language the phone's voice reads, and the sentence Test reads. */
@@ -176,7 +179,10 @@ internal fun VoiceReplySettings(model: AppModel) {
                 val bytes = client.previewTts(s.sid, s.speed, s.quality, lang)
                 if (client !== model.api) return@launch
                 withContext(Dispatchers.IO) {
-                    file = File.createTempFile("voice-sample-", ".audio", context.cacheDir).also { it.writeBytes(bytes) }
+                    // Held before the write, so a write that fails part-way is deleted too.
+                    val created = File.createTempFile("voice-sample-", ".audio", context.cacheDir)
+                    file = created
+                    writeVoiceSample(created, bytes)
                 }
                 if (client !== model.api) return@launch
                 stopSample()
