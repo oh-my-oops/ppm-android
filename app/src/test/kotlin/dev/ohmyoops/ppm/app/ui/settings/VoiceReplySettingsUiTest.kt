@@ -1,6 +1,17 @@
 package dev.ohmyoops.ppm.app.ui.settings
 
+import android.app.Application
+import android.os.Looper
 import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.mutableStateOf
+import androidx.test.core.app.ApplicationProvider
+import dev.ohmyoops.ppm.app.AppModel
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowMediaPlayer
+import java.time.Duration
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
@@ -50,7 +61,10 @@ abstract class VoiceReplySettingsUiTest(private val mobile: Boolean) {
 
     private fun click(text: String) = composeRule.onNodeWithText(text, useUnmergedTree = true).performScrollTo().performClick()
 
-    private fun show(status: String) {
+    /** Whether Settings → Voice is on screen; false is the user leaving it. */
+    private val shown = mutableStateOf(true)
+
+    private fun show(status: String): AppModel {
         server.route("GET /api/speech/tts/status", status)
         server.route("PUT /api/speech/voice-reply-settings") { body -> body.replace("}", ""","when":"voice","engine":"browser","sid":0,"speed":1,"quality":"high"}""") }
         server.route("POST /api/speech/tts/install", NOT_INSTALLED.replace(""""job":null""", """"job":{"phase":"model","receivedBytes":5,"totalBytes":10,"done":false,"error":null}"""))
@@ -58,11 +72,23 @@ abstract class VoiceReplySettingsUiTest(private val mobile: Boolean) {
         val (model, _) = server.model()
         composeRule.setContent {
             PpmThemeProvider(theme = BuiltInThemes.auroraDark, mobile = mobile) {
-                Column(Modifier.verticalScroll(rememberScrollState())) { VoiceReplySettings(model) }
+                if (shown.value) Column(Modifier.verticalScroll(rememberScrollState())) { VoiceReplySettings(model) }
             }
         }
         composeRule.waitUntil(5_000) { has("Read aloud".uppercase()) }
+        return model
     }
+
+    /** The players made from here on, as Robolectric sees them; any file plays for two seconds. */
+    private fun players(): List<ShadowMediaPlayer> {
+        val made = CopyOnWriteArrayList<ShadowMediaPlayer>()
+        ShadowMediaPlayer.setMediaInfoProvider { ShadowMediaPlayer.MediaInfo(2_000, 0) }
+        ShadowMediaPlayer.setCreateListener { _, shadow -> made += shadow }
+        return made
+    }
+
+    private fun samplesOnDisk() =
+        ApplicationProvider.getApplicationContext<Application>().cacheDir.listFiles().orEmpty().filter { it.name.startsWith("voice-sample-") }
 
     @Test
     fun notInstalled_autoListenAndTheLicenseBeforeInstall() {
@@ -97,6 +123,60 @@ abstract class VoiceReplySettingsUiTest(private val mobile: Boolean) {
         composeRule.onAllNodes(hasText("Remove"), useUnmergedTree = true)[1].performClick()
         composeRule.waitUntil(5_000) { server.asked.any { it.startsWith("POST /api/speech/tts/uninstall") } }
         composeRule.waitUntil(5_000) { has("Install…") }
+    }
+
+    @Test
+    fun installed_everyRowKeepsItsLabelBesideItsControl() {
+        show(INSTALLED)
+        // A select took the whole row once, leaving its label and the Listen button no width at all.
+        for (text in listOf("Speed", "Quality", "Auto-listen after")) {
+            val node = composeRule.onNodeWithText(text, useUnmergedTree = true).performScrollTo().fetchSemanticsNode()
+            assertTrue("the $text label is drawn (${node.size})", node.size.width > 0)
+        }
+        // The merged nodes: the voice select and the Listen button beside it.
+        val voice = composeRule.onNodeWithText("M1 · male").performScrollTo().fetchSemanticsNode().boundsInRoot
+        val listen = composeRule.onNodeWithText("Listen").fetchSemanticsNode().boundsInRoot
+        assertTrue("the Listen button is drawn ($listen)", listen.width > 0)
+        assertTrue("after the voice", listen.left >= voice.right)
+    }
+
+    @Test
+    fun aSampleStillDownloadingWhenSettingsCloses_neverPlays() {
+        val made = players()
+        val gate = CountDownLatch(1)
+        server.route("POST /api/speech/tts/preview") { _ ->
+            gate.await(10, TimeUnit.SECONDS)
+            "\"sample\""
+        }
+        val model = show(INSTALLED)
+        click("Listen")
+        composeRule.waitUntil(5_000) { server.asked.any { it.startsWith("POST /api/speech/tts/preview") } }
+        // The user leaves Settings on the same server while the sample is on its way.
+        composeRule.runOnIdle { shown.value = false }
+        composeRule.waitForIdle()
+        gate.countDown()
+        repeat(20) {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50))
+            Thread.sleep(20)
+        }
+        composeRule.waitForIdle()
+        assertTrue("no player is made for a screen that is gone", made.isEmpty())
+        assertTrue("nor any toast", model.toasts.isEmpty())
+        assertTrue("nor a file left", samplesOnDisk().isEmpty())
+    }
+
+    @Test
+    fun aSampleThatFinishes_releasesItsPlayer() {
+        val made = players()
+        server.route("POST /api/speech/tts/preview", "\"sample\"")
+        show(INSTALLED)
+        click("Listen")
+        composeRule.waitUntil(5_000) { made.singleOrNull()?.state == ShadowMediaPlayer.State.STARTED }
+        assertTrue("the sample's file goes once the player holds it", samplesOnDisk().isEmpty())
+        // Two seconds of sample, then the player is let go.
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3))
+        composeRule.waitForIdle()
+        assertEquals(ShadowMediaPlayer.State.END, made.single().state)
     }
 }
 

@@ -16,6 +16,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,7 +45,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import java.io.File
-import java.io.IOException
 import java.util.Locale
 
 private val SPEEDS = listOf(0.8, 0.9, 1.0, 1.1, 1.2, 1.3)
@@ -91,6 +91,7 @@ internal fun VoiceReplySettings(model: AppModel) {
         sample.value = null
     }
     DisposableEffect(Unit) { onDispose { stopSample() } }
+    val screenScope = rememberCoroutineScope()
 
     suspend fun reload() {
         val next = try {
@@ -164,38 +165,32 @@ internal fun VoiceReplySettings(model: AppModel) {
     fun listen() {
         val client = api ?: return
         listening = true
-        model.scope.launch {
+        // The sample belongs to this screen: leaving Settings while it downloads cancels it, so it never
+        // starts playing behind a screen that is gone.
+        screenScope.launch {
+            // A file per sample: two Listen presses never write one file, and nothing is left behind
+            // whether the sample plays, fails or is cancelled.
+            var file: File? = null
             try {
                 val lang = if (Locale.getDefault().language == "vi") "vi" else "en"
                 val bytes = client.previewTts(s.sid, s.speed, s.quality, lang)
                 if (client !== model.api) return@launch
-                // A file per sample: two Listen presses never write one file, and a failed write leaves none.
-                val file = withContext(Dispatchers.IO) {
-                    File.createTempFile("voice-sample-", ".audio", context.cacheDir).also { f ->
-                        try {
-                            f.writeBytes(bytes)
-                        } catch (error: IOException) {
-                            f.delete()
-                            throw error
-                        }
-                    }
+                withContext(Dispatchers.IO) {
+                    file = File.createTempFile("voice-sample-", ".audio", context.cacheDir).also { it.writeBytes(bytes) }
                 }
-                if (client !== model.api) {
-                    file.delete()
-                    return@launch
-                }
+                if (client !== model.api) return@launch
                 stopSample()
                 replies.stop()
                 val mp = MediaPlayer()
                 try {
-                    mp.setDataSource(file.path)
+                    mp.setDataSource(file!!.path)
                     mp.prepare()
+                    // A sample that has finished lets its player go.
+                    mp.setOnCompletionListener { done -> if (sample.value === done) stopSample() }
                     mp.start()
                 } catch (error: Exception) {
                     mp.release()
                     throw error
-                } finally {
-                    file.delete()
                 }
                 sample.value = mp
             } catch (error: CancellationException) {
@@ -203,6 +198,7 @@ internal fun VoiceReplySettings(model: AppModel) {
             } catch (error: Exception) {
                 model.toast(ErrorToastMessage("Could not read the sample", (error as? PpmError)?.message ?: error.message))
             } finally {
+                file?.delete()
                 listening = false
             }
         }
@@ -224,6 +220,7 @@ internal fun VoiceReplySettings(model: AppModel) {
                         listOf(SelectOption("voice", "After a voice message"), SelectOption("always", "After every message")),
                         { save(voiceReplyPatch(`when` = it)) },
                         enabled = !busy,
+                        modifier = Modifier.widthIn(max = 180.dp),
                     )
                 }
             }
@@ -263,6 +260,7 @@ internal fun VoiceReplySettings(model: AppModel) {
                     SPEEDS.map { SelectOption(it.toString(), speedLabel(it)) },
                     { save(voiceReplyPatch(speed = it.toDouble())) },
                     enabled = !busy,
+                    modifier = Modifier.widthIn(max = 180.dp),
                 )
             }
             RowDivider()
@@ -325,6 +323,7 @@ internal fun VoiceReplySettings(model: AppModel) {
                             current.voices.map { SelectOption(it.sid.toString(), it.name + " · " + if (it.gender == "female") "female" else "male") },
                             { save(voiceReplyPatch(sid = it.toInt())) },
                             enabled = !busy,
+                            modifier = Modifier.widthIn(max = 180.dp),
                         )
                         SettingsActionButton("Listen", outline = true, busy = listening, enabled = !listening) { listen() }
                     }
@@ -336,6 +335,7 @@ internal fun VoiceReplySettings(model: AppModel) {
                         listOf(SelectOption("high", "High"), SelectOption("fast", "Fast")),
                         { save(voiceReplyPatch(quality = it)) },
                         enabled = !busy,
+                        modifier = Modifier.widthIn(max = 180.dp),
                     )
                 }
                 RowDivider()
