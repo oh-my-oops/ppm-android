@@ -144,6 +144,24 @@ class OrgChartUiTest {
         composeRule.onAllNodes(hasText(text, substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     }
 
+    /** Waits on the org feed itself (not a node), running the main looper; a timeout says where the read got to. */
+    private fun waitOrg(m: AppModel, what: String, done: () -> Boolean) {
+        try {
+            composeRule.waitUntil(5_000L) {
+                shadowOf(Looper.getMainLooper()).idle()
+                done()
+            }
+        } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
+            val http = dev.ohmyoops.ppm.client.PpmHttp.client.dispatcher
+            throw AssertionError(
+                "$what: loaded=${m.org.loaded} unsupported=${m.org.unsupported} error=${m.org.error} view=${m.org.view != null} " +
+                    "api=${m.api != null} server saw=${org.seen.map { it.first }} " +
+                    "http running=${http.runningCalls().map { it.request().url }} queued=${http.queuedCalls().map { it.request().url }}",
+                e,
+            )
+        }
+    }
+
     private fun waitForRequest(line: String) = composeRule.waitUntil(5_000L) { org.body(line) != null }
 
     /** Clicks [tag] once it can be pressed (a form's submit waits on what it loads). */
@@ -234,7 +252,7 @@ class OrgChartUiTest {
         val m = model()
         org.view = null
         show(false) { Column { OrgRailButton(m); OrgAgentBadge(m, "s1") } }
-        composeRule.waitUntil(5_000L) { m.org.unsupported }
+        waitOrg(m, "unsupported") { m.org.unsupported }
         assertTrue(noTag("rail-org-chart"))
         assertTrue(noTag("org-agent-badge-s1"))
         assertTrue(!m.org.enabled)
@@ -471,12 +489,13 @@ class OrgChartUiTest {
         org.readDelayMs = 300
         val m = model()
         var tile: Any? = null
-        show(true) { tile = orgDrawerTile(m) {} }
-        // The tile is a plain value, not a node: run the main looper, where the read's answer lands.
-        composeRule.waitUntil(5_000L) {
-            shadowOf(Looper.getMainLooper()).idle()
-            tile != null
+        // The tile is a value, not a node: it marks itself with one, so the wait goes through
+        // composition as every other wait here does (a wait on the bare value never saw the recomposition).
+        show(true) {
+            tile = orgDrawerTile(m) {}
+            if (tile != null) Box(Modifier.testTag("org-drawer-tile-offered"))
         }
+        waitForTag("org-drawer-tile-offered")
         composeRule.runOnIdle {
             val t = tile as dev.ohmyoops.ppm.design.kit.DrawerToolTileItem
             assertEquals("Team", t.title)
