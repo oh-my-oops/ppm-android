@@ -328,7 +328,10 @@ fun PhoneAiProviderPage(
                 savePatch(AiSettingsPatch.leftoverIdleMinutes(minutes)) { it.copy(leftoverProcessesIdleMinutes = minutes) }
             },
             moreSettings = settings?.let { loaded ->
-                { PhoneRecoveryAndMemoryCards(loaded) { patch, local -> savePatch(patch, local) } }
+                {
+                    PhoneRecoveryAndMemoryCards(loaded) { patch, local -> savePatch(patch, local) }
+                    dev.ohmyoops.ppm.app.ui.NextOffersSettings(model, model.liveSync.revision(dev.ohmyoops.ppm.app.ui.settingsSectionsShown(dev.ohmyoops.ppm.app.ui.SettingsCategory.Ai)))
+                }
             },
         )
     }

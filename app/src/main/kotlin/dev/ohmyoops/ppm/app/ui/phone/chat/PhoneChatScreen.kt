@@ -240,6 +240,8 @@ fun PhoneChatScreen(
     promptSuggestion: String? = null,
     /** The suggestion went into the box ([composerState]), for the draft to be saved. */
     onPromptSuggestionTaken: (String) -> Unit = {},
+    /** PPM's own suggestion: its chip's long press offers "Turn off suggestions", which runs this. */
+    onTurnOffSuggestion: (() -> Unit)? = null,
     /** Right above the queued messages and the composer: the `/btw` side question's answer. */
     aboveComposerContent: @Composable () -> Unit = {},
     transcriptContent: @Composable () -> Unit = {},
@@ -406,7 +408,7 @@ fun PhoneChatScreen(
                 var openingComposer by remember { mutableStateOf(false) }
                 // A phone has no Tab: Claude's suggestion is a tap above the box, which takes it and opens the box.
                 if (promptSuggestion != null && draftText.isEmpty()) {
-                    PhonePromptSuggestionChip(promptSuggestion) {
+                    PhonePromptSuggestionChip(promptSuggestion, onTurnOff = onTurnOffSuggestion) {
                         composerState.setTextAndPlaceCursorAtEnd(promptSuggestion)
                         onPromptSuggestionTaken(promptSuggestion)
                         TextInputFocus.asked()

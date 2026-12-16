@@ -189,6 +189,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import dev.ohmyoops.ppm.app.ErrorToastMessage
+import dev.ohmyoops.ppm.client.saveSuggestionSettings
+import dev.ohmyoops.ppm.protocol.TurnOptions
+import dev.ohmyoops.ppm.state.NextOffers
 
 /** Chips of the composer row: 11.5 px, with the body's 1.5 line height. */
 private val chipText = ppmText(11.5f, lineHeight = 17.25f)
@@ -340,12 +346,28 @@ fun ChatComposer(
         return true
     }
 
-    // Claude's guess at the next prompt, on an empty, idle box: its placeholder, and Tab (a tap on a phone) takes it.
-    val offeredSuggestion = offeredPromptSuggestion(
-        state.promptSuggestion, chat.providerId, running, offline, tab.firstSendPending, tab.draft.text, tab.agent != null,
+    // The next-step box under the last answer (ppm/155): Ctrl+Enter on an empty box presses its first reply,
+    // and while it shows no suggestion is offered (its first reply is the AI's own pick).
+    val shownNextStep = NextOffers.nextStepToShow(state.nextStep, idle = !running, disabled = tab.firstSendPending || offline)
+    // PPM's next-message suggestion (ppm-rs, any provider), else Claude's own guess: on an empty, idle box its
+    // placeholder, and Tab (a tap on a phone) takes it.
+    val ppmSuggestion = NextOffers.suggestionToShow(
+        state.suggestion, state.hiddenSuggestionId, idle = !running, composerEmpty = tab.draft.text.isEmpty() && tab.agent == null,
+        disabled = tab.firstSendPending || offline, nextStepShown = shownNextStep != null,
     )
+    val offeredSuggestion = ppmSuggestion?.text ?: offeredPromptSuggestion(
+        state.promptSuggestion, chat.providerId, running, offline, tab.firstSendPending, tab.draft.text, tab.agent != null,
+    )?.takeIf { shownNextStep == null }
+    // Typing over PPM's suggestion turns it down; it comes back when the box is empty again.
+    ppmSuggestion?.let { offered ->
+        LaunchedEffect(offered.id) {
+            snapshotFlow { tab.draft.text.isNotEmpty() }.first { it }
+            chat.suggestionFeedback(offered.id, "dismissed")
+        }
+    }
     fun acceptSuggestion() {
         val suggestion = offeredSuggestion ?: return
+        ppmSuggestion?.let { chat.suggestionFeedback(it.id, "used") }
         tab.draft.setTextAndPlaceCursorAtEnd(suggestion)
         tab.edited()
         tab.requestFocus()
@@ -358,6 +380,11 @@ fun ChatComposer(
             true
         } else {
             when {
+                // Ctrl+Enter on an empty box presses the next-step box's first reply.
+                shownNextStep != null && NextOffers.pressesFirstReply(event.key == Key.Enter, event.isCtrlPressed || event.isMetaPressed, event.isShiftPressed, event.isAltPressed, tab.draft.text) -> {
+                    chat.send(shownNextStep.replies.first(), TurnOptions(permissionMode = tab.permissionMode?.value))
+                    true
+                }
                 // A keyboard's Return sends and Shift+Return breaks the line, as on the web.
                 event.key == Key.Enter && !event.isShiftPressed -> {
                     send()
@@ -443,7 +470,9 @@ fun ChatComposer(
         val placeholder = offeredSuggestion ?: composerPlaceholder(running, offline, idleComposerPlaceholder(state.turnStop))
         if (mobile) {
             // A phone has no Tab: the suggestion is a tap above the textarea there.
-            if (offeredSuggestion != null) PromptSuggestionChip(offeredSuggestion, ::acceptSuggestion)
+            if (offeredSuggestion != null) {
+                PromptSuggestionChip(offeredSuggestion, ::acceptSuggestion, onTurnOff = ppmSuggestion?.let { offered -> { turnOffSuggestions(model, chat, offered.id) } })
+            }
             // `px-3 pb-0 pt-2 text-sm leading-relaxed min-h-12 max-h-32`: 16 px phone input, two lines
             // to start (48 dp with the padding) and room to grow to 128 dp.
             ComposerField(
@@ -560,9 +589,11 @@ fun ChatComposer(
  * rounded-full border bg-surface px-2.5 text-xs`, a sparkle and the suggestion on one line.
  */
 @Composable
-private fun PromptSuggestionChip(suggestion: String, onAccept: () -> Unit) {
+private fun PromptSuggestionChip(suggestion: String, onAccept: () -> Unit, onTurnOff: (() -> Unit)? = null) {
     val tokens = LocalPpmTokens.current
     val shape = RoundedCornerShape(999.dp)
+    // PPM's own suggestion: a long press offers "Turn off suggestions" (`composer-suggestion-chip.tsx`).
+    var menuAt by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
     Row(
         Modifier
             .padding(start = 8.dp, end = 8.dp, top = 8.dp)
@@ -571,7 +602,13 @@ private fun PromptSuggestionChip(suggestion: String, onAccept: () -> Unit) {
             .background(tokens.panel2.color)
             .cssBorder(tokens.border.color, shape)
             .webTitle("Use this suggestion")
-            .ppmClickable(pressedColor = tokens.surfaceHover.color, shape = shape, onClickLabel = "Use this suggestion", onClick = onAccept)
+            .then(
+                if (onTurnOff == null) {
+                    Modifier.ppmClickable(pressedColor = tokens.surfaceHover.color, shape = shape, onClickLabel = "Use this suggestion", onClick = onAccept)
+                } else {
+                    Modifier.pressable(pressedColor = tokens.surfaceHover.color, shape = shape, onLongClick = { menuAt = it }, onClick = onAccept)
+                },
+            )
             .padding(horizontal = 10.dp)
             .testTag("prompt-suggestion-chip"),
         verticalAlignment = Alignment.CenterVertically,
@@ -579,6 +616,35 @@ private fun PromptSuggestionChip(suggestion: String, onAccept: () -> Unit) {
     ) {
         PpmIcon(ProductIcon.Sparkles, 14.dp, tokens.text2.color)
         TruncatedText(AnnotatedString(suggestion), ppmText(12f, lineHeight = 16f).copy(color = tokens.text2.color))
+    }
+    if (onTurnOff != null) {
+        menuAt?.let { at ->
+            ContextMenuPopup(at, { menuAt = null }) {
+                MenuItem("Turn off suggestions", onClick = {
+                    menuAt = null
+                    onTurnOff()
+                })
+            }
+        }
+    }
+}
+
+/**
+ * Suggestions switched off from a chip (`ComposerSuggestionChip`'s menu): saved on the server, the chip's
+ * suggestion hidden for good in this chat, and a toast saying where to turn them back on.
+ */
+internal fun turnOffSuggestions(model: AppModel, chat: ChatController, id: String) {
+    val api = model.api ?: return
+    model.scope.launch {
+        try {
+            api.saveSuggestionSettings(kotlinx.serialization.json.buildJsonObject { put("enabled", kotlinx.serialization.json.JsonPrimitive(false)) })
+            chat.hideSuggestion(id)
+            model.toast(ErrorToastMessage("Suggestions turned off", "Turn them back on in Settings → AI Provider.", kind = ErrorToastMessage.Kind.SUCCESS))
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            model.toast(ErrorToastMessage("Could not turn off suggestions", e.message))
+        }
     }
 }
 

@@ -123,6 +123,8 @@ import dev.ohmyoops.ppm.chat.LocalToolImages
 import dev.ohmyoops.ppm.chat.LocalTurnChanges
 import dev.ohmyoops.ppm.chat.MarkdownImages
 import dev.ohmyoops.ppm.chat.McpSignInBar
+import dev.ohmyoops.ppm.chat.NextStepBoxView
+import dev.ohmyoops.ppm.state.NextOffers
 import dev.ohmyoops.ppm.chat.ToolImages
 import dev.ohmyoops.ppm.chat.TurnChangesHost
 import dev.ohmyoops.ppm.chat.TurnStopBar
@@ -355,6 +357,7 @@ fun ChatPane(
         }
     }
     val popoverHost = remember(tab.tabId) { FooterPopoverHostState() }
+    var openUsageSignal by remember(tab.tabId) { mutableIntStateOf(0) }
     val pickers = rememberComposerPickers(model, tab)
 
     var contextRowLeftPx by remember { mutableIntStateOf(0) }
@@ -542,6 +545,14 @@ fun ChatPane(
                             onOpenRecoverySettings = { model.openSettings("ai") },
                         )
                         }
+                        // The next-step box under the last answer (ppm/155): a button sends its label, as Continue does.
+                        NextOffers.nextStepToShow(
+                            state.nextStep,
+                            idle = !state.isRunning,
+                            disabled = tab.firstSendPending || composerOverride != null || reconnect.stage != ReconnectStage.HIDDEN,
+                        )?.let { box ->
+                            NextStepBoxView(box, onReply = { label -> chat.send(label, TurnOptions(permissionMode = tab.permissionMode?.value)) })
+                        }
                         if (showMcpBar) {
                             McpSignInBar(
                                 state.mcpNeedsAuth,
@@ -672,6 +683,7 @@ fun ChatPane(
                                     pickedAccountLabel = pickedLabel,
                                     narrow = narrow,
                                     connectionTrouble = reconnect.stage != ReconnectStage.HIDDEN,
+                                    openUsageSignal = openUsageSignal,
                                 )
                             }
 
@@ -694,6 +706,20 @@ fun ChatPane(
                                     images = images,
                                 )
                                 if (tab.editFork != null) EditingLine(onCancel = tab::cancelEdit)
+                                if (composerOverride == null) {
+                                    UsageLimitBannerHost(
+                                        model = model,
+                                        usageInfo = usage?.usage,
+                                        providerId = tab.providerId,
+                                        pickedAccountId = pickedAccountId,
+                                        onViewUsage = { openUsageSignal++ },
+                                        onSwitchAccount = if (!tab.providerPending && !tab.firstSendPending) {
+                                            { id, label -> model.selectAccount(tab, id, label) { usageReader.read(refresh = false) } }
+                                        } else {
+                                            null
+                                        },
+                                    )
+                                }
                                 if (composerOverride != null) composerOverride() else ChatComposer(
                                     model = model,
                                     tab = tab,

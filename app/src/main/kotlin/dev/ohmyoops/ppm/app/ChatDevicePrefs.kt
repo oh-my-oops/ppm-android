@@ -7,6 +7,10 @@ import dev.ohmyoops.ppm.client.KeyValueStore
 import dev.ohmyoops.ppm.state.ChatViewMode
 import dev.ohmyoops.ppm.state.SessionArchive
 import dev.ohmyoops.ppm.state.SessionStatusFilter
+import dev.ohmyoops.ppm.state.UsageLimitBanner
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * How this device shows chats, kept on it as the web keeps them in `localStorage`: the view mode
@@ -22,6 +26,15 @@ class ChatDevicePrefs(private val store: KeyValueStore) {
 
     var autoArchiveDays by mutableStateOf(store.get(AUTO_KEY)?.toIntOrNull()?.takeIf { it in SessionArchive.AUTO_ARCHIVE_DAYS } ?: 0)
         private set
+
+    /** The usage banner's dismissals (`ppm.usage-banner-dismissed`): `{ [dismissKey]: period }`. */
+    var usageBannerDismissed by mutableStateOf(readDismissed(store.get(USAGE_BANNER_KEY)))
+        private set
+
+    fun dismissUsageBanner(key: String, period: String) {
+        usageBannerDismissed = UsageLimitBanner.withDismissal(usageBannerDismissed, key, period)
+        store.put(USAGE_BANNER_KEY, JsonObject(usageBannerDismissed.mapValues { JsonPrimitive(it.value) }).toString())
+    }
 
     fun chooseViewMode(mode: ChatViewMode) {
         viewMode = mode
@@ -46,5 +59,14 @@ class ChatDevicePrefs(private val store: KeyValueStore) {
         const val VIEW_MODE_KEY = "ppm.chat.viewMode"
         const val FILTER_KEY = "ppm.chatHistory.status"
         const val AUTO_KEY = "ppm.chatHistory.autoArchiveDays"
+        const val USAGE_BANNER_KEY = "ppm.usage-banner-dismissed"
+
+        internal fun readDismissed(raw: String?): Map<String, String> = try {
+            (Json.parseToJsonElement(raw ?: "{}") as? JsonObject)
+                ?.mapNotNull { (k, v) -> (v as? JsonPrimitive)?.takeIf { it.isString }?.let { k to it.content } }
+                ?.toMap().orEmpty()
+        } catch (_: Exception) {
+            emptyMap()
+        }
     }
 }

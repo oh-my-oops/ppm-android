@@ -26,6 +26,11 @@ import dev.ohmyoops.ppm.design.ProductIcon
 import dev.ohmyoops.ppm.design.TruncatedText
 import dev.ohmyoops.ppm.design.cssBorder
 import dev.ohmyoops.ppm.design.ppmClickable
+import dev.ohmyoops.ppm.app.ui.pressable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import dev.ohmyoops.ppm.design.ppmText
 import dev.ohmyoops.ppm.protocol.TurnOptions
 import dev.ohmyoops.ppm.state.ChatController
@@ -56,9 +61,11 @@ internal fun PhoneContextMeterChip(model: AppModel, tab: ChatTab, chat: ChatCont
  * a sparkle and the suggestion on one line; a 44 dp target around its 30 dp face.
  */
 @Composable
-internal fun PhonePromptSuggestionChip(suggestion: String, onAccept: () -> Unit) {
+internal fun PhonePromptSuggestionChip(suggestion: String, onTurnOff: (() -> Unit)? = null, onAccept: () -> Unit) {
     val tokens = LocalPpmTokens.current
     val shape = RoundedCornerShape(999.dp)
+    // PPM's own suggestion: a long press opens a sheet with "Turn off suggestions" (`composer-suggestion-chip.tsx`).
+    var menuOpen by remember { mutableStateOf(false) }
     Box(
         Modifier
             .fillMaxWidth()
@@ -72,7 +79,13 @@ internal fun PhonePromptSuggestionChip(suggestion: String, onAccept: () -> Unit)
                 .clip(shape)
                 .background(tokens.panel2.color)
                 .cssBorder(tokens.border.color, shape)
-                .ppmClickable(pressedColor = tokens.surfaceHover.color, shape = shape, onClickLabel = "Use this suggestion", onClick = onAccept)
+                .then(
+                    if (onTurnOff == null) {
+                        Modifier.ppmClickable(pressedColor = tokens.surfaceHover.color, shape = shape, onClickLabel = "Use this suggestion", onClick = onAccept)
+                    } else {
+                        Modifier.pressable(pressedColor = tokens.surfaceHover.color, shape = shape, onLongClick = { menuOpen = true }, onClick = onAccept)
+                    },
+                )
                 .padding(horizontal = 12.dp)
                 .testTag("prompt-suggestion-chip"),
             verticalAlignment = Alignment.CenterVertically,
@@ -80,6 +93,17 @@ internal fun PhonePromptSuggestionChip(suggestion: String, onAccept: () -> Unit)
         ) {
             PpmIcon(ProductIcon.Sparkles, 14.dp, tokens.text2.color)
             TruncatedText(AnnotatedString(suggestion), ppmText(13f, lineHeight = 18f).copy(color = tokens.text2.color))
+        }
+    }
+    if (menuOpen && onTurnOff != null) {
+        dev.ohmyoops.ppm.design.kit.Sheet(title = "Suggested next message", onDismiss = { menuOpen = false }, forceBottomSheet = true) {
+            dev.ohmyoops.ppm.app.ui.SheetRow(
+                label = "Turn off suggestions",
+                onClick = {
+                    menuOpen = false
+                    onTurnOff()
+                },
+            )
         }
     }
 }

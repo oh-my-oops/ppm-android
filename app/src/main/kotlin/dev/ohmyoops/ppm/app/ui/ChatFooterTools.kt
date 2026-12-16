@@ -224,6 +224,8 @@ fun ChatFooterTools(
     onCompact: (() -> Unit)? = null,
     /** The ··· menu's View, Bookmarks and Export as Markdown. */
     moreExtras: ChatMoreExtras? = null,
+    /** Bumped by the usage-limit banner's View usage: opens the usage menu, as the ring does. */
+    openUsageSignal: Int = 0,
 ) {
     val tokens = LocalPpmTokens.current
     val mobile = LocalPpmMobile.current
@@ -257,6 +259,17 @@ fun ChatFooterTools(
         moreFrom = from
         if (panel == FooterToolsPanel.More && prevFrom != from) return
         toggle(FooterToolsPanel.More)
+    }
+
+    LaunchedEffect(openUsageSignal) {
+        if (openUsageSignal == 0) return@LaunchedEffect
+        moreView = MoreView.Main
+        if (isAntigravity) {
+            panel = FooterToolsPanel.Usage
+        } else {
+            moreFrom = MoreTrigger.Ring
+            panel = FooterToolsPanel.More
+        }
     }
 
     val nowMs = rememberResetClockMillis()
@@ -607,6 +620,7 @@ fun ChatPaneFooterTools(
     narrow: Boolean,
     connectionTrouble: Boolean,
     modifier: Modifier = Modifier,
+    openUsageSignal: Int = 0,
 ) {
     var menuOpenedForAccounts by remember { mutableStateOf(false) }
     var debugOpen by remember { mutableStateOf(false) }
@@ -641,6 +655,7 @@ fun ChatPaneFooterTools(
 
     ChatFooterTools(
         moreExtras = rememberChatMoreExtras(model, tab),
+        openUsageSignal = openUsageSignal,
         managerRole = managerRole,
         usageInfo = usageInfo,
         providerId = tab.providerId,

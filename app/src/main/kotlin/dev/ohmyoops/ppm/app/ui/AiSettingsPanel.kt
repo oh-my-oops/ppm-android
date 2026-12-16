@@ -406,6 +406,7 @@ internal fun AiSettingsSection(model: AppModel) {
                 if (n != null && n != current) state.save(AiSettingsPatch.memoryGuard(field.key, MemoryGuardSettings.wire(field, n)))
             }
         }
+        NextOffersSettings(model, liveRevision)
         if (providerTabs.size > 1) ProviderTabs(providerTabs, activeTab) { state.activeTab = it }
         // Each provider's fields are its own: read again from its settings when its tab opens.
         key(activeTab) {

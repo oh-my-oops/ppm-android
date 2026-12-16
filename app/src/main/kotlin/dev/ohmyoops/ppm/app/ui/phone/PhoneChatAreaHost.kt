@@ -102,6 +102,9 @@ import dev.ohmyoops.ppm.design.ppmText
 import dev.ohmyoops.ppm.protocol.ProviderInfo
 import dev.ohmyoops.ppm.protocol.ReplyReference
 import dev.ohmyoops.ppm.protocol.TurnOptions
+import dev.ohmyoops.ppm.state.NextOffers
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.first
 import dev.ohmyoops.ppm.state.ChatController
 import dev.ohmyoops.ppm.state.ComposerTurnChips
 import dev.ohmyoops.ppm.app.ui.ComposerTurnChipRow
@@ -263,6 +266,28 @@ internal fun PhoneChatContent(
         if (model.resumes > 0) reconnect.restart()
     }
 
+    // The next-step box (ppm/155) and PPM's next-message suggestion, by the web's rules (`NextOffers`).
+    val offersOffline = reconnect.stage != ReconnectStage.HIDDEN
+    val shownNextStep = chatState?.let { st ->
+        NextOffers.nextStepToShow(st.nextStep, idle = !st.isRunning, disabled = startingConversation || offersOffline)
+    }
+    val ppmSuggestion = if (chatTab != null && chatState != null) {
+        NextOffers.suggestionToShow(
+            chatState.suggestion, chatState.hiddenSuggestionId, idle = !chatState.isRunning,
+            composerEmpty = chatTab.draft.text.isEmpty() && chatTab.agent == null,
+            disabled = startingConversation || offersOffline, nextStepShown = shownNextStep != null,
+        )
+    } else {
+        null
+    }
+    // Typing over PPM's suggestion turns it down; it comes back when the box is empty again.
+    if (ppmSuggestion != null && chatTab != null && chatController != null) {
+        LaunchedEffect(ppmSuggestion.id) {
+            snapshotFlow { chatTab.draft.text.isNotEmpty() }.first { it }
+            chatController.suggestionFeedback(ppmSuggestion.id, "dismissed")
+        }
+    }
+
     val replyEditBanner = chatTab?.let { t ->
         val reply = t.replyTo
         when {
@@ -330,15 +355,33 @@ internal fun PhoneChatContent(
                     }
                 },
                 promptSuggestion = chatTab?.let { tab ->
-                    offeredPromptSuggestion(
+                    ppmSuggestion?.text ?: offeredPromptSuggestion(
                         chatState?.promptSuggestion, tab.providerId, isStreaming, reconnect.stage != ReconnectStage.HIDDEN,
                         startingConversation, tab.draft.text, tab.agent != null,
-                    )
+                    )?.takeIf { shownNextStep == null }
                 },
-                onPromptSuggestionTaken = { chatTab?.edited() },
+                onPromptSuggestionTaken = {
+                    ppmSuggestion?.let { chatController?.suggestionFeedback(it.id, "used") }
+                    chatTab?.edited()
+                },
+                onTurnOffSuggestion = ppmSuggestion?.let { offered ->
+                    chatController?.let { chat -> { dev.ohmyoops.ppm.app.ui.turnOffSuggestions(model, chat, offered.id) } }
+                },
                 aboveComposerContent = {
                     if (chatTab != null) {
                         ChatSideQuestion(model, chatTab, chatTab.session?.id ?: chatState?.sessionId, Modifier.padding(horizontal = 12.dp))
+                        dev.ohmyoops.ppm.app.ui.UsageLimitBannerHost(
+                            model = model,
+                            usageInfo = usageInfo,
+                            providerId = providerId,
+                            pickedAccountId = pickedAccountId,
+                            onViewUsage = { if (hasAccounts) showAccountSheet = true },
+                            onSwitchAccount = if (usage != null && !chatTab.providerPending && !chatTab.firstSendPending) {
+                                { id, label -> model.selectAccount(chatTab, id, label) { usage.reader.read(refresh = false) } }
+                            } else {
+                                null
+                            },
+                        )
                     }
                 },
                 schedulesChip = {
@@ -441,7 +484,10 @@ internal fun PhoneChatContent(
                 },
                 bannersContent = {
                     if (chatTab != null && chatController != null && chatState != null) {
-                        PhoneChatBanners(model, chatTab, chatController, chatState.turnStop.takeIf { !chatState.isRunning }, chatState.mcpNeedsAuth)
+                        PhoneChatBanners(
+                            model, chatTab, chatController, chatState.turnStop.takeIf { !chatState.isRunning }, chatState.mcpNeedsAuth,
+                            nextStep = shownNextStep,
+                        )
                     }
                 },
                 transcriptContent = {
@@ -733,6 +779,7 @@ private fun PhoneChatBanners(
     chat: ChatController,
     stop: dev.ohmyoops.ppm.protocol.TurnStop?,
     mcpNeedsAuth: List<String>,
+    nextStep: dev.ohmyoops.ppm.protocol.NextStepBox? = null,
 ) {
     if (tab.providerPending) {
         when (val gate = tab.gate) {
@@ -771,6 +818,10 @@ private fun PhoneChatBanners(
                             onOpenAccounts = { model.openSettings("accounts") },
                             onOpenRecoverySettings = { model.openSettings("ai") },
                         )
+    }
+    // The next-step box under the last answer (ppm/155): a button sends its label, as Continue does.
+    nextStep?.let { box ->
+        dev.ohmyoops.ppm.chat.NextStepBoxView(box, onReply = { label -> chat.send(label, TurnOptions(permissionMode = tab.permissionMode?.value)) })
     }
     if (mcpNeedsAuth.any { it !in model.mcpSignInDismissed }) {
         McpSignInBar(

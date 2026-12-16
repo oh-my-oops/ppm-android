@@ -7,12 +7,14 @@ import dev.ohmyoops.ppm.protocol.ChatClientMessage
 import dev.ohmyoops.ppm.protocol.ChatEvent
 import dev.ohmyoops.ppm.protocol.ChatFrame
 import dev.ohmyoops.ppm.protocol.ChatReply
+import dev.ohmyoops.ppm.protocol.ChatSuggestion
 import dev.ohmyoops.ppm.protocol.ChatTurnRefs
 import dev.ohmyoops.ppm.protocol.EffortStatusReport
 import dev.ohmyoops.ppm.protocol.HistoryMessage
 import dev.ohmyoops.ppm.protocol.HistoryPage
 import dev.ohmyoops.ppm.protocol.InlineImage
 import dev.ohmyoops.ppm.protocol.LiveBackgroundTask
+import dev.ohmyoops.ppm.protocol.NextStepBox
 import dev.ohmyoops.ppm.protocol.ReplyReference
 import dev.ohmyoops.ppm.protocol.Reported
 import dev.ohmyoops.ppm.protocol.SessionPhase
@@ -137,6 +139,26 @@ class ChatTranscript(var providerId: String? = null) {
     /** Claude's guess at the next prompt (`prompt_suggestion`), until a turn starts or a message is sent. */
     var promptSuggestion: String? = null
         private set
+
+    /**
+     * PPM's next-message suggestion (`next_message_suggestion`, ppm-rs), until a turn starts, a message
+     * is sent or the server withdraws it.
+     */
+    var suggestion: ChatSuggestion? = null
+        private set
+
+    /** The next-step box under the last answer (ppm/155), cleared like [suggestion]. */
+    var nextStep: NextStepBox? = null
+        private set
+
+    /** Turn ids this socket saw start, newest last: a suggestion or box for an older one is out of date. */
+    private var seenTurnIds: List<String> = emptyList()
+
+    private fun clearOffers() {
+        promptSuggestion = null
+        suggestion = null
+        nextStep = null
+    }
 
     /** The MCP servers the session's Claude cannot use until someone signs in, as the server last listed them. */
     var mcpNeedsAuth: List<String> = emptyList()
@@ -308,7 +330,18 @@ class ChatTranscript(var providerId: String? = null) {
                 // Made: later messages of this chat carry no request.
                 worktreeWanted = false
             }
-            is ChatFrame.TurnStarted -> frame.clientMessageId?.let { bindTurn(it, frame.turnId) }
+            is ChatFrame.TurnStarted -> {
+                seenTurnIds = NextOffers.rememberTurnId(seenTurnIds, frame.turnId)
+                frame.clientMessageId?.let { bindTurn(it, frame.turnId) }
+                // A new turn: whatever was suggested after the last one no longer applies.
+                suggestion = null
+                nextStep = null
+            }
+            is ChatFrame.NextMessageSuggestion ->
+                if (!NextOffers.isStale(frame.suggestion.turnId, seenTurnIds)) suggestion = frame.suggestion
+            is ChatFrame.NextMessageSuggestionCleared -> if (suggestion?.id == frame.id) suggestion = null
+            is ChatFrame.NextStep -> if (!NextOffers.isStale(frame.box.turnId, seenTurnIds)) nextStep = frame.box
+            is ChatFrame.NextStepCleared -> if (nextStep?.id == frame.id) nextStep = null
             is ChatFrame.PermissionModeChanged -> effects += ChatEffect.PermissionModeChanged(frame.mode)
             // Dated when the server took it, on the server's clock: the time cards and history are dated by.
             is ChatFrame.MessageAccepted -> frame.serverTime?.let { at ->
@@ -347,7 +380,7 @@ class ChatTranscript(var providerId: String? = null) {
         val id = "local-user-$localCounter-$now"
         activity++
         turnStop = null
-        promptSuggestion = null
+        clearOffers()
         unanswered.values.removeAll { now - it.sentAt >= 60_000 }
         unanswered[id] = Unanswered(content, replyTo, now, turnRefs.takeIf { it.isNotEmpty() })
         if (unanswered.size > 20) unanswered.remove(unanswered.keys.first())
@@ -512,9 +545,16 @@ class ChatTranscript(var providerId: String? = null) {
             activity++
             if (!wasRunning) turnFinalized = false
             turnStop = null
-            promptSuggestion = null
-        } else if (stop is Reported.Value) {
-            turnStop = stop.value
+            clearOffers()
+        } else {
+            if (stop is Reported.Value) turnStop = stop.value
+            // The server sends the current offers only while idle; a greeting without the field leaves them alone.
+            (state.suggestion as? Reported.Value)?.let { r ->
+                suggestion = r.value?.takeUnless { NextOffers.isStale(it.turnId, seenTurnIds) }
+            }
+            (state.nextStep as? Reported.Value)?.let { r ->
+                nextStep = r.value?.takeUnless { NextOffers.isStale(it.turnId, seenTurnIds) }
+            }
         }
         val stateTitle = state.title
         if (
@@ -588,7 +628,7 @@ class ChatTranscript(var providerId: String? = null) {
         if (next.isRunning) {
             activity++
             turnStop = null
-            promptSuggestion = null
+            clearOffers()
             if (!wasRunning) turnFinalized = false
             return
         }

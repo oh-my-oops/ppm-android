@@ -189,6 +189,10 @@ data class SessionStateFrame(
     val serverTime: Long? = null,
     /** The calls Smart's judge let run, read back from the session trace; null when this greeting does not carry them. */
     val aiApproved: List<AiApprovedMark>? = null,
+    /** The next-message suggestion on offer (ppm-rs, idle only); not reported leaves the one shown alone. */
+    val suggestion: Reported<ChatSuggestion> = Reported.NotReported,
+    /** The next-step box under the last answer (ppm/155); not reported leaves it as it was. */
+    val nextStep: Reported<NextStepBox> = Reported.NotReported,
 )
 
 /** A sent message's turn (`turn_started`): the client id it was sent under, and the turn it opened or joined. */
@@ -298,6 +302,15 @@ sealed interface ChatFrame {
      */
     data class PermissionModeChanged(val mode: String) : ChatFrame
 
+    /** PPM's guess at the person's next message (`next_message_suggestion`, ppm-rs), any provider. */
+    data class NextMessageSuggestion(val suggestion: ChatSuggestion) : ChatFrame
+    /** A suggestion withdrawn (`next_message_suggestion_cleared`): only the one with [id] goes. */
+    data class NextMessageSuggestionCleared(val id: String?) : ChatFrame
+    /** The next-step box under the last answer (`next_step`, ppm/155). */
+    data class NextStep(val box: NextStepBox) : ChatFrame
+    /** The box withdrawn (`next_step_cleared`): only the one with [id] goes. */
+    data class NextStepCleared(val id: String?) : ChatFrame
+
     companion object {
         /** A list of server names; anything but an array is none (`Array.isArray(list) ? list : []`). */
         private fun names(json: JsonElement?): List<String> = json.array.orEmpty().mapNotNull { it.string }
@@ -326,6 +339,16 @@ sealed interface ChatFrame {
                         aiApproved = if ((json as? JsonObject)?.containsKey("aiApproved") == true) AiApprovedMark.list(json["aiApproved"]) else null,
                         effortStatus = if ((json as? JsonObject)?.containsKey("effortStatus") == true) {
                             Reported.Value(EffortStatusReport.from(json["effortStatus"]))
+                        } else {
+                            Reported.NotReported
+                        },
+                        suggestion = if ((json as? JsonObject)?.containsKey("suggestion") == true) {
+                            Reported.Value(ChatSuggestion.from(json["suggestion"]))
+                        } else {
+                            Reported.NotReported
+                        },
+                        nextStep = if ((json as? JsonObject)?.containsKey("nextStep") == true) {
+                            Reported.Value(NextStepBox.from(json["nextStep"]))
                         } else {
                             Reported.NotReported
                         },
@@ -372,6 +395,10 @@ sealed interface ChatFrame {
                 "background_tasks" -> BackgroundTasks(LiveBackgroundTask.list(json["tasks"]))
                 "prompt_suggestion" -> json["suggestion"].string?.let(::PromptSuggestion) ?: Event(ChatEvent.from(json), seq)
                 "session_worktree" -> SessionWorktree.from(json["worktree"])?.let(::WorktreeChanged) ?: Event(ChatEvent.from(json), seq)
+                "next_message_suggestion" -> ChatSuggestion.from(json)?.let(::NextMessageSuggestion) ?: Event(ChatEvent.from(json), seq)
+                "next_message_suggestion_cleared" -> NextMessageSuggestionCleared(json["id"].string)
+                "next_step" -> NextStepBox.from(json)?.let(::NextStep) ?: Event(ChatEvent.from(json), seq)
+                "next_step_cleared" -> NextStepCleared(json["id"].string)
                 "permission_mode_changed" -> json["mode"].string?.takeIf { it.isNotEmpty() }?.let(::PermissionModeChanged) ?: Event(ChatEvent.from(json), seq)
                 else -> Event(ChatEvent.from(json), seq)
             }
@@ -406,6 +433,15 @@ sealed interface ChatClientMessage {
 
     data object Cancel : ChatClientMessage {
         override val json get() = buildJsonObject { put("type", "cancel") }
+    }
+
+    /** What became of a next-message suggestion (`suggestion_feedback`): `used` or `dismissed`. */
+    data class SuggestionFeedback(val id: String, val action: String) : ChatClientMessage {
+        override val json get() = buildJsonObject {
+            put("type", "suggestion_feedback")
+            put("id", id)
+            put("action", action)
+        }
     }
 
     /**

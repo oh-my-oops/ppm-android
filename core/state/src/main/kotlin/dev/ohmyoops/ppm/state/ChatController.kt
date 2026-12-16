@@ -105,6 +105,12 @@ data class ChatState(
     val contextWindowPct: Int? = null,
     /** Claude's guess at the next prompt, offered by an empty composer until a turn starts. */
     val promptSuggestion: String? = null,
+    /** PPM's next-message suggestion (ppm-rs), any provider. */
+    val suggestion: dev.ohmyoops.ppm.protocol.ChatSuggestion? = null,
+    /** The next-step box under the last answer (ppm/155). */
+    val nextStep: dev.ohmyoops.ppm.protocol.NextStepBox? = null,
+    /** A suggestion hidden for good because suggestions were switched off from its chip. */
+    val hiddenSuggestionId: String? = null,
     /** The MCP servers this chat's Claude cannot use until someone signs in. */
     val mcpNeedsAuth: List<String> = emptyList(),
     /** Messages sent while a turn ran, not yet read by the AI, in the order it will read them: the server's list. */
@@ -325,6 +331,27 @@ class ChatController(
         transmit(frame)
         publish()
     }
+
+    private var suggestionFeedbackSent: NextOffers.FeedbackSent? = null
+
+    /**
+     * Tell the server what became of a suggestion (`used` or `dismissed`); it backs off after repeated
+     * dismissals. Each action goes out once per suggestion, and nothing after `used`.
+     */
+    fun suggestionFeedback(id: String, action: String) {
+        if (id.isEmpty()) return
+        val next = NextOffers.feedbackToSend(suggestionFeedbackSent, id, action) ?: return
+        suggestionFeedbackSent = next
+        transmit(ChatClientMessage.SuggestionFeedback(id, action))
+    }
+
+    /** Suggestions were switched off from a chip: the one with [id] stays hidden in this chat. */
+    fun hideSuggestion(id: String) {
+        hiddenSuggestionId = id
+        publish()
+    }
+
+    private var hiddenSuggestionId: String? = null
 
     fun cancel() {
         transmit(ChatClientMessage.Cancel)
@@ -784,6 +811,9 @@ class ChatController(
             liveTasks = transcript.liveTasks,
             contextWindowPct = transcript.contextWindowPct,
             promptSuggestion = transcript.promptSuggestion,
+            suggestion = transcript.suggestion,
+            nextStep = transcript.nextStep,
+            hiddenSuggestionId = hiddenSuggestionId,
             queue = transcript.queue.messages,
             queueAnswer = transcript.queue.answer,
             effortStatus = transcript.effortStatus,
