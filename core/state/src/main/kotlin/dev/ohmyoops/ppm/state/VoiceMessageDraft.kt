@@ -136,8 +136,14 @@ class VoiceMessageDraft(
     }
 
     private fun patch(id: String, change: (VoiceDraft) -> VoiceDraft) {
-        val current = _draft.value ?: return
-        if (current.id == id) commit(change(current))
+        // The upload and the transcript can land at once on two threads (a scope that is not the main
+        // one): a compare-and-set keeps one from writing back the other's older draft.
+        while (true) {
+            val current = _draft.value ?: return
+            if (current.id != id) return
+            if (_draft.compareAndSet(current, change(current))) break
+        }
+        persist()
     }
 
     /** What the chat's draft keeps of the voice now (`voiceDraftToStored`): nothing until the upload landed. */
