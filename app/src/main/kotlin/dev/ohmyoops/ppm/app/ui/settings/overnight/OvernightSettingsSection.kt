@@ -70,9 +70,11 @@ import dev.ohmyoops.ppm.state.overnightLines
 import dev.ohmyoops.ppm.state.overnightNightState
 import dev.ohmyoops.ppm.state.overnightNightStoppable
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
 
@@ -198,10 +200,14 @@ fun OvernightSettingsSection(
         val client = api ?: return@LaunchedEffect
         if (project.isEmpty()) return@LaunchedEffect
         try {
-            val (s, n) = coroutineScope {
-                val s = async { client.overnightSettings(project) }
-                val n = async { client.overnightNights(project) }
-                s.await() to n.await()
+            // Both reads run off the main thread and the effect resumes once, back on it: awaiting
+            // children from the effect itself can resume it on the worker that finished last.
+            val (s, n) = withContext(Dispatchers.IO) {
+                coroutineScope {
+                    val s = async { client.overnightSettings(project) }
+                    val n = async { client.overnightNights(project) }
+                    s.await() to n.await()
+                }
             }
             data = s
             draft = s.settings
