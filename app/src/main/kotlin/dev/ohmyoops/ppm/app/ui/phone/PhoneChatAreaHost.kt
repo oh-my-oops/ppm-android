@@ -40,6 +40,7 @@ import dev.ohmyoops.ppm.app.attach
 import dev.ohmyoops.ppm.app.pendingSpecStart
 import dev.ohmyoops.ppm.app.startSpec
 import dev.ohmyoops.ppm.app.removeAttachment
+import dev.ohmyoops.ppm.app.ui.ChatFindBar
 import dev.ohmyoops.ppm.app.ui.ChatSideQuestion
 import dev.ohmyoops.ppm.app.ui.ComposerPickerList
 import dev.ohmyoops.ppm.app.ui.VoiceMessageEffects
@@ -509,31 +510,34 @@ internal fun PhoneChatContent(
                                         versionsDisabled = running,
                                     )
                                 }
-                                ChatTranscriptView(
-                                    state = chatState,
-                                    onRespond = { req, ok, data -> chatController.respond(req, ok, data) },
-                                    onLoadEarlier = chatController::loadEarlier,
-                                    onReload = { chatController.reload() },
-                                    modifier = Modifier.fillMaxSize(),
-                                    jumps = remember(chatTab.tabId) { model.chatJumps.filter { it.first == chatTab.tabId }.map { it.second } },
-                                    welcome = {
-                                        chatTab.welcomeList?.let { list ->
-                                            SessionListPanel(model, list, onOpen = { model.replaceTab(chatTab.tabId, it) }, Modifier.padding(horizontal = 16.dp))
-                                        }
-                                    },
-                                    welcomeActions = if (model.info?.minimalMode == true) null else ({ OnboardingEntryRow(model, compact = true) }),
-                                    onDismiss = chatController::dismissMessage,
-                                    onClearErrors = chatController::clearErrors,
-                                    jumpRequest = model.chatJump?.takeIf { it.sessionId == chatState.sessionId },
-                                    onJumpTaken = model::chatJumpDone,
-                                    turnTools = chatTab.turnLinks.tools,
-                                    // Not while the draft, which may carry a reply of its own, is on its way, nor while an edit's version is made.
-                                    onReply = if (chatTab.draftLoading || chatTab.editForking) null else chatTab::selectReply,
-                                    edits = edits,
-                                    bottomFade = true,
-                                    // The phone's footer starts where the list ends (no `-12dp` pull as in `ChatPane`).
-                                    overlappedByFooter = false,
-                                )
+                                Box(Modifier.fillMaxSize()) {
+                                    ChatTranscriptView(
+                                        state = chatState,
+                                        onRespond = { req, ok, data -> chatController.respond(req, ok, data) },
+                                        onLoadEarlier = chatController::loadEarlier,
+                                        onReload = { chatController.reload() },
+                                        modifier = Modifier.fillMaxSize(),
+                                        jumps = remember(chatTab.tabId) { model.chatJumps.filter { it.first == chatTab.tabId }.map { it.second } },
+                                        welcome = {
+                                            chatTab.welcomeList?.let { list ->
+                                                SessionListPanel(model, list, onOpen = { model.replaceTab(chatTab.tabId, it) }, Modifier.padding(horizontal = 16.dp))
+                                            }
+                                        },
+                                        welcomeActions = if (model.info?.minimalMode == true) null else ({ OnboardingEntryRow(model, compact = true) }),
+                                        onDismiss = chatController::dismissMessage,
+                                        onClearErrors = chatController::clearErrors,
+                                        jumpRequest = model.chatJump?.takeIf { it.sessionId == chatState.sessionId },
+                                        onJumpTaken = model::chatJumpDone,
+                                        turnTools = chatTab.turnLinks.tools,
+                                        // Not while the draft, which may carry a reply of its own, is on its way, nor while an edit's version is made.
+                                        onReply = if (chatTab.draftLoading || chatTab.editForking) null else chatTab::selectReply,
+                                        edits = edits,
+                                        bottomFade = true,
+                                        // The phone's footer starts where the list ends (no `-12dp` pull as in `ChatPane`).
+                                        overlappedByFooter = false,
+                                    )
+                                    ChatFindBar(model, chatTab, chatState, onLoadEarlier = chatController::loadEarlier)
+                                }
                             }
                         }
                     }

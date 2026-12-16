@@ -302,6 +302,9 @@ sealed interface ChatFrame {
      */
     data class PermissionModeChanged(val mode: String) : ChatFrame
 
+    /** The answer to this device's `background_tool` (ppm/152); a move that worked shows as the call's own result. */
+    data class BackgroundToolResult(val backgrounded: Boolean, val error: String?) : ChatFrame
+
     /** PPM's guess at the person's next message (`next_message_suggestion`, ppm-rs), any provider. */
     data class NextMessageSuggestion(val suggestion: ChatSuggestion) : ChatFrame
     /** A suggestion withdrawn (`next_message_suggestion_cleared`): only the one with [id] goes. */
@@ -399,6 +402,7 @@ sealed interface ChatFrame {
                 "next_message_suggestion_cleared" -> NextMessageSuggestionCleared(json["id"].string)
                 "next_step" -> NextStepBox.from(json)?.let(::NextStep) ?: Event(ChatEvent.from(json), seq)
                 "next_step_cleared" -> NextStepCleared(json["id"].string)
+                "background_tool_result" -> BackgroundToolResult(json["backgrounded"].bool != false, json["error"].string)
                 "permission_mode_changed" -> json["mode"].string?.takeIf { it.isNotEmpty() }?.let(::PermissionModeChanged) ?: Event(ChatEvent.from(json), seq)
                 else -> Event(ChatEvent.from(json), seq)
             }
@@ -433,6 +437,14 @@ sealed interface ChatClientMessage {
 
     data object Cancel : ChatClientMessage {
         override val json get() = buildJsonObject { put("type", "cancel") }
+    }
+
+    /** "Run in background" on a running shell call (ppm/152): a Claude chat's live CLI moves it. */
+    data class BackgroundTool(val toolUseId: String) : ChatClientMessage {
+        override val json get() = buildJsonObject {
+            put("type", "background_tool")
+            put("toolUseId", toolUseId)
+        }
     }
 
     /** What became of a next-message suggestion (`suggestion_feedback`): `used` or `dismissed`. */

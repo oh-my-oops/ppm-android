@@ -315,6 +315,15 @@ private fun ChatMoreExtraRows(extras: ChatMoreExtras, onOpenBookmarks: () -> Uni
             },
         )
     }
+    extras.onFind?.let { find ->
+        MoreMenuRow(
+            icon = { PpmIcon(ProductIcon.Search, 16.dp, tokens.text3.color) },
+            label = "Find in chat",
+            testTag = "more-find-in-chat",
+            onClick = find,
+            hint = { BasicText("Ctrl+F", style = hintStyle, maxLines = 1, softWrap = false) },
+        )
+    }
     extras.onExport?.let { export ->
         MoreMenuRow(
             icon = { PpmIcon(ProductIcon.Download, 16.dp, tokens.text3.color) },

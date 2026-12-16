@@ -368,6 +368,7 @@ internal fun PhoneTranscriptLocals(model: AppModel, tab: ChatTab, chat: ChatCont
         LocalChatTabs provides tabs,
         LocalShellCodeActions provides rememberShellCodeActions(model, tab.project),
         LocalAgentSessionOpener provides agents,
+        *dev.ohmyoops.ppm.app.ui.chatToolLocals(model, tab, chat, state),
         LocalAsyncQuestions provides AsyncQuestions(
             state.items,
             state.queue,

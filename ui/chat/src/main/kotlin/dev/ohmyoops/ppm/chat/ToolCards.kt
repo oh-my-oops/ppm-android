@@ -88,6 +88,7 @@ import dev.ohmyoops.ppm.protocol.string
 import dev.ohmyoops.ppm.state.BashPartial
 import dev.ohmyoops.ppm.state.SHELL_TOOLS
 import dev.ohmyoops.ppm.state.ToolBlock
+import dev.ohmyoops.ppm.state.ToolRowRules
 import dev.ohmyoops.ppm.state.agentCardPayload
 import dev.ohmyoops.ppm.state.isAgent
 import dev.ohmyoops.ppm.state.isAsyncAgentLaunchAck
@@ -203,6 +204,29 @@ fun ToolCardView(tool: ToolBlock, completed: Boolean, modifier: Modifier = Modif
     val ppmStopped = ppmSummary != null && completed && result == null
     val ppmErrorLine = if (ppmSummary != null && isError && rawOutput != null) remember(rawOutput) { ppmToolErrorLine(rawOutput) } else ""
     val dbBadge = if (!isError && dbToolOf(tool.name) == DB_QUERY_TOOL) remember(rawOutput) { dbRowsBadge(rawOutput) } else null
+    // ppm/152: a shell command is a terminal block on a timeline; MCP, web and Grep calls one compact row.
+    if (tool.requestId == null) {
+        val rowStatus = ToolRowRules.status(isError, result != null || hasAnswers || wasApproved, completed)
+        if (tool.name == "Bash" || tool.name == "PowerShell") {
+            BashBlockView(
+                toolName = tool.name,
+                command = jsString(tool.input["command"]),
+                description = jsString(tool.input["description"]).ifEmpty { null },
+                background = tool.input["run_in_background"] == JsonPrimitive(true),
+                output = rawOutput,
+                streaming = partial,
+                status = rowStatus,
+                exitCode = result?.exitCode,
+                toolUseId = tool.toolUseId,
+                modifier = modifier,
+            )
+            return
+        }
+        if (LocalCompactToolRows.current && ppmSummary == null && dbToolOf(tool.name) == null && deviceToolOf(tool.name) == null && ToolRowRules.usesToolRow(tool.name)) {
+            ToolRowView(tool.name, tool.input, rawOutput, partial, rowStatus, result?.exitCode, tool.toolUseId, modifier)
+            return
+        }
+    }
     val shape = RoundedCornerShape(11.dp)
     // Named for "Show in chat" (`data-tool-ref`), and lit once it is jumped to (`[data-flash="card"]`):
     // the border the accent at 55%, a 1 px ring and a glow around it, in and out over 200 ms.
@@ -584,7 +608,7 @@ internal fun formatDelay(seconds: Double): String {
 }
 
 @Composable
-private fun ToolSummaryLine(name: String, input: JsonElement, modifier: Modifier) {
+internal fun ToolSummaryLine(name: String, input: JsonElement, modifier: Modifier) {
     val tokens = LocalPpmTokens.current
     val summary = remember(name, input) { toolSummary(name, input) }
     // `<Icon className="size-3 inline" /> {name}`: icons sit in the line, a space from the words.
@@ -654,7 +678,7 @@ private fun inlineIconDrop(): Dp = with(LocalDensity.current) {
 
 /** What an expanded card shows about the call itself. */
 @Composable
-private fun ToolDetails(name: String, input: JsonElement, toolUseId: String? = null) {
+internal fun ToolDetails(name: String, input: JsonElement, toolUseId: String? = null) {
     val tokens = LocalPpmTokens.current
     fun s(key: String) = jsString(input[key])
     val dbCall = remember(name, input) { dbToolCall(name, input) }

@@ -194,6 +194,7 @@ import kotlinx.coroutines.launch
 import dev.ohmyoops.ppm.app.ErrorToastMessage
 import dev.ohmyoops.ppm.client.saveSuggestionSettings
 import dev.ohmyoops.ppm.protocol.TurnOptions
+import dev.ohmyoops.ppm.state.EscapeStop
 import dev.ohmyoops.ppm.state.NextOffers
 
 /** Chips of the composer row: 11.5 px, with the body's 1.5 line height. */
@@ -380,6 +381,22 @@ fun ChatComposer(
             true
         } else {
             when {
+                // Escape stops the running turn (Settings → General → Chat); an open picker took it above.
+                EscapeStop.stopsNow(
+                    escape = event.key == Key.Escape,
+                    modifiers = event.isCtrlPressed || event.isMetaPressed || event.isAltPressed || event.isShiftPressed,
+                    enabled = model.chatPrefs.escapeStopsTurn,
+                    isStreaming = state.isRunning,
+                    overlayOpen = false,
+                ) -> {
+                    chat.cancel()
+                    true
+                }
+                // Ctrl+F opens this chat's find bar (Keyboard Shortcuts → "Find in Chat").
+                event.key == Key.F && (event.isCtrlPressed || event.isMetaPressed) && !event.isShiftPressed && !event.isAltPressed -> {
+                    tab.findSignal++
+                    true
+                }
                 // Ctrl+Enter on an empty box presses the next-step box's first reply.
                 shownNextStep != null && NextOffers.pressesFirstReply(event.key == Key.Enter, event.isCtrlPressed || event.isMetaPressed, event.isShiftPressed, event.isAltPressed, tab.draft.text) -> {
                     chat.send(shownNextStep.replies.first(), TurnOptions(permissionMode = tab.permissionMode?.value))
@@ -572,7 +589,7 @@ fun ChatComposer(
                 MicButton(tab, mobile = mobile, enabled = !locked, onClick = toggleMic)
             }
             if (showsStop(running, hasContent)) {
-                StopButton(mobile = mobile, onClick = chat::cancel)
+                StopButton(mobile = mobile, escapeStops = !mobile && model.chatPrefs.escapeStopsTurn, onClick = chat::cancel)
             } else {
                 SendButton(tab, mobile = mobile, enabled = canSend, onClick = ::send)
             }
@@ -1278,7 +1295,7 @@ private fun ActionSquareButton(
 }
 
 @Composable
-private fun StopButton(mobile: Boolean, onClick: () -> Unit) {
+private fun StopButton(mobile: Boolean, escapeStops: Boolean = false, onClick: () -> Unit) {
     val tokens = LocalPpmTokens.current
     ActionSquareButton(
         icon = ProductIcon.Square,
@@ -1287,7 +1304,7 @@ private fun StopButton(mobile: Boolean, onClick: () -> Unit) {
         tint = Color.White,
         hoverFill = tokens.error.opacity(0.8),
         ariaLabel = "Stop response",
-        title = "Stop",
+        title = if (escapeStops) "Stop (Esc)" else "Stop",
         onClick = onClick,
     )
 }

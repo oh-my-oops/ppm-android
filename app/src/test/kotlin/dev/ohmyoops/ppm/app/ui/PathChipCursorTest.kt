@@ -13,6 +13,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.moveTo
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
 import androidx.test.core.app.ApplicationProvider
@@ -133,7 +134,7 @@ class PathChipCursorTest {
                 )
             }
         }
-        compose.onNodeWithText("WebFetch", substring = true).performClick()
+        compose.onNodeWithTag("tool-row-request").performClick()
         val link = compose.onAllNodes(hasClickAction())[1]
         assertEquals(icon(PointerIcon.TYPE_HAND), cursorAt(link) { it / 2f })
         link.performClick()

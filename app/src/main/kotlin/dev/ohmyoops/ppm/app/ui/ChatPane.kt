@@ -477,6 +477,7 @@ fun ChatPane(
                             LocalChatTabs provides tabs,
                             LocalShellCodeActions provides rememberShellCodeActions(model, tab.project),
                             LocalAgentSessionOpener provides agentOpener,
+                            *chatToolLocals(model, tab, chat, state),
                             // A Codex question's answer goes out as the composer would send it, in its permission mode,
                             // and mid-turn as Send now: steered into the running turn, not left in the queue.
                             LocalAsyncQuestions provides AsyncQuestions(
@@ -503,35 +504,39 @@ fun ChatPane(
                                     )
                                 }
                                 CompositionLocalProvider(LocalTurnChanges provides turnChanges) {
-                                    ChatTranscriptView(
-                                        state,
-                                        onRespond = { request, approved, data -> chat.respond(request, approved, data) },
-                                        onLoadEarlier = chat::loadEarlier,
-                                        onReload = { chat.reload() },
-                                        modifier = Modifier.cssFlex(grow = true),
-                                        jumps = remember(tab.tabId) { model.chatJumps.filter { it.first == tab.tabId }.map { it.second } },
-                                        welcome = {
-                                            // `w-full px-4`; picking a chat shows it in this tab.
-                                            tab.welcomeList?.let { list ->
-                                                SessionListPanel(model, list, onOpen = { model.replaceTab(tab.tabId, it) }, Modifier.padding(horizontal = 16.dp))
-                                            }
-                                        },
-                                        welcomeActions = if (model.info?.minimalMode == true) null else ({
-                                            dev.ohmyoops.ppm.app.ui.shell.OnboardingEntryRow(model, compact = true)
-                                        }),
-                                        onDismiss = chat::dismissMessage,
-                                        onClearErrors = chat::clearErrors,
-                                        jumpRequest = model.chatJump?.takeIf { it.sessionId == state.sessionId },
-                                        onJumpTaken = model::chatJumpDone,
-                                        turnTools = tab.turnLinks.tools,
-                                        // Not while the draft, which may carry a reply of its own, is on its way, nor
-                                        // while an edit's version is made.
-                                        onReply = if (tab.draftLoading || tab.editForking) null else tab::selectReply,
-                                        edits = edits,
-                                        bottomFade = true,
-                                        overlappedByFooter = footerDirectlyAfterList,
-                                        timeline = timeline,
-                                    )
+                                    // ··· → Find in chat: its bar floats over the transcript's top end.
+                                    Box(Modifier.cssFlex(grow = true)) {
+                                        ChatTranscriptView(
+                                            state,
+                                            onRespond = { request, approved, data -> chat.respond(request, approved, data) },
+                                            onLoadEarlier = chat::loadEarlier,
+                                            onReload = { chat.reload() },
+                                            modifier = Modifier.fillMaxSize(),
+                                            jumps = remember(tab.tabId) { model.chatJumps.filter { it.first == tab.tabId }.map { it.second } },
+                                            welcome = {
+                                                // `w-full px-4`; picking a chat shows it in this tab.
+                                                tab.welcomeList?.let { list ->
+                                                    SessionListPanel(model, list, onOpen = { model.replaceTab(tab.tabId, it) }, Modifier.padding(horizontal = 16.dp))
+                                                }
+                                            },
+                                            welcomeActions = if (model.info?.minimalMode == true) null else ({
+                                                dev.ohmyoops.ppm.app.ui.shell.OnboardingEntryRow(model, compact = true)
+                                            }),
+                                            onDismiss = chat::dismissMessage,
+                                            onClearErrors = chat::clearErrors,
+                                            jumpRequest = model.chatJump?.takeIf { it.sessionId == state.sessionId },
+                                            onJumpTaken = model::chatJumpDone,
+                                            turnTools = tab.turnLinks.tools,
+                                            // Not while the draft, which may carry a reply of its own, is on its way, nor
+                                            // while an edit's version is made.
+                                            onReply = if (tab.draftLoading || tab.editForking) null else tab::selectReply,
+                                            edits = edits,
+                                            bottomFade = true,
+                                            overlappedByFooter = footerDirectlyAfterList,
+                                            timeline = timeline,
+                                        )
+                                        ChatFindBar(model, tab, state, onLoadEarlier = chat::loadEarlier)
+                                    }
                                 }
                             }
                         }

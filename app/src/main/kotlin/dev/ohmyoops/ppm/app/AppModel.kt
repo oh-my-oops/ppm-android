@@ -3567,6 +3567,9 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
                 chat.tabOpener = { request -> answerAiTabOpen(chat, request) }
                 if (tab.type == "assistant") assistant.wire(chat)
                 chat.onAttention = { attention -> chatAttention(chat, attention) }
+                chat.onBackgroundRefused = { error ->
+                    toast(ErrorToastMessage("Couldn't run the command in the background", description = error))
+                }
                 chat.defaultsFor = { provider -> newChatCache.settings()?.defaults?.get(provider) }
                 chat.modePicked = { mode -> patchTabMetadata(id, "permissionMode" to JsonPrimitive(mode.value), "permissionModeSource" to JsonPrimitive("user")) }
                 chat.modeAdopted = { mode -> patchTabMetadata(id, "permissionMode" to JsonPrimitive(mode.value), "permissionModeSource" to JsonPrimitive("inherited")) }
@@ -3747,6 +3750,11 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
     }
 
     /** A bookmark (`useChatJumpStore.jump({ sessionId, turnId })`): the open chat brings the turn on screen. */
+    /** Find in chat: bring the message holding a match on screen. */
+    fun jumpToMessage(sessionId: String, messageId: String) {
+        chatJump = ChatJumpRequest(sessionId, null, messageId, monotonicMillis())
+    }
+
     fun jumpToTurn(sessionId: String, turnId: String) {
         chatJump = ChatJumpRequest(sessionId, null, null, monotonicMillis(), turnId)
     }
@@ -5254,6 +5262,12 @@ class ChatTab(val tabId: String, session: SessionInfo?, val project: String, pro
     /** Hears what may need the user while this chat is not in front (set by the model). */
     var onAttention: ((ChatAttention) -> Unit)? = null
 
+    /** "Run in background" was refused by the chat's CLI: the app says so in a toast. */
+    var onBackgroundRefused: ((String?) -> Unit)? = null
+
+    /** Bumped by ··· → Find in chat and Ctrl+F: opens this chat's find bar (ppm/152). */
+    var findSignal by mutableIntStateOf(0)
+
     /** The AI settings' default model and effort per provider, shown while there is no session (set by the model). */
     var defaultsFor: ((String) -> ProviderDefaults?)? = null
 
@@ -5879,6 +5893,7 @@ class ChatTab(val tabId: String, session: SessionInfo?, val project: String, pro
             it.onAttention = onAttention
             it.defaultsFor = defaultsFor
             it.onPermissionModeChanged = ::adoptModeChangedElsewhere
+            it.onBackgroundRefused = { error -> onBackgroundRefused?.invoke(error) }
             it.start()
         }
         this.controller = controller
@@ -5932,6 +5947,7 @@ class ChatTab(val tabId: String, session: SessionInfo?, val project: String, pro
             it.onAttention = onAttention
             it.defaultsFor = defaultsFor
             it.onPermissionModeChanged = ::adoptModeChangedElsewhere
+            it.onBackgroundRefused = { error -> onBackgroundRefused?.invoke(error) }
             it.start()
         }
         this.controller = controller

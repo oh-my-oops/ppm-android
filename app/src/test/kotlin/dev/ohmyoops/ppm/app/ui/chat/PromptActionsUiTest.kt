@@ -226,8 +226,8 @@ abstract class PromptActionsUiTest(private val mobile: Boolean) {
                 ChatBlock.Tool(
                     ToolBlock(
                         toolUseId = "c1",
-                        name = "Bash",
-                        input = kotlinx.serialization.json.buildJsonObject { put("command", kotlinx.serialization.json.JsonPrimitive("ls")) },
+                        name = "Glob",
+                        input = kotlinx.serialization.json.buildJsonObject { put("pattern", kotlinx.serialization.json.JsonPrimitive("*.md")) },
                         result = dev.ohmyoops.ppm.protocol.ToolOutcome("README.md", false),
                     ),
                 ),

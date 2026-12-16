@@ -285,6 +285,10 @@ internal fun GeneralDeviceBlocks(model: AppModel) {
 
         Separator()
 
+        ChatBehaviorBlock(model)
+
+        Separator()
+
         // Change Password
         ChangePasswordBlock(
             // The current password, typed again: being signed in only proves someone reached an open PPM.
@@ -2439,6 +2443,32 @@ internal fun SettingsSectionTitle(title: String) {
         title,
         style = ppmText(13f, FontWeight.Medium, lineHeight = 18f).copy(color = tokens.text.color),
     )
+}
+
+/**
+ * Settings → General → Chat (`chat-behavior-settings.tsx`): how the chat behaves on this device, the
+ * switches PPM took from Claude Code's new look. Kept on the device, as the web keeps them.
+ */
+@Composable
+internal fun ChatBehaviorBlock(model: AppModel) {
+    val prefs = model.chatPrefs
+    Column(Modifier.testTag("settings-chat-behavior"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SettingsSectionTitle("Chat")
+        SettingsToggleRow(
+            title = "Escape stops the AI",
+            subtitle = "Press Escape while a reply is running to stop it. Escape still closes menus and pickers first.",
+            checked = prefs.escapeStopsTurn,
+            onCheckedChange = prefs::chooseEscapeStopsTurn,
+            testTag = "settings-escape-stops-turn",
+        )
+        SettingsToggleRow(
+            title = "Compact tool rows",
+            subtitle = "MCP, web and search calls as one line with the first lines of their output under it. Off shows the bordered card.",
+            checked = prefs.compactToolRows,
+            onCheckedChange = prefs::chooseCompactToolRows,
+            testTag = "settings-compact-tool-rows",
+        )
+    }
 }
 
 @Composable

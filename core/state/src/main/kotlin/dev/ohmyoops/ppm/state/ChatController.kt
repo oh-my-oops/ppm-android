@@ -212,6 +212,9 @@ class ChatController(
 
     /** Hears the chat's mode changed from outside this tab (`permission_mode_changed`); the tab takes it over. */
     var onPermissionModeChanged: ((String) -> Unit)? = null
+
+    /** A "Run in background" this device asked for was refused, with the CLI's reason. */
+    var onBackgroundRefused: ((String?) -> Unit)? = null
     var providerId: String = providerId
         private set
     var sessionId: String? = session?.id
@@ -338,6 +341,12 @@ class ChatController(
      * Tell the server what became of a suggestion (`used` or `dismissed`); it backs off after repeated
      * dismissals. Each action goes out once per suggestion, and nothing after `used`.
      */
+    /** Moves a running shell call to the background (`background_tool`); only a Claude chat's CLI can. */
+    fun backgroundTool(toolUseId: String) {
+        if (toolUseId.isEmpty()) return
+        transmit(ChatClientMessage.BackgroundTool(toolUseId))
+    }
+
     fun suggestionFeedback(id: String, action: String) {
         if (id.isEmpty()) return
         val next = NextOffers.feedbackToSend(suggestionFeedbackSent, id, action) ?: return
@@ -609,6 +618,7 @@ class ChatController(
                 is ChatEffect.AssistantUi -> answerAssistantUi(effect.request)
                 is ChatEffect.Attention -> onAttention?.invoke(effect.attention)
                 is ChatEffect.PermissionModeChanged -> onPermissionModeChanged?.invoke(effect.mode)
+                is ChatEffect.BackgroundRefused -> onBackgroundRefused?.invoke(effect.error)
             }
         }
     }

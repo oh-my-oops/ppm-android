@@ -36,7 +36,11 @@ object MessageReply {
         fun matchesQuote(item: ChatItem): Boolean {
             if (role(item) != reply.role) return false
             val text = text(item)
-            return if (reply.truncated) clipped(text) == reply.quote else text == reply.quote
+            if (if (reply.truncated) clipped(text) == reply.quote else text == reply.quote) return true
+            // A Quote of selected text carries an excerpt, taken from the drawn Markdown: compare with
+            // whitespace and Markdown marks taken out of both sides.
+            val quote = flat(reply.quote)
+            return quote.isNotEmpty() && flat(text).contains(quote)
         }
         val native = items.filter {
             ((reply.sdkUuid != null && it.sdkUuid == reply.sdkUuid) || (it.id == reply.messageId && stamp(it) == reply.timestamp)) && matchesQuote(it)
@@ -57,6 +61,34 @@ object MessageReply {
         val timestamp = stamp(item) ?: return null
         val quote = clipped(text)
         return ReplyReference(sessionId, providerId, item.id, item.sdkUuid, role, timestamp, quote, truncated = quote.length < text.length)
+    }
+
+    private val MARKS = Regex("[*_`#>~|\\[\\]()-]")
+    private val SPACES = Regex("\\s+")
+
+    /** Text with Markdown marks and runs of whitespace taken out, as a selection of the drawn text compares. */
+    fun flat(s: String): String = s.replace(MARKS, "").replace(SPACES, " ").trim()
+
+    /**
+     * The message a selected excerpt was taken from (ppm/152 Quote): the newest one whose shown text
+     * holds it. Null when none does.
+     */
+    fun itemForExcerpt(items: List<ChatItem>, excerpt: String): ChatItem? {
+        val needle = flat(excerpt)
+        if (needle.isEmpty()) return null
+        return items.lastOrNull { role(it) != null && flat(text(it)).contains(needle) }
+    }
+
+    /** A Reply to [base]'s message that quotes only [text], cut to the quote limit (`excerptReply`). */
+    fun excerpt(base: ReplyReference, text: String): ReplyReference {
+        val quote = clipped(text)
+        return base.copy(quote = quote, truncated = quote.length < text.length)
+    }
+
+    /** The composer text for a side question about [text]: `/btw`, the quote, then room to ask (`sideQuestionDraft`). */
+    fun sideQuestionDraft(text: String): String {
+        val quoted = text.split("\n").joinToString("\n") { if (it.isEmpty()) ">" else "> $it" }
+        return "/btw About this part of your answer:\n$quoted\n\n"
     }
 
     /** `message.timestamp`: as the server wrote it, or, for a message made here, as `toISOString` writes one. */

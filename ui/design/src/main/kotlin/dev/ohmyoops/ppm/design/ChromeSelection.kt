@@ -6,6 +6,7 @@ import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.magnifier
@@ -321,6 +322,13 @@ class ChromeSelectionAreaState internal constructor(private val scope: Coroutine
     /** Bumped whenever the selection or where it is drawn changes, which the toolbar follows. */
     private var tick by mutableIntStateOf(0)
     private var toolbarRect = Rect.Zero
+
+    /** What is selected, in this area's px: where a selection bar of the app's goes (ppm/152 Quote). */
+    var selectionRect by mutableStateOf(Rect.Zero)
+        private set
+
+    /** Where the app's selection bar is, in this area's px: a press there keeps the selection for its click. */
+    var barRect: Rect? = null
     private var toolbarShown = false
     private var grab = Offset.Zero
     private var pointer = Offset.Zero
@@ -467,6 +475,7 @@ class ChromeSelectionAreaState internal constructor(private val scope: Coroutine
         startShown.value = startVisible
         endShown.value = endVisible
         toolbarRect = rect
+        selectionRect = Rect(left, top, right, bottom)
         tick++
     }
 
@@ -662,7 +671,16 @@ class ChromeSelectionAreaState internal constructor(private val scope: Coroutine
  * [scroll] scrolled while a handle is held near the top or bottom.
  */
 @Composable
-fun ChromeSelectionArea(scroll: ScrollableState?, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+fun ChromeSelectionArea(
+    scroll: ScrollableState?,
+    modifier: Modifier = Modifier,
+    /**
+     * The app's own bar over a selection (Quote, Ask on the side): drawn inside the area while
+     * something is selected and no handle is held, given the area's state to read the text and place it.
+     */
+    selectionBar: (@Composable BoxScope.(ChromeSelectionAreaState) -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
     val scope = rememberCoroutineScope()
     val area = remember(scope) { ChromeSelectionAreaState(scope) }
     val toolbar = LocalTextToolbar.current
@@ -684,6 +702,7 @@ fun ChromeSelectionArea(scroll: ScrollableState?, modifier: Modifier = Modifier,
     ) {
         CompositionLocalProvider(LocalChromeSelectionArea provides area, content = content)
         SelectionHandles(area)
+        if (selectionBar != null && area.host != null && area.gesture == NONE) selectionBar(area) else area.barRect = null
     }
     SelectionBack(area)
     LaunchedEffect(area) {
@@ -706,6 +725,7 @@ private fun SelectionBack(area: ChromeSelectionAreaState) {
 private suspend fun PointerInputScope.areaGestures(area: ChromeSelectionAreaState) = awaitEachGesture {
     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
     if (area.host == null) return@awaitEachGesture
+    if (area.barRect?.contains(down.position) == true) return@awaitEachGesture
     val handle = if (down.type == PointerType.Mouse) NONE else area.handleAt(down.position)
     if (handle == NONE) {
         if (down.type != PointerType.Mouse || currentEvent.buttons.isPrimaryPressed) area.clear()

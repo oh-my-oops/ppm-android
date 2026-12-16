@@ -514,7 +514,12 @@ private fun TranscriptList(
                     Modifier
                 }
                 // An answer's text selects in place, its handles over the list, which they scroll near its edges.
-                ChromeSelectionArea(list, Modifier.weight(1f).fillMaxWidth()) {
+                val quote = LocalSelectionQuote.current
+                ChromeSelectionArea(
+                    list,
+                    Modifier.weight(1f).fillMaxWidth(),
+                    selectionBar = quote?.let { q -> { area -> SelectionQuoteBar(area, q) } },
+                ) {
                 LazyColumn(
                     Modifier
                         .fillMaxSize()

@@ -57,6 +57,9 @@ sealed interface ChatEffect {
 
     /** The chat's mode was changed from outside this tab (`permission_mode_changed`): the tab takes [mode] over. */
     data class PermissionModeChanged(val mode: String) : ChatEffect
+
+    /** The CLI would not move a shell call to the background: the tab that asked says so. */
+    data class BackgroundRefused(val error: String?) : ChatEffect
 }
 
 /** A message the server refused: what was typed, what it quoted, and why ([message]). */
@@ -343,6 +346,7 @@ class ChatTranscript(var providerId: String? = null) {
             is ChatFrame.NextStep -> if (!NextOffers.isStale(frame.box.turnId, seenTurnIds)) nextStep = frame.box
             is ChatFrame.NextStepCleared -> if (nextStep?.id == frame.id) nextStep = null
             is ChatFrame.PermissionModeChanged -> effects += ChatEffect.PermissionModeChanged(frame.mode)
+            is ChatFrame.BackgroundToolResult -> if (!frame.backgrounded) effects += ChatEffect.BackgroundRefused(frame.error)
             // Dated when the server took it, on the server's clock: the time cards and history are dated by.
             is ChatFrame.MessageAccepted -> frame.serverTime?.let { at ->
                 val index = items.indexOfLast { it.id == frame.clientMessageId }

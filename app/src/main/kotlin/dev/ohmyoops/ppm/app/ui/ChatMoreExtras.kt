@@ -66,6 +66,8 @@ data class ChatMoreExtras(
     val onExport: (() -> Unit)? = null,
     /** The chat's place on the agent team: its agent row, or "Turn into agent"; null while the chart is off. */
     val org: dev.ohmyoops.ppm.app.ui.org.OrgChatMenu? = null,
+    /** Find in chat (ppm/152): opens the transcript's find bar. */
+    val onFind: (() -> Unit)? = null,
 ) {
     /**
      * [count] is the chat's bookmarks; [content] the drill-in, given Back, "jumped" (close the menu)
@@ -97,6 +99,7 @@ internal fun rememberChatMoreExtras(model: AppModel, tab: ChatTab): ChatMoreExtr
     val org = dev.ohmyoops.ppm.app.ui.org.rememberChatOrgMenu(model, tab)
     return ChatMoreExtras(
         org = org,
+        onFind = { tab.findSignal++ },
         viewMode = model.chatPrefs.viewMode,
         onCycleView = model.chatPrefs::cycleViewMode,
         bookmarks = if (canExport && sessionId != null && list != null) {

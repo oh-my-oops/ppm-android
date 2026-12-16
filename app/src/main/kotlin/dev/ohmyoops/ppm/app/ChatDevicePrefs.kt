@@ -31,6 +31,24 @@ class ChatDevicePrefs(private val store: KeyValueStore) {
     var usageBannerDismissed by mutableStateOf(readDismissed(store.get(USAGE_BANNER_KEY)))
         private set
 
+    /** Settings → General → Chat: Escape stops the running turn (`escapeStopsTurn`, on by default). */
+    var escapeStopsTurn by mutableStateOf(store.get(ESCAPE_STOPS_KEY) != "false")
+        private set
+
+    /** Settings → General → Chat: MCP, web and search calls as compact rows (`compactToolRows`, on by default). */
+    var compactToolRows by mutableStateOf(store.get(COMPACT_ROWS_KEY) != "false")
+        private set
+
+    fun chooseEscapeStopsTurn(on: Boolean) {
+        escapeStopsTurn = on
+        store.put(ESCAPE_STOPS_KEY, on.toString())
+    }
+
+    fun chooseCompactToolRows(on: Boolean) {
+        compactToolRows = on
+        store.put(COMPACT_ROWS_KEY, on.toString())
+    }
+
     fun dismissUsageBanner(key: String, period: String) {
         usageBannerDismissed = UsageLimitBanner.withDismissal(usageBannerDismissed, key, period)
         store.put(USAGE_BANNER_KEY, JsonObject(usageBannerDismissed.mapValues { JsonPrimitive(it.value) }).toString())
@@ -60,6 +78,8 @@ class ChatDevicePrefs(private val store: KeyValueStore) {
         const val FILTER_KEY = "ppm.chatHistory.status"
         const val AUTO_KEY = "ppm.chatHistory.autoArchiveDays"
         const val USAGE_BANNER_KEY = "ppm.usage-banner-dismissed"
+        const val ESCAPE_STOPS_KEY = "ppm.chat.escapeStopsTurn"
+        const val COMPACT_ROWS_KEY = "ppm.chat.compactToolRows"
 
         internal fun readDismissed(raw: String?): Map<String, String> = try {
             (Json.parseToJsonElement(raw ?: "{}") as? JsonObject)

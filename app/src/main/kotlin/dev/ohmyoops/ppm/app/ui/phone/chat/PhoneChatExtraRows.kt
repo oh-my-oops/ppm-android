@@ -46,6 +46,18 @@ internal fun PhoneChatExtraRows(extras: ChatMoreExtras, onOpenBookmarks: () -> U
                 onClick = onOpenBookmarks,
             )
         }
+        extras.onFind?.let { find ->
+            SessionInfoActionRow(
+                icon = ProductIcon.Search,
+                label = "Find in chat",
+                showTopBorder = true,
+                testTag = "phone-more-find-in-chat",
+                onClick = {
+                    onDismiss()
+                    find()
+                },
+            )
+        }
         extras.onExport?.let { export ->
             SessionInfoActionRow(
                 icon = ProductIcon.Download,

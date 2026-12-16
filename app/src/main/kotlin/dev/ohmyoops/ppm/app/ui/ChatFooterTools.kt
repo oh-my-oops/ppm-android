@@ -502,6 +502,12 @@ fun ChatFooterTools(
                 },
                 extras = moreExtras?.let { e ->
                     e.copy(
+                        onFind = e.onFind?.let { find ->
+                            {
+                                close()
+                                find()
+                            }
+                        },
                         onExport = e.onExport?.let { export ->
                             {
                                 close()
