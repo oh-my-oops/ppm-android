@@ -53,4 +53,21 @@ class UiPrefsTest {
         assertEquals(prefs, UiPrefs.from(Json.parseToJsonElement(prefs.toJson().toString())))
         assertEquals(null, UiPrefs.from(Json.parseToJsonElement("""{"diffSideBySide":"inline"}""")).diffSideBySide)
     }
+
+    @Test
+    fun `the rail's placements, classic switch and seen tags are read as the web sanitizes them (ppm-164)`() {
+        val prefs = UiPrefs.from(
+            Json.parseToJsonElement(
+                """{"railPlacements":{"journal":"rail","git":"pinned","":"more","w:logs":"hidden","tasks":3},"railClassic":true,"seenFeatureBadges":["assistant",4,"assistant","android"]}""",
+            ),
+        )
+        assertEquals(mapOf("journal" to "rail", "w:logs" to "hidden"), prefs.railPlacements)
+        assertEquals(true, prefs.railClassic)
+        assertEquals(listOf("assistant", "android"), prefs.seenFeatureBadges)
+        assertEquals(prefs, UiPrefs.from(Json.parseToJsonElement(prefs.toJson().toString())))
+        val bad = UiPrefs.from(Json.parseToJsonElement("""{"railPlacements":["rail"],"railClassic":"yes","seenFeatureBadges":"assistant"}"""))
+        assertEquals(null, bad.railPlacements)
+        assertEquals(null, bad.railClassic)
+        assertEquals(null, bad.seenFeatureBadges)
+    }
 }

@@ -10,6 +10,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -202,11 +203,12 @@ class SchedulesUiTest {
     }
 
     @Test
-    fun `the rail button counts runs in the next 24 hours and shows a dot for a problem`() {
+    fun `the rail button shows a red dot for a problem and its runs only in its label`() {
         val model = model()
         show(mobile = false) { SchedulesRailButton(model) }
-        waitForTag("rail-schedules-count")
-        composeRule.onNodeWithTag("rail-schedules-dot", useUnmergedTree = true).assertExists()
+        waitForTag("rail-schedules-dot")
+        // ppm/164: the upcoming count is no longer a badge on the rail.
+        assertEquals(0, composeRule.onAllNodesWithTag("rail-schedules-count", useUnmergedTree = true).fetchSemanticsNodes().size)
         composeRule.onNodeWithContentDescription("Schedules · 1 in the next 24 h · 1 needs attention").assertExists()
     }
 

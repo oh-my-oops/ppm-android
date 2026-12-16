@@ -2,13 +2,10 @@ package dev.ohmyoops.ppm.app.ui.schedules
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -19,7 +16,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.ohmyoops.ppm.app.AppModel
 import dev.ohmyoops.ppm.app.AppSchedules
@@ -30,7 +26,6 @@ import dev.ohmyoops.ppm.design.ProductIcon
 import dev.ohmyoops.ppm.design.kit.DrawerToolTileItem
 import dev.ohmyoops.ppm.design.kit.HoverTooltip
 import dev.ohmyoops.ppm.design.ppmClickable
-import dev.ohmyoops.ppm.design.ppmText
 import dev.ohmyoops.ppm.state.schedules.RailSummary
 import dev.ohmyoops.ppm.state.schedules.railLabel
 import dev.ohmyoops.ppm.state.schedules.railSummary
@@ -64,8 +59,8 @@ private fun schedulesShown(model: AppModel): Boolean {
 }
 
 /**
- * The rail's Schedules button (`nav-section-rail.tsx`): the count of runs in the next 24 h in the
- * accent colour in one corner, a red dot in the other when something needs a look.
+ * The rail's Schedules button (`nav-section-rail.tsx`): a red dot only when something needs a look
+ * (ppm/164); the runs in the next 24 h are in its label.
  */
 @Composable
 fun SchedulesRailButton(model: AppModel) {
@@ -92,21 +87,6 @@ fun SchedulesRailButton(model: AppModel) {
                         Modifier.align(Alignment.BottomEnd).padding(bottom = 5.dp, end = 5.dp).size(8.dp).clip(CircleShape)
                             .background(tokens.error.color).testTag("rail-schedules-dot"),
                     )
-                }
-            }
-            if (summary.upcoming > 0) {
-                Box(
-                    Modifier
-                        .align(Alignment.TopEnd)
-                        .offset((-2).dp, 2.dp)
-                        .defaultMinSize(minWidth = 16.dp, minHeight = 16.dp)
-                        .background(tokens.accent.color, RoundedCornerShape(999.dp))
-                        .padding(horizontal = 4.dp)
-                        .testTag("rail-schedules-count"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    val n = summary.upcoming
-                    BasicText(if (n > 99) "99+" else "$n", style = ppmText(9.5f, FontWeight.SemiBold).copy(color = tokens.accentFg.color))
                 }
             }
         }

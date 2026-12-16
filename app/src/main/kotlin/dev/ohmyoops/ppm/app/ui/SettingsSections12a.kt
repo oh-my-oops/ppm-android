@@ -855,6 +855,17 @@ internal fun AppearanceExtrasSection(model: AppModel) {
             testTag = "settings-gutter-changes",
         )
 
+        // The rail's pinned layout came with ppm/164; this keeps the one before it a switch away. Tablet only.
+        if (model.wide) {
+            SettingsToggleRow(
+                title = "Classic Rail",
+                subtitle = "Show every item on the left rail. Off: pinned items only, the rest in ⋯ More.",
+                checked = model.railClassic,
+                onCheckedChange = { model.setRailClassicPref(it) },
+                testTag = "settings-classic-rail",
+            )
+        }
+
         Separator()
 
         // Tab Style

@@ -663,6 +663,18 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
     var gutterChanges by mutableStateOf(false)
         private set
 
+    /** The feature tags already opened (`seenFeatureBadges`): a launcher's NEW/BETA goes once the feature is opened (ppm/164). */
+    var seenFeatureBadges by mutableStateOf<List<String>>(emptyList())
+        private set
+
+    /** Where the user put rail items (`railPlacements`): only departures from the default (ppm/164). */
+    var railPlacements by mutableStateOf<Map<String, dev.ohmyoops.ppm.state.rail.RailPlacement>>(emptyMap())
+        private set
+
+    /** Every item on the rail at once, as before ppm/164 (`railClassic`, Settings → Appearance → Classic Rail). */
+    var railClassic by mutableStateOf(false)
+        private set
+
     /**
      * Diffs side by side rather than inline (`diffSideBySide`, on by default), shared through the
      * server's UI prefs: the diff tab and Review changes. A phone is always inline.
@@ -761,6 +773,33 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
         gutterChanges = on
         saveUiPrefs()
         putUiPref { put("gutterChanges", on) }
+    }
+
+    /** A launcher opened [featureId]'s feature: its NEW/BETA tag goes, on every device. */
+    fun markFeatureSeen(featureId: String?) {
+        val next = dev.ohmyoops.ppm.state.rail.FeatureBadges.markSeen(seenFeatureBadges, featureId) ?: return
+        seenFeatureBadges = next
+        saveUiPrefs()
+        putUiPref { put("seenFeatureBadges", JsonArray(next.map(::JsonPrimitive))) }
+    }
+
+    /** Moves a rail item to the rail, More or hidden; null puts it back where the default has it. */
+    fun setRailPlacement(id: String, to: dev.ohmyoops.ppm.state.rail.RailPlacement?) {
+        commitRailPlacements(dev.ohmyoops.ppm.state.rail.RailModel.withPlacement(railPlacements, id, to))
+    }
+
+    fun resetRailPlacements() = commitRailPlacements(emptyMap())
+
+    private fun commitRailPlacements(next: Map<String, dev.ohmyoops.ppm.state.rail.RailPlacement>) {
+        railPlacements = next
+        saveUiPrefs()
+        putUiPref { put("railPlacements", JsonObject(next.mapValues { JsonPrimitive(it.value.wire) })) }
+    }
+
+    fun setRailClassicPref(on: Boolean) {
+        railClassic = on
+        saveUiPrefs()
+        putUiPref { put("railClassic", on) }
     }
 
     /** Reads `gutterChanges` back from the server, where a tour answer is written; unset keeps it off. */
@@ -1878,6 +1917,7 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
                     prefs.remoteDesktopWarningDismissed?.let { remoteDesktopWarningDismissed = it }
                     prefs.jiraEnabled?.let { jiraEnabled = it }
                     unlinkedSessions = prefs.unlinkedSessions
+                    applyRailPrefs(prefs)
                     saveUiPrefs()
                 }
                 projects
@@ -1945,6 +1985,10 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
         remoteDesktopWarningDismissed = saved.remoteDesktopWarningDismissed ?: false
         jiraEnabled = saved.jiraEnabled ?: false
         unlinkedSessions = saved.unlinkedSessions
+        seenFeatureBadges = emptyList()
+        railPlacements = emptyMap()
+        railClassic = false
+        applyRailPrefs(saved)
         logsBadge = prefs.get("logsBadge.$serverKey")?.toBooleanStrictOrNull() ?: true
         remoteDesktopQuality = dev.ohmyoops.ppm.state.remotedesktop.parseQualityChoice(prefs.get("remoteDesktopQuality.$serverKey"))
         remoteDesktopViewStyle = dev.ohmyoops.ppm.state.remotedesktop.parseViewStyle(prefs.get("remoteDesktopViewStyle.$serverKey"))
@@ -1989,8 +2033,18 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
             remoteDesktopWarningDismissed = remoteDesktopWarningDismissed,
             jiraEnabled = jiraEnabled,
             unlinkedSessions = unlinkedSessions,
+            seenFeatureBadges = seenFeatureBadges,
+            railPlacements = railPlacements.mapValues { it.value.wire },
+            railClassic = railClassic,
         )
         prefs.put("uiPrefs.$serverKey", saved.toJson().toString())
+    }
+
+    /** The rail's prefs as read back (ppm/164); a value of the wrong kind keeps what was there. */
+    private fun applyRailPrefs(saved: UiPrefs) {
+        dev.ohmyoops.ppm.state.rail.FeatureBadges.sanitizeSeen(saved.seenFeatureBadges)?.let { seenFeatureBadges = it }
+        saved.railPlacements?.let { railPlacements = dev.ohmyoops.ppm.state.rail.RailModel.sanitize(it) }
+        saved.railClassic?.let { railClassic = it }
     }
 
     private fun startEvents(api: ApiClient) {

@@ -123,14 +123,15 @@ internal fun NotificationBellView(
                     .height(16.dp)
                     .widthIn(min = 16.dp)
                     .clip(CircleShape)
-                    .background(tokens.error.color)
+                    // Accent, not red: an unread chat is news. Red on the rail is kept for what waits on the user.
+                    .background(tokens.accent.color)
                     .padding(horizontal = 4.dp)
                     .testTag("notification-bell-badge"),
                 contentAlignment = Alignment.Center,
             ) {
                 BasicText(
                     "$unreadCount",
-                    style = ppmText(9f, FontWeight.Bold, lineHeight = 13.5f).copy(color = Color.White),
+                    style = ppmText(9f, FontWeight.Bold, lineHeight = 13.5f).copy(color = tokens.accentFg.color),
                 )
             }
         }

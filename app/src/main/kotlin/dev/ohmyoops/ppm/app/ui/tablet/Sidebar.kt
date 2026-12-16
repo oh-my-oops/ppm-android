@@ -628,6 +628,18 @@ internal fun applyRailSectionOrder(model: AppModel, shellState: TabletShellState
  */
 @Composable
 private fun NavSectionRail(model: AppModel, modifier: Modifier = Modifier, portraitRailOnly: Boolean = false) {
+    // Since ppm/164 the pinned items with the rest in "⋯ More"; Settings → Appearance → Classic Rail,
+    // and minimal mode, keep every item on the rail at once.
+    if (model.railClassic || model.info?.minimalMode == true) {
+        ClassicNavSectionRail(model, modifier, portraitRailOnly)
+    } else {
+        PinnedRail(model, modifier)
+    }
+}
+
+/** Every item on the rail at once: the layout before ppm/164, kept behind the Classic Rail switch. */
+@Composable
+private fun ClassicNavSectionRail(model: AppModel, modifier: Modifier = Modifier, portraitRailOnly: Boolean = false) {
     val tokens = LocalPpmTokens.current
     val shellState = LocalTabletShellState.current
     val unread = model.unreadSessions()
@@ -648,48 +660,19 @@ private fun NavSectionRail(model: AppModel, modifier: Modifier = Modifier, portr
             ) {
                 for (section in sections) {
                     val active = model.sidebarSection == section
-                    val (icon, label, badge, featBadge, shortcut) = when (section) {
-                        "explorer" -> RailSectionSpec(ProductIcon.FolderOpen, "Explorer", 0, null, null)
-                        "search" -> RailSectionSpec(
-                            ProductIcon.Search,
-                            "Search",
-                            0,
-                            null,
-                            formatShortcut(model.keyBindings.binding("open-search")).ifEmpty { "Ctrl+Shift+F" },
-                        )
-                        "git" -> RailSectionSpec(
-                            ProductIcon.GitBranch,
-                            "Git",
-                            model.gitChangeCount(model.selectedProject),
-                            null,
-                            formatShortcut(model.keyBindings.binding("open-git-status")).ifEmpty { "Ctrl+Shift+E" },
-                        )
-                        "database" -> RailSectionSpec(ProductIcon.Database, "Database", 0, null, null)
-                        "designs" -> RailSectionSpec(ProductIcon.Palette, "Designs", 0, FeatureBadgeKind.NEW, null)
-                        "tasks" -> RailSectionSpec(ProductIcon.ListTodo, "Tasks", model.tasks.railCount(), null, null)
-                        "specs" -> RailSectionSpec(ProductIcon.ClipboardList, "Specs", 0, null, null)
-                        "journal" -> RailSectionSpec(ProductIcon.BookOpen, "Journal", 0, null, null)
-                        "teams" -> RailSectionSpec(ProductIcon.Users, "Teams", 0, FeatureBadgeKind.BETA, null)
-                        "tunnels" -> RailSectionSpec(ProductIcon.Globe, "Port Forwarding", 0, null, null)
-                        "ai-resources" -> RailSectionSpec(ProductIcon.Sparkles, "AI Resources", 0, null, null)
-                        "jira" -> RailSectionSpec(ProductIcon.Bug, "Jira", dev.ohmyoops.ppm.app.ui.jira.jiraRailCount(model), null, null)
-                        else -> RailSectionSpec(
-                            ProductIcon.BotMessageSquare,
-                            "Chat History",
-                            model.unread(model.selectedProject, unread).size,
-                            null,
-                            null,
-                        )
-                    }
+                    val spec = railSectionSpec(model, section, unread)
                     NavItem(
-                        icon = icon,
-                        label = label,
+                        icon = spec.icon,
+                        label = spec.label,
                         active = active,
-                        badge = badge,
-                        featureBadge = featBadge,
-                        shortcut = shortcut,
+                        badge = spec.badge,
+                        badgeMuted = spec.badgeMuted,
+                        dot = spec.dot,
+                        featureBadge = railFeatureBadge(model, spec.featureId),
+                        shortcut = spec.shortcut,
                         onContextMenu = { at -> reorderMenuFor = section to at },
                     ) {
+                        model.markFeatureSeen(spec.featureId)
                         model.pickSidebarSection(section)
                     }
                 }
@@ -774,25 +757,34 @@ private fun NavSectionRail(model: AppModel, modifier: Modifier = Modifier, portr
             } else {
                 if (model.info?.minimalMode != true) {
                     CloudShareButton(model)
-                    FooterUtil(ProductIcon.FolderTree, "File Explorer", featureBadge = FeatureBadgeKind.NEW) { model.openExplorer() }
+                    FooterUtil(ProductIcon.FolderTree, "File Explorer") { model.openExplorer() }
                     if (model.remoteDesktopAvailable) {
                         FooterUtil(
                             ProductIcon.MonitorSmartphone,
                             "Remote Desktop",
-                            featureBadge = FeatureBadgeKind.BETA,
+                            featureBadge = railFeatureBadge(model, "remote-desktop"),
                             modifier = Modifier.testTag("sidebar-remote-desktop"),
-                        ) { model.openRemoteDesktop() }
+                        ) {
+                            model.markFeatureSeen("remote-desktop")
+                            model.openRemoteDesktop()
+                        }
                     }
                     if (model.webBrowserAvailable) {
                         FooterUtil(
                             ProductIcon.Globe,
                             "Browser",
-                            featureBadge = FeatureBadgeKind.BETA,
+                            featureBadge = railFeatureBadge(model, "web-browser"),
                             modifier = Modifier.testTag("sidebar-web-browser"),
-                        ) { model.openWebBrowser() }
+                        ) {
+                            model.markFeatureSeen("web-browser")
+                            model.openWebBrowser()
+                        }
                     }
                     if (model.androidAvailable) {
-                        FooterUtil(ProductIcon.Smartphone, "Android", featureBadge = FeatureBadgeKind.BETA) { model.openAndroid() }
+                        FooterUtil(ProductIcon.Smartphone, "Android", featureBadge = railFeatureBadge(model, "android")) {
+                            model.markFeatureSeen("android")
+                            model.openAndroid()
+                        }
                     }
                     FooterUtil(ProductIcon.ScrollText, "Logs", dot = model.showLogsBadgeDot) { model.openLogs() }
                 }
@@ -803,13 +795,59 @@ private fun NavSectionRail(model: AppModel, modifier: Modifier = Modifier, portr
     }
 }
 
-private data class RailSectionSpec(
+internal data class RailSectionSpec(
     val icon: ProductIcon,
     val label: String,
     val badge: Int,
-    val featureBadge: FeatureBadgeKind?,
+    /** The feature tag's id (`lib/feature-badges.ts`), shown until the feature is opened. */
+    val featureId: String?,
     val shortcut: String?,
+    /** Chat History shows a dot, not a second count of unread chats (the bell counts them). */
+    val dot: Boolean = false,
+    /** Git's count is grey: changes are no alarm. */
+    val badgeMuted: Boolean = false,
 )
+
+/**
+ * A sidebar section as the rail shows it (`railTabSignal`, ppm/164): its icon, name and signal. Red is
+ * kept for what waits on the user, so History is a dot and Git's count is grey.
+ */
+@Composable
+internal fun railSectionSpec(model: AppModel, section: String, unread: Map<String, SessionUnread>): RailSectionSpec = when (section) {
+    "explorer" -> RailSectionSpec(ProductIcon.FolderOpen, "Explorer", 0, null, null)
+    "search" -> RailSectionSpec(
+        ProductIcon.Search, "Search", 0, null,
+        formatShortcut(model.keyBindings.binding("open-search")).ifEmpty { "Ctrl+Shift+F" },
+    )
+    "git" -> RailSectionSpec(
+        ProductIcon.GitBranch, "Git", model.gitChangeCount(model.selectedProject), null,
+        formatShortcut(model.keyBindings.binding("open-git-status")).ifEmpty { "Ctrl+Shift+E" },
+        badgeMuted = true,
+    )
+    "database" -> RailSectionSpec(ProductIcon.Database, "Database", 0, null, null)
+    "designs" -> RailSectionSpec(ProductIcon.Palette, "Designs", 0, "designs", null)
+    "tasks" -> RailSectionSpec(ProductIcon.ListTodo, "Tasks", model.tasks.railCount(), null, null)
+    "specs" -> RailSectionSpec(ProductIcon.ClipboardList, "Specs", 0, null, null)
+    "journal" -> RailSectionSpec(ProductIcon.BookOpen, "Journal", 0, null, null)
+    "teams" -> RailSectionSpec(ProductIcon.Users, "Teams", 0, "teams", null)
+    "tunnels" -> RailSectionSpec(ProductIcon.Globe, "Port Forwarding", 0, null, null)
+    "ai-resources" -> RailSectionSpec(ProductIcon.Sparkles, "AI Resources", 0, null, null)
+    "jira" -> RailSectionSpec(ProductIcon.Bug, "Jira", dev.ohmyoops.ppm.app.ui.jira.jiraRailCount(model), null, null)
+    else -> RailSectionSpec(
+        ProductIcon.BotMessageSquare, "Chat History", 0, null, null,
+        dot = model.unread(model.selectedProject, unread).isNotEmpty(),
+    )
+}
+
+/** The tag of [featureId] while it has not been opened on any device (`FeatureBadge untilSeen`). */
+internal fun railFeatureBadge(model: AppModel, featureId: String?): FeatureBadgeKind? {
+    if (featureId == null || featureId in model.seenFeatureBadges) return null
+    return when (featureId) {
+        "assistant", "designs" -> FeatureBadgeKind.NEW
+        "teams", "remote-desktop", "android", "web-browser" -> FeatureBadgeKind.BETA
+        else -> null
+    }
+}
 
 /**
  * Landscape rail footer `More` button (`R1 · Landscape — 5 rare utilities folded into More`):
@@ -885,7 +923,6 @@ private fun MoreFooterButton(model: AppModel, shellState: TabletShellState) {
                     MoreMenuRow(
                         icon = ProductIcon.FolderTree,
                         label = "File Explorer",
-                        featureBadge = FeatureBadgeKind.NEW,
                         onClick = {
                             shellState.moreMenuOpen = false
                             model.openExplorer()
@@ -895,10 +932,11 @@ private fun MoreFooterButton(model: AppModel, shellState: TabletShellState) {
                         MoreMenuRow(
                             icon = ProductIcon.MonitorSmartphone,
                             label = "Remote Desktop",
-                            featureBadge = FeatureBadgeKind.BETA,
+                            featureBadge = railFeatureBadge(model, "remote-desktop"),
                             modifier = Modifier.testTag("sidebar-remote-desktop"),
                             onClick = {
                                 shellState.moreMenuOpen = false
+                                model.markFeatureSeen("remote-desktop")
                                 model.openRemoteDesktop()
                             },
                         )
@@ -907,10 +945,11 @@ private fun MoreFooterButton(model: AppModel, shellState: TabletShellState) {
                         MoreMenuRow(
                             icon = ProductIcon.Globe,
                             label = "Browser",
-                            featureBadge = FeatureBadgeKind.BETA,
+                            featureBadge = railFeatureBadge(model, "web-browser"),
                             modifier = Modifier.testTag("sidebar-web-browser"),
                             onClick = {
                                 shellState.moreMenuOpen = false
+                                model.markFeatureSeen("web-browser")
                                 model.openWebBrowser()
                             },
                         )
@@ -919,9 +958,10 @@ private fun MoreFooterButton(model: AppModel, shellState: TabletShellState) {
                         MoreMenuRow(
                             icon = ProductIcon.Smartphone,
                             label = "Android",
-                            featureBadge = FeatureBadgeKind.BETA,
+                            featureBadge = railFeatureBadge(model, "android"),
                             onClick = {
                                 shellState.moreMenuOpen = false
+                                model.markFeatureSeen("android")
                                 model.openAndroid()
                             },
                         )
@@ -1006,7 +1046,7 @@ private fun MoreMenuRow(
 }
 
 @Composable
-private fun CloudShareButton(model: AppModel) {
+internal fun CloudShareButton(model: AppModel) {
     val tokens = LocalPpmTokens.current
     val mobile = LocalPpmMobile.current
     val open = model.cloudShareOpen
@@ -1052,31 +1092,45 @@ private fun CloudShareButton(model: AppModel) {
  * and long-press / right-click context menu for rail reordering.
  */
 @Composable
-private fun NavItem(
+internal fun NavItem(
     icon: ProductIcon,
     label: String,
     active: Boolean,
     badge: Int,
     featureBadge: FeatureBadgeKind? = null,
     shortcut: String? = null,
+    badgeMuted: Boolean = false,
+    dot: Boolean = false,
+    dotError: Boolean = false,
+    description: String = label,
+    modifier: Modifier = Modifier,
     onContextMenu: ((Offset) -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     HoverTooltip(label = label, shortcut = shortcut) {
         Box(
-            Modifier
+            modifier
                 .size(48.dp)
                 .then(if (onContextMenu != null) Modifier.contextMenuGesture(onContextMenu) else Modifier),
             contentAlignment = Alignment.Center,
         ) {
-            NavTile(icon, label, active, badge, onClick)
+            NavTile(icon, description, active, badge, onClick, badgeMuted = badgeMuted, dot = dot, dotError = dotError)
             if (featureBadge != null) FeatureBadge(featureBadge, Modifier.align(Alignment.TopEnd).offset((-2).dp, 2.dp), corner = true)
         }
     }
 }
 
 @Composable
-private fun NavTile(icon: ProductIcon, label: String, active: Boolean, badge: Int, onClick: () -> Unit) {
+internal fun NavTile(
+    icon: ProductIcon,
+    label: String,
+    active: Boolean,
+    badge: Int,
+    onClick: () -> Unit,
+    badgeMuted: Boolean = false,
+    dot: Boolean = false,
+    dotError: Boolean = false,
+) {
     val tokens = LocalPpmTokens.current
     val shape = RoundedCornerShape(12.dp)
     val hover = rememberHover(enabled = !active)
@@ -1121,28 +1175,42 @@ private fun NavTile(icon: ProductIcon, label: String, active: Boolean, badge: In
                     .height(16.dp)
                     .widthIn(min = 16.dp)
                     .clip(CircleShape)
-                    .background(tokens.accent.color)
-                    .padding(horizontal = 4.dp),
+                    .background(if (badgeMuted) tokens.panel2.color else tokens.accent.color)
+                    .padding(horizontal = 4.dp)
+                    .testTag(if (badgeMuted) "rail-count-muted" else "rail-count"),
                 contentAlignment = Alignment.Center,
             ) {
                 BasicText(
                     if (badge > 99) "99+" else "$badge",
-                    style = ppmText(10f, FontWeight.Medium, lineHeight = 10f).copy(color = tokens.accentFg.color),
+                    style = ppmText(10f, FontWeight.Medium, lineHeight = 10f).copy(color = (if (badgeMuted) tokens.text2 else tokens.accentFg).color),
                 )
             }
+        } else if (dot) {
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 6.dp, end = 6.dp)
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background((if (dotError) tokens.error else tokens.accent).color)
+                    .testTag(if (dotError) "rail-dot-error" else "rail-dot"),
+            )
         }
     }
 }
 
 /** A footer utility (`48 dp` touch target, `40 dp` visual tile, `10 dp` radius). */
 @Composable
-private fun FooterUtil(
+internal fun FooterUtil(
     icon: ProductIcon,
     label: String,
     modifier: Modifier = Modifier,
     dot: Boolean = false,
     featureBadge: FeatureBadgeKind? = null,
     shortcut: String? = null,
+    active: Boolean = false,
+    alert: Int = 0,
+    onContextMenu: ((Offset) -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val tokens = LocalPpmTokens.current
@@ -1150,11 +1218,15 @@ private fun FooterUtil(
     val hover = rememberHover()
     var focused by remember { mutableStateOf(false) }
     HoverTooltip(label = label, shortcut = shortcut) {
-        Box(modifier.size(48.dp), contentAlignment = Alignment.Center) {
+        Box(
+            modifier.size(48.dp).then(if (onContextMenu != null) Modifier.contextMenuGesture(onContextMenu) else Modifier),
+            contentAlignment = Alignment.Center,
+        ) {
             Box(
                 Modifier
                     .size(40.dp)
                     .clip(shape)
+                    .background(if (active) tokens.accentWash.color else Color.Transparent)
                     .onFocusChanged { focused = it.isFocused }
                     .kitFocusRing(focused, shape)
                     .semantics { contentDescription = label }
@@ -1169,8 +1241,8 @@ private fun FooterUtil(
                     .focusable(),
                 contentAlignment = Alignment.Center,
             ) {
-                PpmIcon(icon, 18.dp, tokens.text.mix(tokens.text3, hover.lit.toDouble()).color)
-                if (dot) {
+                PpmIcon(icon, 18.dp, (if (active) tokens.accent else tokens.text.mix(tokens.text3, hover.lit.toDouble())).color)
+                if (dot && alert == 0) {
                     Box(
                         Modifier
                             .align(Alignment.TopEnd)
@@ -1181,7 +1253,23 @@ private fun FooterUtil(
                     )
                 }
             }
-            if (featureBadge != null) FeatureBadge(featureBadge, Modifier.align(Alignment.TopEnd).offset((-2).dp, 2.dp), corner = true)
+            if (alert > 0) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .offset((-2).dp, 2.dp)
+                        .height(16.dp)
+                        .widthIn(min = 16.dp)
+                        .clip(CircleShape)
+                        .background(tokens.error.color)
+                        .padding(horizontal = 4.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    BasicText(if (alert > 9) "9+" else "$alert", style = ppmText(9.5f, FontWeight.SemiBold, lineHeight = 12f).copy(color = Color.White))
+                }
+            } else if (featureBadge != null) {
+                FeatureBadge(featureBadge, Modifier.align(Alignment.TopEnd).offset((-2).dp, 2.dp), corner = true)
+            }
         }
     }
 }

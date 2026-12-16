@@ -59,6 +59,12 @@ data class UiPrefs(
     val jiraEnabled: Boolean? = null,
     /** Per-chat hidden linked sessions (`unlinkedSessions`: `chatId -> linkedSessionId -> epochMs`). */
     val unlinkedSessions: Map<String, Map<String, Long>> = emptyMap(),
+    /** The feature tags already opened (`seenFeatureBadges`); null when the stored value is not a list. */
+    val seenFeatureBadges: List<String>? = null,
+    /** Where the user put rail items (`railPlacements`: id -> `rail`/`more`/`hidden`); null when not a map. */
+    val railPlacements: Map<String, String>? = null,
+    /** Every item on the rail at once, as before ppm/164 (`railClassic`). */
+    val railClassic: Boolean? = null,
 ) {
     /** The same keys as the server's, which [from] reads back: what a device keeps between starts. */
     fun toJson(): JsonObject = buildJsonObject {
@@ -83,6 +89,9 @@ data class UiPrefs(
         remoteDesktopWarningDismissed?.let { put("remoteDesktopWarningDismissed", it) }
         jiraEnabled?.let { put("jiraEnabled", it) }
         if (unlinkedSessions.isNotEmpty()) put("unlinkedSessions", LinkedSessionUnlinks.encode(unlinkedSessions))
+        seenFeatureBadges?.let { ids -> put("seenFeatureBadges", JsonArray(ids.map(::JsonPrimitive))) }
+        railPlacements?.let { map -> put("railPlacements", JsonObject(map.mapValues { JsonPrimitive(it.value) })) }
+        railClassic?.let { put("railClassic", it) }
     }
 
     companion object {
@@ -109,9 +118,17 @@ data class UiPrefs(
             remoteDesktopWarningDismissed = json["remoteDesktopWarningDismissed"].bool,
             jiraEnabled = json["jiraEnabled"].bool,
             unlinkedSessions = LinkedSessionUnlinks.parse(json["unlinkedSessions"]) ?: emptyMap(),
+            seenFeatureBadges = json["seenFeatureBadges"].array?.mapNotNull { it.string }?.distinct(),
+            railPlacements = json["railPlacements"].obj?.let { map ->
+                map.entries.asSequence()
+                    .mapNotNull { (id, p) -> p.string?.takeIf { id.isNotEmpty() && id.length <= 200 && it in RAIL_PLACES }?.let { id to it } }
+                    .take(200).toMap()
+            },
+            railClassic = json["railClassic"].bool,
         )
 
         private val EXPLORER_SKINS = setOf("auto", "windows", "macos")
+        private val RAIL_PLACES = setOf("rail", "more", "hidden")
         private val GIT_VIEW_MODES = setOf("flat", "tree")
         private val EDITOR_TAB_STYLES = setOf("default", "boxed", "pill")
 

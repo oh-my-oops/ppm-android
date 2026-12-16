@@ -87,6 +87,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import dev.ohmyoops.ppm.app.AppModel
 import dev.ohmyoops.ppm.app.ui.phone.phoneTabMenuItems
+import dev.ohmyoops.ppm.app.ui.tablet.railFeatureBadge
 import dev.ohmyoops.ppm.chat.RelativeTime
 import dev.ohmyoops.ppm.design.CssSides
 import dev.ohmyoops.ppm.design.FontKind
@@ -870,11 +871,8 @@ private fun MobileDrawer(model: AppModel, open: Boolean, section: String?, onSec
                     id == "ai-resources" -> "AI Resources"
                     else -> tabShortLabel(id)
                 }
-                fun tabBadge(id: String): FeatureBadgeKind? = when (id) {
-                    "teams" -> FeatureBadgeKind.BETA
-                    "designs" -> FeatureBadgeKind.NEW
-                    else -> null
-                }
+                // A tag goes once its feature is opened (`seenFeatureBadges`, ppm/164).
+                fun tabBadge(id: String): FeatureBadgeKind? = railFeatureBadge(model, id)
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
                     val slotCount = maxOf(1, (maxWidth / 64.dp).toInt())
                     val needMore = sections.size > slotCount
@@ -885,7 +883,7 @@ private fun MobileDrawer(model: AppModel, open: Boolean, section: String?, onSec
                     val overflow = sections.filter { it !in visible }
                     Row(Modifier.fillMaxWidth()) {
                         for (id in visible) {
-                            DrawerTabSlot(tabIcon(id), tabShortLabel(id), active = id == shown, badge = tabBadge(id)) { onSection(id) }
+                            DrawerTabSlot(tabIcon(id), tabShortLabel(id), active = id == shown, badge = tabBadge(id)) { model.markFeatureSeen(id); onSection(id) }
                         }
                         if (needMore) {
                             DrawerTabSlot(ProductIcon.MoreHorizontal, "More", active = activeInOverflow, badge = null) { moreOpen = true }
@@ -905,7 +903,7 @@ private fun MobileDrawer(model: AppModel, open: Boolean, section: String?, onSec
                                         Modifier
                                             .fillMaxWidth()
                                             .clip(RoundedCornerShape(6.dp))
-                                            .ppmClickable(pressedColor = tokens.panel2.color) { onSection(id); moreOpen = false }
+                                            .ppmClickable(pressedColor = tokens.panel2.color) { model.markFeatureSeen(id); onSection(id); moreOpen = false }
                                             .padding(horizontal = 12.dp, vertical = 10.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -922,15 +920,15 @@ private fun MobileDrawer(model: AppModel, open: Boolean, section: String?, onSec
                 Column(Modifier.fillMaxWidth().line(top = true, tokens.border.color).padding(horizontal = 12.dp, vertical = 8.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         if (model.info?.minimalMode != true) {
-                            DrawerFooterTile(ProductIcon.FolderTree, "Files", modifier = Modifier.weight(1f), badge = FeatureBadgeKind.NEW) { onClose(); model.openExplorer() }
+                            DrawerFooterTile(ProductIcon.FolderTree, "Files", modifier = Modifier.weight(1f)) { onClose(); model.openExplorer() }
                             if (model.remoteDesktopAvailable) {
-                                DrawerFooterTile(ProductIcon.MonitorSmartphone, "Remote", modifier = Modifier.weight(1f), badge = FeatureBadgeKind.BETA) { onClose(); model.openRemoteDesktop() }
+                                DrawerFooterTile(ProductIcon.MonitorSmartphone, "Remote", modifier = Modifier.weight(1f), badge = railFeatureBadge(model, "remote-desktop")) { onClose(); model.markFeatureSeen("remote-desktop"); model.openRemoteDesktop() }
                             }
                             if (model.webBrowserAvailable) {
-                                DrawerFooterTile(ProductIcon.Globe, "Browser", modifier = Modifier.weight(1f), badge = FeatureBadgeKind.BETA) { onClose(); model.openWebBrowser() }
+                                DrawerFooterTile(ProductIcon.Globe, "Browser", modifier = Modifier.weight(1f), badge = railFeatureBadge(model, "web-browser")) { onClose(); model.markFeatureSeen("web-browser"); model.openWebBrowser() }
                             }
                             if (model.androidAvailable) {
-                                DrawerFooterTile(ProductIcon.Smartphone, "Android", modifier = Modifier.weight(1f), badge = FeatureBadgeKind.BETA) { onClose(); model.openAndroid() }
+                                DrawerFooterTile(ProductIcon.Smartphone, "Android", modifier = Modifier.weight(1f), badge = railFeatureBadge(model, "android")) { onClose(); model.markFeatureSeen("android"); model.openAndroid() }
                             }
                             DrawerFooterTile(ProductIcon.Cloud, "Cloud", modifier = Modifier.weight(1f)) { model.cloudShareOpen = true }
                         }
