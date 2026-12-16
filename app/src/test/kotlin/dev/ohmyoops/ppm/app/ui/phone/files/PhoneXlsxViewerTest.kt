@@ -83,7 +83,7 @@ class PhoneXlsxViewerTest {
     private fun textShown(text: String) = composeRule.onAllNodesWithText(text, substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
 
     @Test
-    fun `an xlsx tab shows the sheet as a grid, a tapped cell in the bar, and the sheet tabs`() {
+    fun `an xlsx tab shows the sheet as a grid, a tapped cell in a popover, and the sheet tabs`() {
         val tab = WorkspaceTab(
             id = "editor:data/q3.xlsx", type = "editor", title = "q3.xlsx", projectId = "ppm",
             metadata = buildJsonObject { put("filePath", JsonPrimitive("data/q3.xlsx")); put("projectName", JsonPrimitive("ppm")) },
@@ -98,7 +98,8 @@ class PhoneXlsxViewerTest {
         assertEquals("0", first.url.queryParameter("sheet"))
         assertTrue("the workbook is never read as the tab's text", recorded("/files/read").isEmpty() && recorded("/files/raw").isEmpty())
         assertTrue(textShown("Showing the first 2 rows"))
-        assertTrue(textShown("Tap a cell to see its full value"))
+        assertFalse("no always-on cell bar", textShown("Tap a cell"))
+        assertFalse(shown("phone-xlsx-cell-popover"))
 
         composeRule.onNodeWithTag("phone-xlsx-cell-A2").performClick()
         composeRule.waitUntil(2_000) { shown("phone-xlsx-cell-value") }

@@ -2,7 +2,9 @@ package dev.ohmyoops.ppm.client
 
 import dev.ohmyoops.ppm.protocol.array
 import dev.ohmyoops.ppm.protocol.bool
+import dev.ohmyoops.ppm.protocol.double
 import dev.ohmyoops.ppm.protocol.int
+import dev.ohmyoops.ppm.protocol.obj
 import dev.ohmyoops.ppm.protocol.get
 import dev.ohmyoops.ppm.protocol.string
 import kotlinx.coroutines.Dispatchers
@@ -122,7 +124,68 @@ data class XlsxSheet(
     val columns: Int,
     val truncatedRows: Boolean,
     val truncatedColumns: Boolean,
+    /** The text a cell's number format shows, where it differs from [rows] (row or cell null where it does not). */
+    val display: List<List<String?>?>? = null,
+    /** The sheet's cell styles; index 0 is the empty style. */
+    val styles: List<XlsxCellStyle>? = null,
+    /** Each cell's index into [styles] (a row may be null). */
+    val cellStyles: List<List<Int>?>? = null,
+    /** The workbook's own font size in points. */
+    val baseFontSize: Double? = null,
+    /** Pixels at 100%; null where the file sets no width, 0 a hidden column. Null when the file sets none at all. */
+    val colWidths: List<Double?>? = null,
+    val defaultColWidth: Double? = null,
+    /** Row index -> pixels at 100% for rows not at the default height; 0 a hidden row. */
+    val rowHeights: Map<Int, Double>? = null,
+    val defaultRowHeight: Double? = null,
+    /** `[firstRow, firstCol, lastRow, lastCol]`, inclusive. */
+    val merges: List<List<Int>>? = null,
+    val gridlines: Boolean? = null,
 )
+
+/** One cell style as the server sends it (`XlsxCellStyle`): colours `#RRGGBB`, borders as CSS (`1px solid #BFBFBF`). */
+data class XlsxCellStyle(
+    val bold: Boolean = false,
+    val italic: Boolean = false,
+    val underline: Boolean = false,
+    val strike: Boolean = false,
+    val color: String? = null,
+    val fill: String? = null,
+    /** Points; null when it is the workbook's own size. */
+    val fontSize: Double? = null,
+    /** `left`, `center`, `right`, `justify`, or null. */
+    val align: String? = null,
+    /** `top`, `center`, or null for the bottom. */
+    val valign: String? = null,
+    val wrap: Boolean = false,
+    val indent: Int = 0,
+    val borderTop: String? = null,
+    val borderRight: String? = null,
+    val borderBottom: String? = null,
+    val borderLeft: String? = null,
+) {
+    companion object {
+        val EMPTY = XlsxCellStyle()
+
+        fun from(json: kotlinx.serialization.json.JsonElement?): XlsxCellStyle = XlsxCellStyle(
+            bold = json["bold"].bool == true,
+            italic = json["italic"].bool == true,
+            underline = json["underline"].bool == true,
+            strike = json["strike"].bool == true,
+            color = json["color"].string,
+            fill = json["fill"].string,
+            fontSize = json["fontSize"].double,
+            align = json["align"].string,
+            valign = json["valign"].string,
+            wrap = json["wrap"].bool == true,
+            indent = json["indent"].int ?: 0,
+            borderTop = json["borderTop"].string,
+            borderRight = json["borderRight"].string,
+            borderBottom = json["borderBottom"].string,
+            borderLeft = json["borderLeft"].string,
+        )
+    }
+}
 
 /**
  * The read-only preview's sheet [sheet] of [path] (`xlsx-preview.tsx` `sheetUrl`): an absolute path
@@ -147,6 +210,16 @@ suspend fun ApiClient.xlsxSheet(project: String?, path: String, sheet: Int): Xls
         columns = data["columns"].int ?: rows.maxOfOrNull { it.size } ?: 0,
         truncatedRows = data["truncatedRows"].bool == true,
         truncatedColumns = data["truncatedColumns"].bool == true,
+        display = data["display"].array?.map { row -> row.array?.map { it.string } },
+        styles = data["styles"].array?.map { XlsxCellStyle.from(it) },
+        cellStyles = data["cellStyles"].array?.map { row -> row.array?.map { it.int ?: 0 } },
+        baseFontSize = data["baseFontSize"].double,
+        colWidths = data["colWidths"].array?.map { it.double },
+        defaultColWidth = data["defaultColWidth"].double,
+        rowHeights = data["rowHeights"].obj?.mapNotNull { (k, v) -> k.toIntOrNull()?.let { r -> v.double?.let { r to it } } }?.toMap(),
+        defaultRowHeight = data["defaultRowHeight"].double,
+        merges = data["merges"].array?.mapNotNull { m -> m.array?.mapNotNull { it.int }?.takeIf { it.size == 4 } },
+        gridlines = data["gridlines"].bool,
     )
 }
 

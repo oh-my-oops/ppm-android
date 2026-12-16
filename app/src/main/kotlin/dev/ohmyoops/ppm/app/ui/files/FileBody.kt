@@ -93,6 +93,12 @@ fun FileBody(model: AppModel, tab: WorkspaceTab) {
     when {
         isOsExplorerTab(tab) -> key(tab.id) { HostExplorerTab(model, tab) }
         isHtmlEditorTab(tab) -> HtmlEditorBody(model, tab)
+        // A workbook is read sheet by sheet by the server (`xlsx-preview.tsx`), as on a phone.
+        isWorkbookTab(tab) -> key(tab.id) {
+            dev.ohmyoops.ppm.app.ui.phone.files.PhoneXlsxViewerHost(
+                model, tab.projectId ?: tab.metadata["projectName"].string, tab.metadata["filePath"].string.orEmpty(),
+            )
+        }
         else -> key(tab.id) { DocumentBody(model, tab, forceCode = false) }
     }
 }
@@ -119,6 +125,11 @@ internal fun fileHasToolbar(viewer: FileDocumentViewer): Boolean =
 /** Empty inline content is still a buffer; an untitled buffer never reads a metadata path. */
 internal fun fileBufferContent(tab: WorkspaceTab): String? = tab.metadata["inlineContent"].string
     ?: if (tab.metadata["isUntitled"].bool == true) tab.metadata["unsavedContent"].string.orEmpty() else null
+
+/** An `.xlsx`/`.xlsm` file on disk, which opens in the workbook preview rather than as text. */
+internal fun isWorkbookTab(tab: WorkspaceTab): Boolean =
+    fileBufferContent(tab) == null && tab.metadata["isUntitled"].bool != true &&
+        dev.ohmyoops.ppm.app.ui.phone.files.isPhoneXlsxPath(tab.metadata["filePath"].string)
 
 @Composable
 private fun DocumentBody(model: AppModel, tab: WorkspaceTab, forceCode: Boolean, showToolbar: Boolean = true, ownsController: Boolean = true) {

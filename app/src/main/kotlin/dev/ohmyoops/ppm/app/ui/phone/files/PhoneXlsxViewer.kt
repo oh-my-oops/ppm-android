@@ -1,9 +1,14 @@
 package dev.ohmyoops.ppm.app.ui.phone.files
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -11,13 +16,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -26,19 +31,40 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import dev.ohmyoops.ppm.app.AppModel
+import dev.ohmyoops.ppm.app.ui.SelectField
+import dev.ohmyoops.ppm.app.ui.SelectOption
 import dev.ohmyoops.ppm.client.PpmError
 import dev.ohmyoops.ppm.client.XlsxSheet
 import dev.ohmyoops.ppm.client.xlsxSheet
@@ -114,6 +140,8 @@ data class PhoneXlsxState(
     val loading: Boolean = true,
     val error: String? = null,
     val selected: XlsxCell? = null,
+    /** The grid's zoom, one of [XLSX_ZOOMS]. */
+    val zoom: Double = 1.0,
 ) {
     val litSheet: Int get() = pending ?: data?.sheet ?: 0
 }
@@ -146,8 +174,18 @@ class PhoneXlsxController(
         fetch(wanted ?: mutable.value.data?.sheet ?: 0, quiet = wanted == null)
     }
 
+    /** A tapped cell opens its value; the same cell again closes it. */
     fun select(cell: XlsxCell) {
-        mutable.value = mutable.value.copy(selected = cell)
+        mutable.value = mutable.value.copy(selected = if (mutable.value.selected == cell) null else cell)
+    }
+
+    /** The value popover's Close, Back, or a tap on the paper. */
+    fun deselect() {
+        mutable.value = mutable.value.copy(selected = null)
+    }
+
+    fun setZoom(zoom: Double) {
+        mutable.value = mutable.value.copy(zoom = zoom)
     }
 
     private fun fetch(target: Int, quiet: Boolean) {
@@ -202,8 +240,36 @@ internal fun PhoneXlsxViewerHost(model: AppModel, project: String?, path: String
     PhoneXlsxViewer(controller, modifier)
 }
 
-private val ROW_HEIGHT = 32.dp
-private val ROW_NUMBER_WIDTH = 52.dp
+// The sheet is drawn on paper, as Excel and the web draw it, whatever PPM's theme.
+private val PAPER = Color.White
+private val INK = Color(0xFF1F1F1F)
+private val GRIDLINE = Color(0xFFE3E3E3)
+private val HEADER_FILL = Color(0xFFF3F3F3)
+private val HEADER_LINE = Color(0xFFD4D4D4)
+private val HEADER_INK = Color(0xFF666666)
+private val HEADER_LIT = Color(0xFFDDE7F6)
+private val PICKED = Color(0xFF1A73E8)
+private val POPOVER_LINE = Color(0xFFDADCE0)
+private val MUTED_INK = Color(0xFF80868B)
+private val HEADER_HEIGHT = 22.dp
+private val ROW_NUMBER_WIDTH = 44.dp
+private const val OVERSCAN_ROWS = 6
+private const val OVERSCAN_COLUMNS = 2
+private const val POPOVER_WIDTH = 320
+
+/** The cells from [from] to [to] (dp along one axis), widened by [overscan] each side. */
+private fun visibleRange(starts: List<Int>, sizes: List<Int>, from: Float, to: Float, overscan: Int): IntRange {
+    if (starts.isEmpty()) return IntRange.EMPTY
+    var lo = 0
+    var hi = starts.size - 1
+    while (lo < hi) {
+        val mid = (lo + hi) / 2
+        if (starts[mid] + sizes[mid] <= from) lo = mid + 1 else hi = mid
+    }
+    var last = lo
+    while (last + 1 < starts.size && starts[last + 1] < to) last++
+    return maxOf(0, lo - overscan)..minOf(starts.size - 1, last + overscan)
+}
 
 @Composable
 internal fun PhoneXlsxViewer(controller: PhoneXlsxController, modifier: Modifier = Modifier) {
@@ -215,22 +281,18 @@ internal fun PhoneXlsxViewer(controller: PhoneXlsxController, modifier: Modifier
         else XlsxMessage("Failed to load workbook.", st.error.orEmpty(), modifier)
         return
     }
-    val rows = data.rows
-    val columns = data.columns
-    val widths = remember(rows, columns) { xlsxColumnWidths(rows, columns) }
-    val totalWidth = ROW_NUMBER_WIDTH + widths.sumOf { it }.dp
     val horizontal = rememberScrollState()
-    val vertical = rememberLazyListState()
+    val vertical = rememberScrollState()
     // A different sheet starts at its top-left corner.
     LaunchedEffect(data.sheet) {
         horizontal.scrollTo(0)
-        vertical.scrollToItem(0)
+        vertical.scrollTo(0)
     }
-    val mono = ppmText(12f, kind = FontKind.MONO, lineHeight = 16f)
+    BackHandler(enabled = st.selected != null) { controller.deselect() }
     val grouped = NumberFormat.getIntegerInstance(Locale.US)
     val notices = listOfNotNull(
-        "Showing the first ${grouped.format(rows.size)} rows".takeIf { data.truncatedRows },
-        "Showing the first $columns columns".takeIf { data.truncatedColumns },
+        "Showing the first ${grouped.format(data.rows.size)} rows".takeIf { data.truncatedRows },
+        "Showing the first ${data.columns} columns".takeIf { data.truncatedColumns },
     )
 
     Column(modifier.fillMaxSize().testTag("phone-xlsx-viewer")) {
@@ -244,70 +306,29 @@ internal fun PhoneXlsxViewer(controller: PhoneXlsxController, modifier: Modifier
                 style = ppmText(12f, lineHeight = 16f).copy(color = tokens.text2.color))
         }
 
-        // The cell bar: the picked cell's address and its whole value, selectable, like Excel's formula bar.
-        val selected = st.selected
-        Row(Modifier.fillMaxWidth().heightIn(min = 36.dp).cssBorder(tokens.border.color, sides = CssSides.Bottom)) {
-            Box(Modifier.width(64.dp).heightIn(min = 36.dp).cssBorder(tokens.border.color, sides = CssSides.End), contentAlignment = Alignment.Center) {
-                BasicText(selected?.let { "${xlsxColumnLetters(it.col)}${it.row + 1}" }.orEmpty(), Modifier.testTag("phone-xlsx-cell-ref"),
-                    style = mono.copy(color = tokens.text2.color))
-            }
-            Box(Modifier.weight(1f).heightIn(max = 96.dp).verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 8.dp)) {
-                if (selected != null) {
-                    SelectionContainer {
-                        BasicText(rows.getOrNull(selected.row)?.getOrNull(selected.col).orEmpty(), Modifier.testTag("phone-xlsx-cell-value"),
-                            style = mono.copy(color = tokens.text.color))
-                    }
-                } else {
-                    BasicText("Tap a cell to see its full value", style = mono.copy(color = tokens.text3.color))
-                }
-            }
-        }
-
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (rows.isEmpty()) {
+            if (data.rows.isEmpty()) {
                 BasicText("Empty sheet", Modifier.align(Alignment.Center), style = ppmText(13f, lineHeight = 18f).copy(color = tokens.text3.color))
             } else {
-                Column(Modifier.fillMaxHeight().horizontalScroll(horizontal).width(totalWidth)) {
-                    Row(Modifier.height(ROW_HEIGHT).background(tokens.panel.color).cssBorder(tokens.border.color, sides = CssSides.Bottom)) {
-                        StickyNumber(horizontal.value, tokens.panel.color) {}
-                        widths.forEachIndexed { c, w ->
-                            Box(Modifier.width(w.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                                BasicText(xlsxColumnLetters(c), style = mono.copy(color = tokens.text3.color, fontWeight = FontWeight.Medium))
-                            }
-                        }
-                    }
-                    LazyColumn(state = vertical, modifier = Modifier.weight(1f).testTag("phone-xlsx-grid")) {
-                        itemsIndexed(rows) { r, row ->
-                            Row(Modifier.height(ROW_HEIGHT).drawBehind {
-                                drawLine(tokens.border.opacity(0.5).color, Offset(0f, size.height - 0.5f), Offset(size.width, size.height - 0.5f), 1f)
-                            }) {
-                                StickyNumber(horizontal.value, tokens.panel.color) {
-                                    BasicText("${r + 1}", style = mono.copy(color = tokens.text3.color, textAlign = TextAlign.End))
-                                }
-                                widths.forEachIndexed { c, w ->
-                                    val isSelected = selected?.row == r && selected.col == c
-                                    Box(
-                                        Modifier.width(w.dp).fillMaxHeight()
-                                            .then(if (isSelected) Modifier.cssBorder(tokens.accent.color, width = 2.dp) else Modifier)
-                                            .ppmClickable(onClickLabel = "${xlsxColumnLetters(c)}${r + 1}") { controller.select(XlsxCell(r, c)) }
-                                            .padding(horizontal = 8.dp)
-                                            .testTag("phone-xlsx-cell-${xlsxColumnLetters(c)}${r + 1}"),
-                                        contentAlignment = Alignment.CenterStart,
-                                    ) {
-                                        BasicText(row.getOrNull(c).orEmpty(), style = mono.copy(color = tokens.text.color), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+                XlsxGrid(data, st.zoom, st.selected, controller::select, controller::deselect, horizontal, vertical)
             }
         }
 
-        if (data.sheets.isNotEmpty()) {
+        Row(
+            Modifier.fillMaxWidth().background(tokens.panel2.color).cssBorder(tokens.border.color, sides = CssSides.Top),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SelectField(
+                value = st.zoom.toString(),
+                options = XLSX_ZOOMS.map { SelectOption(it.toString(), "${Math.round(it * 100)}%") },
+                onValueChange = { picked -> picked.toDoubleOrNull()?.let(controller::setZoom) },
+                modifier = Modifier.padding(horizontal = 6.dp).width(84.dp).testTag("phone-xlsx-zoom"),
+                height = 32.dp,
+                textSize = 12f,
+                horizontalPadding = 8.dp,
+            )
             Row(
-                Modifier.fillMaxWidth().background(tokens.panel2.color).cssBorder(tokens.border.color, sides = CssSides.Top)
-                    .horizontalScroll(rememberScrollState()).testTag("phone-xlsx-sheets"),
+                Modifier.weight(1f).horizontalScroll(rememberScrollState()).testTag("phone-xlsx-sheets"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 data.sheets.forEachIndexed { i, name ->
@@ -316,7 +337,7 @@ internal fun PhoneXlsxViewer(controller: PhoneXlsxController, modifier: Modifier
                         Modifier.heightIn(min = KitSpec.MinTouchTarget)
                             .background(if (lit) tokens.panel.color else tokens.panel2.color)
                             .cssBorder(tokens.border.color, sides = CssSides.End)
-                            .ppmClickable(onClickLabel = name.ifEmpty { "Sheet ${i + 1}" }) { controller.pick(i) }
+                            .ppmClickable(role = Role.Tab, onClickLabel = name.ifEmpty { "Sheet ${i + 1}" }) { controller.pick(i) }
                             .padding(horizontal = 16.dp)
                             .testTag("phone-xlsx-sheet-$i"),
                         contentAlignment = Alignment.Center,
@@ -331,16 +352,293 @@ internal fun PhoneXlsxViewer(controller: PhoneXlsxController, modifier: Modifier
     }
 }
 
-/** The row-number cell, held at the grid's left edge while the rows scroll sideways. */
+/**
+ * The sheet on paper (`xlsx-preview.tsx`'s grid): sticky column letters and row numbers, only the cells
+ * on screen drawn, each with the file's fill, font, alignment and borders, merged areas spanning from
+ * their first cell, and unwrapped text running over empty neighbours.
+ */
 @Composable
-private fun StickyNumber(scrollX: Int, background: androidx.compose.ui.graphics.Color, content: @Composable () -> Unit) {
-    val tokens = LocalPpmTokens.current
+private fun XlsxGrid(
+    data: XlsxSheet,
+    zoom: Double,
+    selected: XlsxCell?,
+    onPick: (XlsxCell) -> Unit,
+    onClose: () -> Unit,
+    horizontal: ScrollState,
+    vertical: ScrollState,
+) {
+    val density = LocalDensity.current
+    val geo = remember(data, zoom) { xlsxSheetGeometry(data, zoom) }
+    val merges = remember(data) { xlsxMergeIndex(data.merges) }
+    BoxWithConstraints(Modifier.fillMaxSize().background(PAPER).clipToBounds()) {
+        val viewW = (maxWidth - ROW_NUMBER_WIDTH).value
+        val viewH = (maxHeight - HEADER_HEIGHT).value
+        val sx = horizontal.value / density.density
+        val sy = vertical.value / density.density
+        val rows = visibleRange(geo.tops, geo.heights, sy, sy + viewH, OVERSCAN_ROWS)
+        val cols = visibleRange(geo.lefts, geo.widths, sx, sx + viewW, OVERSCAN_COLUMNS)
+        // A merged area that starts above or left of the screen is drawn from its first cell.
+        val drawRows = (xlsxMergeAnchorsAbove(data.merges, rows.first) + rows).distinct()
+        val firstCol = data.merges.orEmpty().filter { it[1] < cols.first && it[3] >= cols.first }.minOfOrNull { it[1] } ?: cols.first
+
+        Box(
+            Modifier.padding(start = ROW_NUMBER_WIDTH, top = HEADER_HEIGHT).fillMaxSize()
+                .verticalScroll(vertical).horizontalScroll(horizontal).testTag("phone-xlsx-grid"),
+        ) {
+            Box(Modifier.size(geo.totalWidth.dp, geo.totalHeight.dp).pointerInput(Unit) { detectTapGestures { onClose() } }) {
+                for (r in drawRows) {
+                    if (geo.heights.getOrNull(r) == 0 && !merges.anchors.containsKey(xlsxCellKey(r, firstCol))) continue
+                    for (c in firstCol..cols.last) {
+                        val k = xlsxCellKey(r, c)
+                        if (k in merges.covered) continue
+                        val anchor = merges.anchors[k]
+                        if (anchor == null && (geo.widths[c] == 0 || geo.heights[r] == 0)) continue
+                        key(r, c) {
+                            XlsxCellBox(data, r, c, geo, merges, anchor, zoom, selected?.row == r && selected.col == c, onPick)
+                        }
+                    }
+                }
+                if (selected != null && selected.row < geo.tops.size && selected.col < geo.lefts.size) {
+                    XlsxPopover(data, selected, geo, merges, sx, sy, viewW, viewH, onClose)
+                }
+            }
+        }
+
+        // Column letters, held at the top.
+        Box(Modifier.padding(start = ROW_NUMBER_WIDTH).fillMaxWidth().height(HEADER_HEIGHT).background(HEADER_FILL).clipToBounds()) {
+            for (c in cols) {
+                if (geo.widths[c] == 0) continue
+                val lit = selected?.col == c
+                Box(
+                    Modifier.offset((geo.lefts[c] - sx).dp, 0.dp).size(geo.widths[c].dp, HEADER_HEIGHT)
+                        .background(if (lit) HEADER_LIT else HEADER_FILL).headerLines(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    BasicText(xlsxColumnLetters(c), style = ppmText(11f, kind = FontKind.SYSTEM, lineHeight = 14f).copy(color = HEADER_INK), maxLines = 1)
+                }
+            }
+        }
+        // Row numbers, held at the left.
+        Box(Modifier.padding(top = HEADER_HEIGHT).width(ROW_NUMBER_WIDTH).fillMaxHeight().background(HEADER_FILL).clipToBounds()) {
+            for (r in rows) {
+                if (geo.heights[r] == 0) continue
+                val lit = selected?.row == r
+                Box(
+                    Modifier.offset(0.dp, (geo.tops[r] - sy).dp).size(ROW_NUMBER_WIDTH, geo.heights[r].dp)
+                        .background(if (lit) HEADER_LIT else HEADER_FILL).headerLines().padding(end = 6.dp),
+                    contentAlignment = Alignment.CenterEnd,
+                ) {
+                    BasicText("${r + 1}", style = ppmText(11f, kind = FontKind.SYSTEM, lineHeight = 14f).copy(color = HEADER_INK), maxLines = 1)
+                }
+            }
+        }
+        Box(Modifier.size(ROW_NUMBER_WIDTH, HEADER_HEIGHT).background(HEADER_FILL).headerLines())
+    }
+}
+
+private fun Modifier.headerLines() = drawBehind {
+    val w = 1.dp.toPx()
+    drawLine(HEADER_LINE, Offset(size.width - w / 2, 0f), Offset(size.width - w / 2, size.height), w)
+    drawLine(HEADER_LINE, Offset(0f, size.height - w / 2), Offset(size.width, size.height - w / 2), w)
+}
+
+private fun horizontalAlign(align: String?): Alignment.Horizontal = when (align) {
+    "center" -> Alignment.CenterHorizontally
+    "right" -> Alignment.End
+    else -> Alignment.Start
+}
+
+private fun verticalAlign(valign: String?): Alignment.Vertical = when (valign) {
+    "top" -> Alignment.Top
+    "center" -> Alignment.CenterVertically
+    else -> Alignment.Bottom
+}
+
+/** One cell (or merged area) at its place on the paper. */
+@Composable
+private fun XlsxCellBox(
+    data: XlsxSheet,
+    r: Int,
+    c: Int,
+    geo: XlsxGeometry,
+    merges: XlsxMergeIndex,
+    anchor: Pair<Int, Int>?,
+    zoom: Double,
+    picked: Boolean,
+    onPick: (XlsxCell) -> Unit,
+) {
+    val density = LocalDensity.current
+    val ref = "${xlsxColumnLetters(c)}${r + 1}"
+    val width = if (anchor != null) (c..minOf(anchor.second, geo.widths.size - 1)).sumOf { geo.widths[it] } else geo.widths[c]
+    val height = if (anchor != null) (r..minOf(anchor.first, geo.heights.size - 1)).sumOf { geo.heights[it] } else geo.heights[r]
+    val style = xlsxCellStyle(data, r, c)
+    val text = xlsxCellText(data, r, c)
+    val spill = if (anchor == null && text.isNotEmpty()) xlsxSpillColumns(data, r, c, merges, geo.widths) else 0
+    val textWidth = width + (c + 1..c + spill).sumOf { geo.widths[it] }
+    val fill = parseXlsxColor(style.fill)?.let { Color(it) }
+    val gridlines = data.gridlines != false && fill == null
+    val borders = xlsxOwnBorders(data, r, c)
+    val sides = remember(borders) { listOf(parseXlsxBorder(borders.top), parseXlsxBorder(borders.right), parseXlsxBorder(borders.bottom), parseXlsxBorder(borders.left)) }
+    val fontDp = xlsxFontPx(style, data.baseFontSize, zoom).toFloat()
+    val textStyle = with(density) {
+        val size = fontDp.dp.toSp()
+        ppmText(13f, if (style.bold) FontWeight.Bold else FontWeight.Normal, kind = FontKind.SYSTEM, italic = style.italic).copy(
+            fontSize = size,
+            lineHeight = (fontDp * 1.25f).dp.toSp(),
+            color = parseXlsxColor(style.color)?.let { Color(it) } ?: INK,
+            textDecoration = TextDecoration.combine(
+                listOfNotNull(TextDecoration.Underline.takeIf { style.underline }, TextDecoration.LineThrough.takeIf { style.strike }),
+            ),
+            textAlign = when (style.align) {
+                "center" -> TextAlign.Center
+                "right" -> TextAlign.End
+                "justify" -> TextAlign.Justify
+                else -> TextAlign.Start
+            },
+        )
+    }
+    val pad = maxOf(2, Math.round(3 * zoom).toInt())
+    val indent = style.indent * Math.round(9 * zoom).toInt()
+    val start = pad + if (style.align != "right") indent else 0
+    val end = pad + if (style.align == "right") indent else 0
     Box(
-        Modifier.width(ROW_NUMBER_WIDTH).fillMaxHeight().zIndex(1f)
-            .graphicsLayer { translationX = scrollX.toFloat() }
-            .background(background).cssBorder(tokens.border.color, sides = CssSides.End).padding(end = 8.dp),
-        contentAlignment = Alignment.CenterEnd,
-    ) { content() }
+        Modifier.offset(geo.lefts[c].dp, geo.tops[r].dp).size(width.dp, height.dp)
+            .zIndex(if (anchor != null) 2f else if (spill > 0) 1f else 0f)
+            .then(if (fill != null) Modifier.background(fill) else Modifier)
+            .drawBehind {
+                if (gridlines) {
+                    val w = 1.dp.toPx()
+                    drawLine(GRIDLINE, Offset(size.width - w / 2, 0f), Offset(size.width - w / 2, size.height), w)
+                    drawLine(GRIDLINE, Offset(0f, size.height - w / 2), Offset(size.width, size.height - w / 2), w)
+                }
+            }
+            .then(if (spill == 0) Modifier.clipToBounds() else Modifier)
+            .drawWithContent {
+                drawContent()
+                drawXlsxBorders(sides)
+                if (picked) {
+                    val w = 2.dp.toPx()
+                    drawRect(PICKED, Offset(w / 2, w / 2), Size(size.width - w, size.height - w), style = Stroke(w))
+                }
+            }
+            .ppmClickable(pressedColor = Color.Transparent, onClickLabel = ref) { onPick(XlsxCell(r, c)) }
+            .testTag("phone-xlsx-cell-$ref"),
+    ) {
+        if (text.isNotEmpty()) {
+            Box(
+                Modifier.wrapContentWidth(Alignment.Start, unbounded = true).width(textWidth.dp).fillMaxHeight()
+                    .clipToBounds().padding(start = start.dp, end = end.dp),
+                contentAlignment = BiasAlignment(
+                    when (horizontalAlign(style.align)) { Alignment.CenterHorizontally -> 0f; Alignment.End -> 1f; else -> -1f },
+                    when (verticalAlign(style.valign)) { Alignment.Top -> -1f; Alignment.CenterVertically -> 0f; else -> 1f },
+                ),
+            ) {
+                BasicText(
+                    text,
+                    if (style.wrap || style.align == "justify") Modifier.fillMaxWidth() else Modifier.wrapContentWidth(unbounded = true),
+                    style = textStyle,
+                    softWrap = style.wrap,
+                    maxLines = if (style.wrap) Int.MAX_VALUE else 1,
+                    overflow = TextOverflow.Clip,
+                )
+            }
+        }
+    }
+}
+
+/** The file's borders, drawn inside the cell's edges: solid, dotted, dashed or double, 1 to 3 px. */
+private fun DrawScope.drawXlsxBorders(sides: List<XlsxBorderSide?>) {
+    sides.forEachIndexed { i, side ->
+        side ?: return@forEachIndexed
+        val color = Color(side.color)
+        val w = side.width.dp.toPx()
+        val effect = when (side.style) {
+            "dotted" -> PathEffect.dashPathEffect(floatArrayOf(w, w))
+            "dashed" -> PathEffect.dashPathEffect(floatArrayOf(w * 3, w * 2))
+            else -> null
+        }
+        fun line(inset: Float, stroke: Float) {
+            when (i) {
+                0 -> drawLine(color, Offset(0f, inset), Offset(size.width, inset), stroke, pathEffect = effect)
+                1 -> drawLine(color, Offset(size.width - inset, 0f), Offset(size.width - inset, size.height), stroke, pathEffect = effect)
+                2 -> drawLine(color, Offset(0f, size.height - inset), Offset(size.width, size.height - inset), stroke, pathEffect = effect)
+                else -> drawLine(color, Offset(inset, 0f), Offset(inset, size.height), stroke, pathEffect = effect)
+            }
+        }
+        if (side.style == "double") {
+            val one = 1.dp.toPx()
+            line(one / 2, one)
+            line(w - one / 2, one)
+        } else {
+            line(w / 2, w)
+        }
+    }
+}
+
+/**
+ * The picked cell's full value (`xlsx-preview.tsx`'s popover): its address, Close, the shown text
+ * (selectable), and the stored value when the format shows something else. Under the cell, or above it
+ * when the cell sits low on screen.
+ */
+@Composable
+private fun XlsxPopover(
+    data: XlsxSheet,
+    cell: XlsxCell,
+    geo: XlsxGeometry,
+    merges: XlsxMergeIndex,
+    sx: Float,
+    sy: Float,
+    viewW: Float,
+    viewH: Float,
+    onClose: () -> Unit,
+) {
+    val density = LocalDensity.current
+    val (r, c) = cell
+    val anchor = merges.anchors[xlsxCellKey(r, c)]
+    val height = if (anchor != null) (r..minOf(anchor.first, geo.heights.size - 1)).sumOf { geo.heights[it] } else geo.heights[r]
+    var popHeight by remember { mutableStateOf(96) }
+    val place = xlsxPopoverPlacement(geo.lefts[c], geo.tops[r], height, sx.toInt(), viewW.toInt(), POPOVER_WIDTH)
+    val fitsBelow = place.top + popHeight <= sy + viewH || geo.tops[r] - 4 - popHeight < sy
+    val top = if (fitsBelow) place.top else geo.tops[r] - 4 - popHeight
+    val shown = xlsxCellText(data, r, c)
+    val raw = data.rows.getOrNull(r)?.getOrNull(c)
+    val shape = RoundedCornerShape(8.dp)
+    val mono = ppmText(11.5f, kind = FontKind.MONO, lineHeight = 15f)
+    Column(
+        Modifier.offset(place.left.dp, top.dp).width(place.width.dp).zIndex(10f)
+            .onSizeChanged { popHeight = Math.round(it.height / density.density) }
+            .shadow(6.dp, shape).clip(shape).background(PAPER).border(1.dp, POPOVER_LINE, shape)
+            // A tap inside it is not a tap on the paper.
+            .pointerInput(Unit) { detectTapGestures { } }
+            .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 10.dp)
+            .testTag("phone-xlsx-cell-popover"),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            BasicText("${xlsxColumnLetters(c)}${r + 1}", Modifier.weight(1f).testTag("phone-xlsx-cell-ref"), style = mono.copy(color = MUTED_INK))
+            Box(
+                Modifier.size(32.dp).clip(RoundedCornerShape(6.dp))
+                    .ppmClickable(onClickLabel = "Close") { onClose() }
+                    .semantics { contentDescription = "Close" }
+                    .testTag("phone-xlsx-cell-close"),
+                contentAlignment = Alignment.Center,
+            ) { PpmIcon(ProductIcon.X, 14.dp, MUTED_INK) }
+        }
+        Box(Modifier.heightIn(max = 180.dp).verticalScroll(rememberScrollState()).padding(end = 6.dp)) {
+            if (shown.isEmpty()) {
+                BasicText("Empty cell", style = ppmText(13f, kind = FontKind.SYSTEM, lineHeight = 18f, italic = true).copy(color = MUTED_INK))
+            } else {
+                SelectionContainer {
+                    BasicText(shown, Modifier.testTag("phone-xlsx-cell-value"), style = ppmText(13f, kind = FontKind.SYSTEM, lineHeight = 18f).copy(color = INK))
+                }
+            }
+        }
+        if (raw != null && raw != shown) {
+            Row(Modifier.padding(top = 6.dp, end = 6.dp).testTag("phone-xlsx-cell-raw"), verticalAlignment = Alignment.Top) {
+                BasicText("Value ", style = ppmText(11.5f, kind = FontKind.SYSTEM, lineHeight = 15f).copy(color = MUTED_INK))
+                SelectionContainer { BasicText(raw, style = mono.copy(color = INK)) }
+            }
+        }
+    }
 }
 
 @Composable
