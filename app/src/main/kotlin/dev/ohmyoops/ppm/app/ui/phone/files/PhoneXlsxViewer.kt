@@ -1,10 +1,12 @@
 package dev.ohmyoops.ppm.app.ui.phone.files
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +22,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,9 +32,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -253,6 +259,29 @@ private val POPOVER_LINE = Color(0xFFDADCE0)
 private val MUTED_INK = Color(0xFF80868B)
 private val HEADER_HEIGHT = 22.dp
 private val ROW_NUMBER_WIDTH = 44.dp
+/** How far past the screen a clipped cell still reaches, so its cut edges are never seen, in dp. */
+internal const val XLSX_CELL_MARGIN = 48f
+
+/**
+ * What of a cell from [start] over [size] dp is laid out, as its start and length: all of it, unless it
+ * is longer than the screen ([from]..[to]) and both margins, when only its part within those is.
+ */
+internal fun xlsxOnScreen(start: Int, size: Int, from: Float, to: Float): Pair<Float, Float> {
+    if (size <= to - from + 2 * XLSX_CELL_MARGIN) return start.toFloat() to size.toFloat()
+    val a = maxOf(start.toFloat(), from - XLSX_CELL_MARGIN)
+    val b = minOf((start + size).toFloat(), to + XLSX_CELL_MARGIN)
+    return a to maxOf(0f, b - a)
+}
+
+/**
+ * Where a cell's text is laid out along one axis: the whole span when it is at most [limit] dp, else a
+ * [limit]-long window at the span's start, middle or end ([bias] -1, 0, 1), where the text sits anyway.
+ */
+internal fun xlsxTextWindow(start: Int, size: Int, bias: Float, limit: Float): Pair<Float, Float> {
+    if (size <= limit) return start.toFloat() to size.toFloat()
+    return start + (size - limit) * (bias + 1f) / 2f to limit
+}
+
 private const val OVERSCAN_ROWS = 6
 private const val OVERSCAN_COLUMNS = 2
 private const val POPOVER_WIDTH = 320
@@ -281,13 +310,9 @@ internal fun PhoneXlsxViewer(controller: PhoneXlsxController, modifier: Modifier
         else XlsxMessage("Failed to load workbook.", st.error.orEmpty(), modifier)
         return
     }
-    val horizontal = rememberScrollState()
-    val vertical = rememberScrollState()
+    val scroll = remember { XlsxScroll() }
     // A different sheet starts at its top-left corner.
-    LaunchedEffect(data.sheet) {
-        horizontal.scrollTo(0)
-        vertical.scrollTo(0)
-    }
+    LaunchedEffect(data.sheet) { scroll.reset() }
     BackHandler(enabled = st.selected != null) { controller.deselect() }
     val grouped = NumberFormat.getIntegerInstance(Locale.US)
     val notices = listOfNotNull(
@@ -310,7 +335,7 @@ internal fun PhoneXlsxViewer(controller: PhoneXlsxController, modifier: Modifier
             if (data.rows.isEmpty()) {
                 BasicText("Empty sheet", Modifier.align(Alignment.Center), style = ppmText(13f, lineHeight = 18f).copy(color = tokens.text3.color))
             } else {
-                XlsxGrid(data, st.zoom, st.selected, controller::select, controller::deselect, horizontal, vertical)
+                XlsxGrid(data, st.zoom, st.selected, controller::select, controller::deselect, scroll)
             }
         }
 
@@ -364,8 +389,7 @@ private fun XlsxGrid(
     selected: XlsxCell?,
     onPick: (XlsxCell) -> Unit,
     onClose: () -> Unit,
-    horizontal: ScrollState,
-    vertical: ScrollState,
+    scroll: XlsxScroll,
 ) {
     val density = LocalDensity.current
     val geo = remember(data, zoom) { xlsxSheetGeometry(data, zoom) }
@@ -373,8 +397,14 @@ private fun XlsxGrid(
     BoxWithConstraints(Modifier.fillMaxSize().background(PAPER).clipToBounds()) {
         val viewW = (maxWidth - ROW_NUMBER_WIDTH).value
         val viewH = (maxHeight - HEADER_HEIGHT).value
-        val sx = horizontal.value / density.density
-        val sy = vertical.value / density.density
+        // How far the paper reaches past the screen, in pixels: the scroll's extent, held apart from the
+        // viewport, which is only ever the screen's size whatever the sheet's (a box the size of a
+        // 10,000-row sheet does not fit in Compose's constraints).
+        val maxX = maxOf(0f, (geo.totalWidth - viewW) * density.density)
+        val maxY = maxOf(0f, (geo.totalHeight - viewH) * density.density)
+        SideEffect { scroll.fit(maxX, maxY) }
+        val sx = scroll.x / density.density
+        val sy = scroll.y / density.density
         val rows = visibleRange(geo.tops, geo.heights, sy, sy + viewH, OVERSCAN_ROWS)
         val cols = visibleRange(geo.lefts, geo.widths, sx, sx + viewW, OVERSCAN_COLUMNS)
         // A merged area that starts above or left of the screen is drawn from its first cell.
@@ -382,19 +412,21 @@ private fun XlsxGrid(
         val firstCol = data.merges.orEmpty().filter { it[1] < cols.first && it[3] >= cols.first }.minOfOrNull { it[1] } ?: cols.first
 
         Box(
-            Modifier.padding(start = ROW_NUMBER_WIDTH, top = HEADER_HEIGHT).fillMaxSize()
-                .verticalScroll(vertical).horizontalScroll(horizontal).testTag("phone-xlsx-grid"),
+            Modifier.padding(start = ROW_NUMBER_WIDTH, top = HEADER_HEIGHT).fillMaxSize().clipToBounds()
+                .scrollable(scroll.vertical, Orientation.Vertical, reverseDirection = true)
+                .scrollable(scroll.horizontal, Orientation.Horizontal, reverseDirection = true)
+                .testTag("phone-xlsx-grid"),
         ) {
-            Box(Modifier.size(geo.totalWidth.dp, geo.totalHeight.dp).pointerInput(Unit) { detectTapGestures { onClose() } }) {
+            Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { onClose() } }) {
                 for (r in drawRows) {
                     if (geo.heights.getOrNull(r) == 0 && !merges.anchors.containsKey(xlsxCellKey(r, firstCol))) continue
                     for (c in firstCol..cols.last) {
                         val k = xlsxCellKey(r, c)
-                        if (k in merges.covered) continue
+                        if (merges.covers(r, c)) continue
                         val anchor = merges.anchors[k]
                         if (anchor == null && (geo.widths[c] == 0 || geo.heights[r] == 0)) continue
                         key(r, c) {
-                            XlsxCellBox(data, r, c, geo, merges, anchor, zoom, selected?.row == r && selected.col == c, onPick)
+                            XlsxCellBox(data, r, c, geo, merges, anchor, zoom, selected?.row == r && selected.col == c, sx, sy, viewW, viewH, onPick)
                         }
                     }
                 }
@@ -465,6 +497,10 @@ private fun XlsxCellBox(
     anchor: Pair<Int, Int>?,
     zoom: Double,
     picked: Boolean,
+    sx: Float,
+    sy: Float,
+    viewW: Float,
+    viewH: Float,
     onPick: (XlsxCell) -> Unit,
 ) {
     val density = LocalDensity.current
@@ -501,8 +537,16 @@ private fun XlsxCellBox(
     val indent = style.indent * Math.round(9 * zoom).toInt()
     val start = pad + if (style.align != "right") indent else 0
     val end = pad + if (style.align == "right") indent else 0
+    // Only the part of the cell on screen (and a margin) is laid out: a merged area thousands of rows
+    // long is more than Compose can size. Its text keeps its place in the whole area.
+    val (boxLeft, boxWidth) = xlsxOnScreen(geo.lefts[c], width, sx, sx + viewW)
+    val (boxTop, boxHeight) = xlsxOnScreen(geo.tops[r], height, sy, sy + viewH)
+    val hBias = when (horizontalAlign(style.align)) { Alignment.CenterHorizontally -> 0f; Alignment.End -> 1f; else -> -1f }
+    val vBias = when (verticalAlign(style.valign)) { Alignment.Top -> -1f; Alignment.CenterVertically -> 0f; else -> 1f }
+    val (textLeft, textSpan) = xlsxTextWindow(geo.lefts[c], textWidth, hBias, viewW + 2 * XLSX_CELL_MARGIN)
+    val (textTop, textHeight) = xlsxTextWindow(geo.tops[r], height, vBias, viewH + 2 * XLSX_CELL_MARGIN)
     Box(
-        Modifier.offset(geo.lefts[c].dp, geo.tops[r].dp).size(width.dp, height.dp)
+        Modifier.offset((boxLeft - sx).dp, (boxTop - sy).dp).wrapContentSize(Alignment.TopStart, unbounded = true).size(boxWidth.dp, boxHeight.dp)
             .zIndex(if (anchor != null) 2f else if (spill > 0) 1f else 0f)
             .then(if (fill != null) Modifier.background(fill) else Modifier)
             .drawBehind {
@@ -526,12 +570,9 @@ private fun XlsxCellBox(
     ) {
         if (text.isNotEmpty()) {
             Box(
-                Modifier.wrapContentWidth(Alignment.Start, unbounded = true).width(textWidth.dp).fillMaxHeight()
-                    .clipToBounds().padding(start = start.dp, end = end.dp),
-                contentAlignment = BiasAlignment(
-                    when (horizontalAlign(style.align)) { Alignment.CenterHorizontally -> 0f; Alignment.End -> 1f; else -> -1f },
-                    when (verticalAlign(style.valign)) { Alignment.Top -> -1f; Alignment.CenterVertically -> 0f; else -> 1f },
-                ),
+                Modifier.offset((textLeft - boxLeft).dp, (textTop - boxTop).dp).wrapContentSize(Alignment.TopStart, unbounded = true)
+                    .size(textSpan.dp, textHeight.dp).clipToBounds().padding(start = start.dp, end = end.dp),
+                contentAlignment = BiasAlignment(hBias, vBias),
             ) {
                 BasicText(
                     text,
@@ -605,7 +646,7 @@ private fun XlsxPopover(
     val shape = RoundedCornerShape(8.dp)
     val mono = ppmText(11.5f, kind = FontKind.MONO, lineHeight = 15f)
     Column(
-        Modifier.offset(place.left.dp, top.dp).width(place.width.dp).zIndex(10f)
+        Modifier.offset((place.left - sx).dp, (top - sy).dp).width(place.width.dp).zIndex(10f)
             .onSizeChanged { popHeight = Math.round(it.height / density.density) }
             .shadow(6.dp, shape).clip(shape).background(PAPER).border(1.dp, POPOVER_LINE, shape)
             // A tap inside it is not a tap on the paper.
@@ -651,5 +692,44 @@ private fun XlsxMessage(title: String?, detail: String, modifier: Modifier, load
             title?.let { BasicText(it, style = ppmText(14f, lineHeight = 19f).copy(color = tokens.text2.color, textAlign = TextAlign.Center)) }
             if (detail.isNotEmpty()) BasicText(detail, style = ppmText(12.5f, lineHeight = 17f).copy(color = tokens.text3.color, textAlign = TextAlign.Center))
         }
+    }
+}
+
+/**
+ * Where the grid is scrolled to, in pixels, and how far it can go. The grid draws only the cells on
+ * screen at their place minus this, so nothing is ever laid out at the sheet's full size.
+ */
+@Stable
+internal class XlsxScroll {
+    var x by mutableFloatStateOf(0f)
+        private set
+    var y by mutableFloatStateOf(0f)
+        private set
+    private var maxX = 0f
+    private var maxY = 0f
+
+    val horizontal = ScrollableState { delta ->
+        val before = x
+        x = (x + delta).coerceIn(0f, maxX)
+        x - before
+    }
+
+    val vertical = ScrollableState { delta ->
+        val before = y
+        y = (y + delta).coerceIn(0f, maxY)
+        y - before
+    }
+
+    /** The extent for the sheet at its zoom; a smaller one pulls the offset back inside it. */
+    fun fit(maxX: Float, maxY: Float) {
+        this.maxX = maxX
+        this.maxY = maxY
+        if (x > maxX) x = maxX
+        if (y > maxY) y = maxY
+    }
+
+    fun reset() {
+        x = 0f
+        y = 0f
     }
 }

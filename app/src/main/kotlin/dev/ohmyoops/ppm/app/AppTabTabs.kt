@@ -33,7 +33,10 @@ internal fun AppModel.answerTabsRequest(chat: ChatTab, request: TabsRequest): Ta
         // Looked up for each id: an earlier close can move focus or empty a panel.
         val panel = layout?.panelOf(tabId)
         val tab = panel?.tab(tabId) ?: return@map TabCloseResult(tabId, "not_found")
-        val draft = chatTabOf(tab.id)?.let { it.draft.text.isNotBlank() || it.attachments.isNotEmpty() } == true
+        // A voice recording counts from the moment it starts: it is not stored with the draft until sent.
+        val draft = chatTabOf(tab.id)?.let {
+            it.draft.text.isNotBlank() || it.attachments.isNotEmpty() || it.voiceMessage.draft != null || it.voiceMessage.recording
+        } == true
         val terminal = if (tab.type == "terminal") terminalOf(tab.id) else null
         val terminalSession = terminal?.controller?.state?.value?.sessionId?.takeIf { it.isNotEmpty() && it != "new" }
             ?: (tab.metadata["sessionId"] as? JsonPrimitive)?.content?.takeIf { it.isNotEmpty() && it != "new" && tab.type == "terminal" }

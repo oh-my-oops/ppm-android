@@ -77,19 +77,63 @@ fun xlsxSheetGeometry(data: XlsxSheet, zoom: Double): XlsxGeometry {
     return XlsxGeometry(widths, lefts, heights, tops, x, y)
 }
 
-/** Merged areas by their top-left cell (to their last row and column), and every other cell they cover. */
-class XlsxMergeIndex(val anchors: Map<Long, Pair<Int, Int>>, val covered: Set<Long>)
+/**
+ * Merged areas by their top-left cell (to their last row and column), and which cells they cover.
+ * Nothing is expanded per cell: a 100,000-row merge costs one entry. [covers] finds the areas over a
+ * row in a centred interval tree (log of the merges, plus those that span the row).
+ */
+class XlsxMergeIndex(merges: List<List<Int>>?) {
+    private class Area(val r0: Int, val c0: Int, val r1: Int, val c1: Int)
 
-fun xlsxMergeIndex(merges: List<List<Int>>?): XlsxMergeIndex {
-    val anchors = HashMap<Long, Pair<Int, Int>>()
-    val covered = HashSet<Long>()
-    for (m in merges.orEmpty()) {
-        val (r0, c0, r1, c1) = m
-        anchors[xlsxCellKey(r0, c0)] = r1 to c1
-        for (r in r0..r1) for (c in c0..c1) if (r != r0 || c != c0) covered += xlsxCellKey(r, c)
+    private class Node(val center: Int, val byStart: List<Area>, val byEnd: List<Area>, val left: Node?, val right: Node?)
+
+    private val areas = merges.orEmpty().filter { it.size >= 4 }.map { Area(it[0], it[1], it[2], it[3]) }
+
+    val anchors: Map<Long, Pair<Int, Int>> = areas.associate { xlsxCellKey(it.r0, it.c0) to (it.r1 to it.c1) }
+
+    private val root = build(areas)
+
+    private fun build(list: List<Area>): Node? {
+        if (list.isEmpty()) return null
+        val ends = list.flatMap { listOf(it.r0, it.r1) }.sorted()
+        val center = ends[ends.size / 2]
+        val here = list.filter { it.r0 <= center && it.r1 >= center }
+        return Node(
+            center,
+            here.sortedBy { it.r0 },
+            here.sortedByDescending { it.r1 },
+            build(list.filter { it.r1 < center }),
+            build(list.filter { it.r0 > center }),
+        )
     }
-    return XlsxMergeIndex(anchors, covered)
+
+    /** The cell lies inside a merged area other than as its first cell, so the area draws it. */
+    fun covers(row: Int, col: Int): Boolean {
+        var node = root
+        while (node != null) {
+            when {
+                row < node.center -> {
+                    for (a in node.byStart) {
+                        if (a.r0 > row) break
+                        if (col in a.c0..a.c1 && (row != a.r0 || col != a.c0)) return true
+                    }
+                    node = node.left
+                }
+                row > node.center -> {
+                    for (a in node.byEnd) {
+                        if (a.r1 < row) break
+                        if (col in a.c0..a.c1 && (row != a.r0 || col != a.c0)) return true
+                    }
+                    node = node.right
+                }
+                else -> return node.byStart.any { col in it.c0..it.c1 && (row != it.r0 || col != it.c0) }
+            }
+        }
+        return false
+    }
 }
+
+fun xlsxMergeIndex(merges: List<List<Int>>?): XlsxMergeIndex = XlsxMergeIndex(merges)
 
 /** Rows a merged area starts on above [start] that still reach it: drawn even when scrolled out. */
 fun xlsxMergeAnchorsAbove(merges: List<List<Int>>?, start: Int): List<Int> =
@@ -106,7 +150,7 @@ fun xlsxSpillColumns(data: XlsxSheet, row: Int, col: Int, merges: XlsxMergeIndex
     var c = col + 1
     while (c < data.columns && n < 8) {
         val key = xlsxCellKey(row, c)
-        if (xlsxCellText(data, row, c) != "" || key in merges.covered || key in merges.anchors) break
+        if (xlsxCellText(data, row, c) != "" || merges.covers(row, c) || key in merges.anchors) break
         if (widths.getOrNull(c) == 0) break
         n++
         c++

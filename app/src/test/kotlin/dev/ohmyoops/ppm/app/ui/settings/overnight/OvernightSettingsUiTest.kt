@@ -28,6 +28,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
@@ -189,4 +191,77 @@ class OvernightSettingsUiTest {
 
     @Config(qualifiers = PHONE)
     @Test fun `phone - the Overnight report and evening cards`() = cards(mobile = true)
+
+    /** Project [name]'s settings, told apart by its own list of extra commands. */
+    private fun settingsOf(command: String) = settings.replace("\"extraCommands\":[]", "\"extraCommands\":[\"$command\"]")
+
+    /**
+     * Two projects; web's save is held by the server until [release] opens, then answers with
+     * web's saved settings (its command `web-saved`).
+     */
+    private val picked = androidx.compose.runtime.mutableStateOf("web")
+
+    private fun showTwo(mobile: Boolean, release: CountDownLatch): dev.ohmyoops.ppm.app.AppModel {
+        for (p in listOf("web", "api")) {
+            server.route("GET /api/overnight/projects/$p/settings", """{"project":"$p","settings":${settingsOf("$p-cmd")},"badge":"grey","latestWake":"08:00","categories":[]}""")
+        }
+        server.route("PUT /api/overnight/projects/web/settings") { _ ->
+            release.await(10, TimeUnit.SECONDS)
+            """{"project":"web","settings":${settingsOf("web-saved")},"categories":[],"latestWake":"08:00"}"""
+        }
+        server.route("GET /api/overnight/nights", "[]")
+        val (model, _) = server.model()
+        model.projects = listOf(ProjectInfo("web", "/repo/web"), ProjectInfo("api", "/repo/api"))
+        composeRule.setContent {
+            PpmThemeProvider(theme = BuiltInThemes.auroraDark, mobile = mobile) {
+                Column(Modifier.verticalScroll(rememberScrollState())) { OvernightSettingsSection(model, picked) }
+            }
+        }
+        composeRule.waitUntil(5_000) { has("web-cmd") }
+        return model
+    }
+
+    private fun lateSaveAfterSwitch(mobile: Boolean) {
+        val release = CountDownLatch(1)
+        val model = showTwo(mobile, release)
+        composeRule.onNodeWithTag("overnight-commands", useUnmergedTree = true).performScrollTo().performTextReplacement("web-edit")
+        click("overnight-save")
+        waitAsked("PUT /api/overnight/projects/web/settings")
+        // Switch to api while web's save is still out, and start editing api's list.
+        composeRule.runOnIdle { picked.value = "api" }
+        composeRule.waitUntil(5_000) { has("api-cmd") && has("Overnight for api") }
+        composeRule.onNodeWithTag("overnight-commands", useUnmergedTree = true).performScrollTo().performTextReplacement("api-edit")
+        // Now web's answer lands.
+        release.countDown()
+        composeRule.waitUntil(5_000) { model.toasts.any { it.message.title.startsWith("Overnight settings saved for web") } }
+        composeRule.waitForIdle()
+        assertTrue("api's form is untouched by web's answer", has("api-edit") && has("Overnight for api"))
+        assertTrue(!has("web-saved") && !has("web-edit"))
+        assertEquals("api's Save stays usable", 0, server.asked.count { it.startsWith("PUT /api/overnight/projects/api") })
+        // api's own save goes to api.
+        server.route("PUT /api/overnight/projects/api/settings", """{"project":"api","settings":${settingsOf("api-edit")},"categories":[],"latestWake":"08:00"}""")
+        click("overnight-save")
+        waitAsked("PUT /api/overnight/projects/api/settings")
+        val body = WireJson.parse(server.bodyOf("PUT /api/overnight/projects/api/settings")!!)
+        assertEquals("""["api-edit"]""", body["dangerous"]["extraCommands"].toString())
+    }
+
+    @Test fun `tablet - web's late save answer leaves api's form alone`() = lateSaveAfterSwitch(mobile = false)
+
+    @Config(qualifiers = PHONE)
+    @Test fun `phone - web's late save answer leaves api's form alone`() = lateSaveAfterSwitch(mobile = true)
+
+    @Test fun `an edit typed while the save is out stays`() {
+        val release = CountDownLatch(1)
+        val model = showTwo(mobile = false, release)
+        composeRule.onNodeWithTag("overnight-commands", useUnmergedTree = true).performScrollTo().performTextReplacement("first")
+        click("overnight-save")
+        waitAsked("PUT /api/overnight/projects/web/settings")
+        composeRule.onNodeWithTag("overnight-commands", useUnmergedTree = true).performScrollTo().performTextReplacement("second")
+        release.countDown()
+        composeRule.waitUntil(5_000) { model.toasts.any { it.message.title.startsWith("Overnight settings saved for web") } }
+        composeRule.waitForIdle()
+        assertTrue("the newer edit is kept", has("second"))
+        assertTrue(!has("web-saved"))
+    }
 }

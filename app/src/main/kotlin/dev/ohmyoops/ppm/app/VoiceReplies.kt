@@ -40,6 +40,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 import java.util.Locale
 
 /**
@@ -96,12 +97,34 @@ class VoiceReplies internal constructor(context: Context, private val model: App
 
     suspend fun refresh(api: ApiClient? = model.api) {
         api ?: return
-        status = try {
+        val next = try {
             api.ttsStatus()
         } catch (_: PpmError) {
             null
         }
+        // An answer from a server left while it was out is not this server's.
+        if (api === model.api) status = next
     }
+
+    /**
+     * The app left its server (switched, signed out, reconnecting): nothing that server was asked
+     * for plays, toasts or is remembered. Called before the next server's client is made.
+     */
+    fun serverClosed() {
+        epoch++
+        pressSeq++
+        stop()
+        _playback.value = ListenPlayback()
+        autoplay.clear()
+        status = null
+        statusFor = null
+        unbind?.invoke()
+        unbind = null
+        boundEvents = null
+    }
+
+    /** Bumped by [serverClosed]: a job started under an older one has nothing left to do. */
+    private var epoch = 0
 
     /** Settings read or saved the status: every Listen reads aloud the new way at once. */
     fun noteStatus(next: TtsStatus) {
@@ -143,7 +166,8 @@ class VoiceReplies internal constructor(context: Context, private val model: App
         val api = model.api ?: return
         val id = "${event.sessionId}|$textKey"
         val seq = ++pressSeq
-        model.scope.launch { playEntry(api, project, id, event.entry, seq) }
+        val e = epoch
+        model.scope.launch { playEntry(api, project, id, event.entry, seq, e) }
     }
 
     // Listen
@@ -178,28 +202,31 @@ class VoiceReplies internal constructor(context: Context, private val model: App
             return
         }
         val api = model.api ?: return
+        val e = epoch
         _playback.update { it.copy(making = it.making + id) }
         model.scope.launch {
             try {
                 val made = api.speakAnswer(sessionId, text)
-                val entry = made.entry ?: waitForReply(api, sessionId, made.keys.ifEmpty { listOf(VoiceReplyKeys.forText(text)) })
+                if (e != epoch) return@launch
+                val entry = made.entry ?: waitForReply(api, sessionId, made.keys.ifEmpty { listOf(VoiceReplyKeys.forText(text)) }, e)
                 if (entry == null) {
-                    failed("The reply was not ready in time.")
+                    failed("The reply was not ready in time.", e)
                 } else {
-                    playEntry(api, project, id, entry, seq)
+                    playEntry(api, project, id, entry, seq, e)
                 }
             } catch (error: PpmError) {
-                failed(error.message)
+                failed(error.message, e)
             } finally {
-                _playback.update { it.copy(making = it.making - id) }
+                if (e == epoch) _playback.update { it.copy(making = it.making - id) }
             }
         }
     }
 
     /** The reply being read into a stream on the host, once it is stored (every 1.5 s, up to 3 minutes). */
-    private suspend fun waitForReply(api: ApiClient, sessionId: String, keys: List<String>): VoiceReplyEntry? {
+    private suspend fun waitForReply(api: ApiClient, sessionId: String, keys: List<String>, e: Int): VoiceReplyEntry? {
         repeat(120) {
             delay(1_500)
+            if (e != epoch) return null
             val stored = try {
                 api.voiceReplies(sessionId)
             } catch (_: PpmError) {
@@ -210,7 +237,8 @@ class VoiceReplies internal constructor(context: Context, private val model: App
         return null
     }
 
-    private fun failed(description: String?) {
+    private fun failed(description: String?, e: Int = epoch) {
+        if (e != epoch) return
         model.toast(ErrorToastMessage("Could not read this answer aloud", description))
     }
 
@@ -218,19 +246,29 @@ class VoiceReplies internal constructor(context: Context, private val model: App
 
     private var player: MediaPlayer? = null
 
-    private suspend fun playEntry(api: ApiClient, project: String, id: String, entry: VoiceReplyEntry, seq: Int) {
+    /** The file [player] reads, deleted when it stops. Each reply gets its own, so two never write one file. */
+    private var playerFile: File? = null
+
+    private suspend fun playEntry(api: ApiClient, project: String, id: String, entry: VoiceReplyEntry, seq: Int, e: Int) {
         val bytes = try {
             api.uploadedFile(project, entry.path)
         } catch (error: PpmError) {
-            failed(error.message)
+            failed(error.message, e)
             return
         }
-        if (seq != pressSeq) return
+        if (seq != pressSeq || e != epoch) return
         stop()
-        val file = withContext(Dispatchers.IO) {
-            File(context.cacheDir, "voice-reply." + entry.path.substringAfterLast('.', "ogg")).also { it.writeBytes(bytes) }
+        val file = try {
+            withContext(Dispatchers.IO) { cacheReply(bytes, entry.path.substringAfterLast('.', "ogg")) }
+        } catch (error: IOException) {
+            // A full disk, or the cache folder gone: say so rather than crash.
+            failed("This device could not store the reply: " + error.message, e)
+            return
         }
-        if (seq != pressSeq) return
+        if (seq != pressSeq || e != epoch) {
+            file.delete()
+            return
+        }
         val mp = MediaPlayer()
         try {
             mp.setDataSource(file.path)
@@ -243,11 +281,25 @@ class VoiceReplies internal constructor(context: Context, private val model: App
             mp.start()
         } catch (error: Exception) {
             mp.release()
-            failed(error.message)
+            file.delete()
+            failed(error.message, e)
             return
         }
         player = mp
+        playerFile = file
         _playback.update { it.copy(playing = id, paused = false, pausable = true) }
+    }
+
+    /** [bytes] in a cache file of their own; a write that fails leaves no file behind. */
+    private fun cacheReply(bytes: ByteArray, extension: String): File {
+        val file = File.createTempFile("voice-reply-", ".$extension", context.cacheDir)
+        try {
+            file.writeBytes(bytes)
+        } catch (error: IOException) {
+            file.delete()
+            throw error
+        }
+        return file
     }
 
     // The phone's voice
@@ -394,6 +446,10 @@ class VoiceReplies internal constructor(context: Context, private val model: App
             player = null
             runCatching { it.stop() }
             it.release()
+        }
+        playerFile?.let {
+            playerFile = null
+            it.delete()
         }
         _playback.update { it.copy(playing = null, paused = false, pausable = false) }
     }

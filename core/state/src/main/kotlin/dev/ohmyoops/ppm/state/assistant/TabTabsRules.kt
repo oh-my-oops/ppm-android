@@ -1,5 +1,6 @@
 package dev.ohmyoops.ppm.state.assistant
 
+import dev.ohmyoops.ppm.state.DraftSync
 import dev.ohmyoops.ppm.state.workspace.WorkspaceTab
 import dev.ohmyoops.ppm.state.workspace.tabSessionId
 import kotlinx.serialization.json.JsonArray
@@ -46,7 +47,7 @@ object TabTabsRules {
 
     /**
      * Why `close_tabs` must leave [tab] open, or null when it may close it (`closeBlocker`).
-     * [localDraft]: this device's draft for a chat tab holds something. [terminalSession]: the
+     * [localDraft]: this device's draft for a chat tab holds something (text, a file, a voice recording). [terminalSession]: the
      * server's terminal a terminal tab is attached to, when known; [terminalLive]: the tab has a
      * shell here. [unsaved]: what closing it would lose otherwise (`unsavedWorkReason`).
      */
@@ -65,7 +66,10 @@ object TabTabsRules {
         val sessionId = tabSessionId(tab)
         if (sessionId != null && chatSessionId.isNotEmpty() && sessionId == chatSessionId) return "It is the chat that asked; only the user closes it."
         if (tab.type == "chat" || tab.type == "design") {
-            val stored = (sessionId != null && sessionId in drafts) || newChatDraftId(tab.id) in drafts
+            // A chat with no session yet: the web keeps its draft as `__new__:<tabId>`, this app as `__new__`
+            // (`DraftSync.NEW_CHAT`, one per project).
+            val stored = (sessionId != null && sessionId in drafts) || newChatDraftId(tab.id) in drafts ||
+                (sessionId == null && DraftSync.NEW_CHAT in drafts)
             if (stored || localDraft) return "It has a draft message that was not sent."
         }
         if (tab.type == "terminal") {

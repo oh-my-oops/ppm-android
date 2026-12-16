@@ -37,12 +37,14 @@ import dev.ohmyoops.ppm.design.ppmText
 import dev.ohmyoops.ppm.protocol.TtsStatus
 import dev.ohmyoops.ppm.protocol.voiceReplyPatch
 import dev.ohmyoops.ppm.state.DeviceVoices
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import java.io.File
+import java.io.IOException
 import java.util.Locale
 
 private val SPEEDS = listOf(0.8, 0.9, 1.0, 1.1, 1.2, 1.3)
@@ -74,7 +76,7 @@ internal fun VoiceReplySettings(model: AppModel) {
     val api = model.api
     val replies = model.voiceReplies
     var status by remember(api) { mutableStateOf<TtsStatus?>(null) }
-    var busy by remember { mutableStateOf(false) }
+    var busy by remember(api) { mutableStateOf(false) }
     var agreeing by remember { mutableStateOf(false) }
     var agreed by remember { mutableStateOf(false) }
     var listening by remember { mutableStateOf(false) }
@@ -97,7 +99,8 @@ internal fun VoiceReplySettings(model: AppModel) {
             null
         }
         status = next
-        if (next != null) replies.noteStatus(next)
+        // Only the server still shown tells the app how to read aloud.
+        if (next != null && api === model.api) replies.noteStatus(next)
     }
     LaunchedEffect(api) { reload() }
     val running = status?.running == true
@@ -119,7 +122,7 @@ internal fun VoiceReplySettings(model: AppModel) {
             try {
                 val saved = client.putVoiceReplySettings(patch)
                 status = status?.copy(settings = saved)
-                replies.noteSettings(saved)
+                if (client === model.api) replies.noteSettings(saved)
             } catch (error: PpmError) {
                 model.toast(ErrorToastMessage("Could not save the voice reply settings", error.message))
             } finally {
@@ -133,7 +136,7 @@ internal fun VoiceReplySettings(model: AppModel) {
         busy = true
         model.scope.launch {
             try {
-                client.installTts(true)?.let { status = it; replies.noteStatus(it) }
+                client.installTts(true)?.let { status = it; if (client === model.api) replies.noteStatus(it) }
                 agreeing = false
             } catch (error: PpmError) {
                 model.toast(ErrorToastMessage("Could not start the install", error.message))
@@ -149,7 +152,7 @@ internal fun VoiceReplySettings(model: AppModel) {
         busy = true
         model.scope.launch {
             try {
-                client.uninstallTts()?.let { status = it; replies.noteStatus(it) }
+                client.uninstallTts()?.let { status = it; if (client === model.api) replies.noteStatus(it) }
             } catch (error: PpmError) {
                 model.toast(ErrorToastMessage("Could not remove it", error.message))
             } finally {
@@ -165,14 +168,38 @@ internal fun VoiceReplySettings(model: AppModel) {
             try {
                 val lang = if (Locale.getDefault().language == "vi") "vi" else "en"
                 val bytes = client.previewTts(s.sid, s.speed, s.quality, lang)
-                val file = withContext(Dispatchers.IO) { File(context.cacheDir, "voice-sample.audio").also { it.writeBytes(bytes) } }
+                if (client !== model.api) return@launch
+                // A file per sample: two Listen presses never write one file, and a failed write leaves none.
+                val file = withContext(Dispatchers.IO) {
+                    File.createTempFile("voice-sample-", ".audio", context.cacheDir).also { f ->
+                        try {
+                            f.writeBytes(bytes)
+                        } catch (error: IOException) {
+                            f.delete()
+                            throw error
+                        }
+                    }
+                }
+                if (client !== model.api) {
+                    file.delete()
+                    return@launch
+                }
                 stopSample()
                 replies.stop()
                 val mp = MediaPlayer()
-                mp.setDataSource(file.path)
-                mp.prepare()
-                mp.start()
+                try {
+                    mp.setDataSource(file.path)
+                    mp.prepare()
+                    mp.start()
+                } catch (error: Exception) {
+                    mp.release()
+                    throw error
+                } finally {
+                    file.delete()
+                }
                 sample.value = mp
+            } catch (error: CancellationException) {
+                throw error
             } catch (error: Exception) {
                 model.toast(ErrorToastMessage("Could not read the sample", (error as? PpmError)?.message ?: error.message))
             } finally {

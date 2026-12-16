@@ -205,6 +205,12 @@ class VoiceReplyAutoplay(private val clock: () -> Long = System::currentTimeMill
         return if (clock() - s.at <= WINDOW_MS) s.voice else null
     }
 
+    /** Forgets every send: the server they went to is no longer the app's. */
+    @Synchronized
+    fun clear() {
+        sent.clear()
+    }
+
     /**
      * `browserAutoListenDue`: this device's own turn ended as it should, with Auto-listen on, read
      * by the phone's voice, after a spoken message (or any, with "after every message").

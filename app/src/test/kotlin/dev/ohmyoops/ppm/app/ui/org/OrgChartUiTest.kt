@@ -1,6 +1,7 @@
 package dev.ohmyoops.ppm.app.ui.org
 
 import android.app.Application
+import android.os.Looper
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -53,6 +54,7 @@ import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import java.util.concurrent.CopyOnWriteArrayList
 
 private const val TABLET = "w1280dp-h900dp-xhdpi"
@@ -75,6 +77,9 @@ private class OrgServer : Dispatcher() {
     val seen = CopyOnWriteArrayList<Pair<String, String>>()
     @Volatile var view: String? = VIEW
 
+    /** How long the chart's read takes to answer. */
+    @Volatile var readDelayMs = 0L
+
     fun body(line: String): String? = seen.lastOrNull { it.first == line }?.second
 
     private fun ok(data: String, code: Int = 200) = MockResponse.Builder().code(code).body("""{"ok":true,"data":$data}""").build()
@@ -84,7 +89,7 @@ private class OrgServer : Dispatcher() {
         val line = "${request.method} $path"
         seen += line to (request.body?.utf8() ?: "")
         return when {
-            line == "GET /api/org" -> view?.let { ok(it) } ?: MockResponse.Builder().code(404).body("""{"ok":false,"error":"Not found"}""").build()
+            line == "GET /api/org" -> view?.let { Thread.sleep(readDelayMs); ok(it) } ?: MockResponse.Builder().code(404).body("""{"ok":false,"error":"Not found"}""").build()
             line == "PUT /api/org/settings" -> ok("""{"enabled":true}""")
             line == "POST /api/org/members" -> ok("""{"member":null}""", 201)
             line == "POST /api/org/agents" -> ok("""{"sessionId":"n1","firstMessage":{"sent":false,"error":"busy"}}""", 201)
@@ -461,10 +466,17 @@ class OrgChartUiTest {
     @Test
     @Config(qualifiers = PHONE)
     fun `the phone drawer's Team tile is offered while the chart is on`() {
+        // A read that answers after the first frame: the tile still comes (it once waited on a looper
+        // nothing ran, and failed whenever a busy run made the read slow).
+        org.readDelayMs = 300
         val m = model()
         var tile: Any? = null
         show(true) { tile = orgDrawerTile(m) {} }
-        composeRule.waitUntil(5_000L) { tile != null }
+        // The tile is a plain value, not a node: run the main looper, where the read's answer lands.
+        composeRule.waitUntil(5_000L) {
+            shadowOf(Looper.getMainLooper()).idle()
+            tile != null
+        }
         composeRule.runOnIdle {
             val t = tile as dev.ohmyoops.ppm.design.kit.DrawerToolTileItem
             assertEquals("Team", t.title)

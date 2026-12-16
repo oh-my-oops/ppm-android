@@ -56,6 +56,9 @@ import java.util.WeakHashMap
  * (a floating window on a tablet, a full-screen tab on a phone), which session that tab's chat
  * runs, and the manager chats it opens. Main thread only, as the model is.
  */
+/** A manager chat refused because the tablet has [MAX_WINDOWS] windows up. */
+internal const val MANAGER_NO_WINDOW = "Too many windows are open. Close one to open the manager chat."
+
 @Stable
 class AppAssistant internal constructor(private val model: AppModel) {
     /** Cards, waiting counts, manager chats and the main session; null until a server is open. */
@@ -424,18 +427,27 @@ class AppAssistant internal constructor(private val model: AppModel) {
     /**
      * Opens [projectName]'s manager chat [sessionId], or another chat of it ([chatTitle] and
      * [chatProvider]). A tablet shows it in a window of its own without switching project; a phone
-     * switches project and opens it as a tab that remembers where the user came from.
+     * switches project and opens it as a tab that remembers where the user came from. [done] hears
+     * what came of it: null once it is on screen, else why not (the user has been told already).
      */
-    fun openManagerChat(projectName: String, sessionId: String, chatTitle: String? = null, chatProvider: String? = null) {
+    fun openManagerChat(
+        projectName: String,
+        sessionId: String,
+        chatTitle: String? = null,
+        chatProvider: String? = null,
+        done: (error: String?) -> Unit = {},
+    ) {
         val title = chatTitle ?: managerChatTitle(projectName)
         val provider = chatProvider ?: MANAGER_PROVIDER_ID
         if (model.projects.none { it.name == projectName }) {
-            model.toast(ErrorToastMessage("$projectName is not a project in this PPM any more."))
+            val error = "$projectName is not a project in this PPM any more."
+            model.toast(ErrorToastMessage(error))
+            done(error)
             return
         }
         val windows = model.windows
         // Another chat of the project (a card's "Open chat") names itself in the back bar, not "Manager".
-        if (model.wide && windows != null) openInWindow(projectName, sessionId, title, provider) else openOnPhone(projectName, sessionId, title, provider, chatTitle)
+        if (model.wide && windows != null) openInWindow(projectName, sessionId, title, provider, done) else openOnPhone(projectName, sessionId, title, provider, chatTitle, done)
     }
 
     /**
@@ -449,31 +461,39 @@ class AppAssistant internal constructor(private val model: AppModel) {
             reply(false, project + " is not a project in this PPM.")
             return
         }
-        val opened = when (request) {
-            is UserOpenRequest.Chat -> {
-                openManagerChat(project, request.sessionId, request.title, request.providerId)
-                "“" + request.title + "”"
+        fun opened(what: String) {
+            model.toast(ErrorToastMessage("The " + project + " manager opened " + what + ".", kind = ErrorToastMessage.Kind.INFO))
+            reply(true, null)
+        }
+        when (request) {
+            // A chat that could not open (too many windows) is a failed answer: the user was told
+            // once, by the opener, and the manager hears why.
+            is UserOpenRequest.Chat -> openManagerChat(project, request.sessionId, request.title, request.providerId) { error ->
+                if (error == null) opened("“" + request.title + "”") else reply(false, error)
             }
             is UserOpenRequest.File -> {
                 model.openFileTab(project, request.filePath)
-                request.filePath
+                opened(request.filePath)
             }
         }
-        model.toast(ErrorToastMessage("The " + project + " manager opened " + opened + ".", kind = ErrorToastMessage.Kind.INFO))
-        reply(true, null)
     }
 
-    private fun openInWindow(projectName: String, sessionId: String, title: String, provider: String) {
-        val windows = model.windows ?: return
+    private fun openInWindow(projectName: String, sessionId: String, title: String, provider: String, done: (String?) -> Unit) {
+        val windows = model.windows ?: return done("The window could not be opened.")
+        fun refused() {
+            model.toast(ErrorToastMessage(MANAGER_NO_WINDOW))
+            done(MANAGER_NO_WINDOW)
+        }
         model.onWorkspace { store ->
             val state = store.state.value
             for (panel in state.panels.values) {
                 if (!isWindowPanelId(panel.id) || panel.tabs.none { tabSessionId(it) == sessionId }) continue
                 windowIdFromPanelId(panel.id)?.let(windows::focus)
+                done(null)
                 return@onWorkspace
             }
             if (windows.state.value.windows.size >= MAX_WINDOWS) {
-                model.toast(ErrorToastMessage("Too many windows are open. Close one to open the manager chat."))
+                refused()
                 return@onWorkspace
             }
             val before = state.panels.values.flatMap(WorkspacePanel::tabs).map { it.id }.toSet()
@@ -490,18 +510,23 @@ class AppAssistant internal constructor(private val model: AppModel) {
                     },
                 ),
             )
+            if (id.isEmpty()) {
+                done("The chat could not be opened.")
+                return@onWorkspace
+            }
             // Already open in the grid: it was brought forward there, where the user put it.
-            if (id.isEmpty() || id in before) return@onWorkspace
-            val panelId = store.state.value.panelOf(id)?.id ?: return@onWorkspace
+            if (id in before) {
+                done(null)
+                return@onWorkspace
+            }
+            val panelId = store.state.value.panelOf(id)?.id ?: return@onWorkspace done("The chat could not be opened.")
             val ws = windows.state.value
             val rect = cascadeSpawnRect(ws.windows.values.map { it.rect }, ws.bounds, MANAGER_WINDOW_W, MANAGER_WINDOW_H)
-            if (store.popOutTab(id, panelId, closeTabsOnClose = true, rect = rect) == null) {
-                model.toast(ErrorToastMessage("Too many windows are open. Close one to open the manager chat."))
-            }
+            if (store.popOutTab(id, panelId, closeTabsOnClose = true, rect = rect) == null) refused() else done(null)
         }
     }
 
-    private fun openOnPhone(projectName: String, sessionId: String, title: String, provider: String, returnTitle: String? = null) {
+    private fun openOnPhone(projectName: String, sessionId: String, title: String, provider: String, returnTitle: String?, done: (String?) -> Unit) {
         val from = model.selectedProject
         model.scope.launch {
             model.openProject(projectName) { store ->
@@ -529,6 +554,7 @@ class AppAssistant internal constructor(private val model: AppModel) {
                         )
                     }
                 }
+                done(if (id.isNotEmpty()) null else "The chat could not be opened.")
             }
         }
     }

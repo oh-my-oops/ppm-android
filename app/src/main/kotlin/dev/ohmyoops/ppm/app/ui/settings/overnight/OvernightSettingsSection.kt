@@ -18,6 +18,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -167,24 +168,30 @@ fun OvernightBadge(level: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun OvernightSettingsSection(model: AppModel) {
+fun OvernightSettingsSection(
+    model: AppModel,
+    /** The project shown; a test switches it here, the picker's list being a popup. */
+    projectState: MutableState<String> = remember { mutableStateOf(model.currentProject?.name ?: model.projects.firstOrNull()?.name.orEmpty()) },
+) {
     val tokens = LocalPpmTokens.current
     val mobile = LocalPpmMobile.current
     val api = model.api
     val scope = rememberCoroutineScope()
     val projects = model.projects
-    var project by remember { mutableStateOf(model.currentProject?.name ?: projects.firstOrNull()?.name.orEmpty()) }
+    var project by projectState
     LaunchedEffect(projects) { if (project.isEmpty() && projects.isNotEmpty()) project = model.currentProject?.name ?: projects.first().name }
-    var data by remember { mutableStateOf<OvernightSettingsResponse?>(null) }
-    var draft by remember { mutableStateOf<OvernightSettings?>(null) }
-    var nights by remember { mutableStateOf<List<OvernightNight>>(emptyList()) }
-    var loadError by remember { mutableStateOf<String?>(null) }
-    var saving by remember { mutableStateOf(false) }
-    var confirming by remember { mutableStateOf<Confirming?>(null) }
+    // Everything below belongs to one server and one project: switching either starts afresh, and a
+    // save or read still in flight for the old pair writes only into the old pair's state.
+    var data by remember(api, project) { mutableStateOf<OvernightSettingsResponse?>(null) }
+    var draft by remember(api, project) { mutableStateOf<OvernightSettings?>(null) }
+    var nights by remember(api, project) { mutableStateOf<List<OvernightNight>>(emptyList()) }
+    var loadError by remember(api, project) { mutableStateOf<String?>(null) }
+    var saving by remember(api, project) { mutableStateOf(false) }
+    var confirming by remember(api, project) { mutableStateOf<Confirming?>(null) }
     // The project name typed in that dialog, sent with the next save (the server checks it).
-    var confirmedName by remember { mutableStateOf<String?>(null) }
-    var commands by remember { mutableStateOf("") }
-    var paths by remember { mutableStateOf("") }
+    var confirmedName by remember(api, project) { mutableStateOf<String?>(null) }
+    var commands by remember(api, project) { mutableStateOf("") }
+    var paths by remember(api, project) { mutableStateOf("") }
     var reads by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(api, project, reads) {
@@ -227,17 +234,25 @@ fun OvernightSettingsSection(model: AppModel) {
     fun save() {
         val client = api ?: return
         val body = next() ?: return
+        val forProject = project
+        val sentCommands = commands
+        val sentPaths = paths
         saving = true
         scope.launch {
             try {
-                val s = client.saveOvernightSettings(project, body, confirmedName)
+                val s = client.saveOvernightSettings(forProject, body, confirmedName)
                 data = s
-                draft = s.settings
+                // Edits made while the save was out stay: only an untouched form takes the server's answer.
+                if (next() == body && commands == sentCommands && paths == sentPaths) {
+                    draft = s.settings
+                    commands = s.settings.dangerous.extraCommands.joinToString("\n")
+                    paths = s.settings.dangerous.extraPaths.joinToString("\n")
+                }
                 confirmedName = null
                 if (s.pendingCardId != null) {
-                    model.toast(ErrorToastMessage("Not changed yet: press Allow on the card PPM just sent (PPM Assistant or Telegram).", kind = ErrorToastMessage.Kind.INFO))
+                    model.toast(ErrorToastMessage("Not changed yet for $forProject: press Allow on the card PPM just sent (PPM Assistant or Telegram).", kind = ErrorToastMessage.Kind.INFO))
                 } else {
-                    model.toast(ErrorToastMessage("Overnight settings saved", kind = ErrorToastMessage.Kind.SUCCESS))
+                    model.toast(ErrorToastMessage("Overnight settings saved for $forProject", kind = ErrorToastMessage.Kind.SUCCESS))
                 }
             } catch (e: CancellationException) {
                 throw e

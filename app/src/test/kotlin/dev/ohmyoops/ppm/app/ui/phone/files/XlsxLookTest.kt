@@ -86,8 +86,9 @@ class XlsxLookTest {
     fun `indexes merges and keeps an anchor drawn while its area is on screen`() {
         val m = xlsxMergeIndex(listOf(listOf(0, 0, 1, 2)))
         assertEquals(1 to 2, m.anchors[xlsxCellKey(0, 0)])
-        assertTrue(xlsxCellKey(1, 2) in m.covered)
-        assertFalse(xlsxCellKey(0, 0) in m.covered)
+        assertTrue(m.covers(1, 2))
+        assertFalse(m.covers(0, 0))
+        assertFalse(m.covers(2, 0))
         assertEquals(listOf(0), xlsxMergeAnchorsAbove(listOf(listOf(0, 0, 5, 1), listOf(7, 0, 9, 0)), 3))
         assertEquals(emptyList<Int>(), xlsxMergeAnchorsAbove(listOf(listOf(0, 0, 5, 1)), 6))
     }
@@ -136,5 +137,56 @@ class XlsxLookTest {
         assertNull(parseXlsxBorder(null))
         assertEquals(0xFF1F4E79, parseXlsxColor("#1F4E79"))
         assertNull(parseXlsxColor("red"))
+    }
+
+    @Test
+    fun `a merge over a 100,000 x 200 sheet costs one entry, and covers agrees with every cell's truth`() {
+        // One huge area, a column of two-row merges beside it, and scattered single-row ones.
+        val merges = ArrayList<List<Int>>()
+        merges += listOf(0, 0, 99_999, 149)
+        for (r in 0 until 99_990 step 2) merges += listOf(r, 150, r + 1, 151)
+        val rnd = java.util.Random(7)
+        val scattered = ArrayList<List<Int>>()
+        repeat(2_000) {
+            val r = rnd.nextInt(100_000)
+            val c = 160 + rnd.nextInt(19)
+            if (scattered.none { it[0] == r && it[1] <= c + 1 && it[3] >= c }) scattered += listOf(r, c, r, c + 1)
+        }
+        merges += scattered
+        val started = System.nanoTime()
+        val m = xlsxMergeIndex(merges)
+        val builtMs = (System.nanoTime() - started) / 1_000_000
+        assertTrue("built in $builtMs ms", builtMs < 2_000)
+        assertEquals(merges.size, m.anchors.size)
+        fun truth(r: Int, c: Int): Boolean = when {
+            c < 150 -> r != 0 || c != 0
+            c <= 151 -> r < 99_990 && (r % 2 == 1 || c == 151)
+            else -> scattered.any { it[0] == r && c == it[3] }
+        }
+        repeat(20_000) {
+            val r = rnd.nextInt(100_000)
+            val c = rnd.nextInt(200)
+            assertEquals("cell $r,$c", truth(r, c), m.covers(r, c))
+        }
+        // The corners of the huge area, and just outside it.
+        assertFalse(m.covers(0, 0))
+        assertTrue(m.covers(99_999, 149))
+        assertTrue(m.covers(0, 1))
+        assertFalse(m.covers(99_998, 199))
+    }
+
+    @Test
+    fun `a cell longer than the screen is laid out only where it shows, its text where it sits in the whole`() {
+        // An ordinary cell, even half off screen, is laid out whole.
+        assertEquals(380f to 64f, xlsxOnScreen(380, 64, 0f, 400f))
+        // 9,998 rows of 20 dp seen from row 2,500 on an 800 dp screen: the screen and a margin either side.
+        assertEquals(50_000f - XLSX_CELL_MARGIN to 800f + 2 * XLSX_CELL_MARGIN, xlsxOnScreen(20, 199_960, 50_000f, 50_800f))
+        // Nothing of it on screen: nothing laid out.
+        assertEquals(0f, xlsxOnScreen(20, 1_000, 5_000f, 5_800f).second)
+        // Its text: bottom-aligned at the area's end, top-aligned at its start, centred in its middle.
+        assertEquals(199_980f - 896f to 896f, xlsxTextWindow(20, 199_960, 1f, 896f))
+        assertEquals(20f to 896f, xlsxTextWindow(20, 199_960, -1f, 896f))
+        assertEquals(20f + (199_960f - 896f) / 2 to 896f, xlsxTextWindow(20, 199_960, 0f, 896f))
+        assertEquals(20f to 40f, xlsxTextWindow(20, 40, 1f, 896f))
     }
 }

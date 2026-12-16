@@ -34,6 +34,9 @@ class TabTabsRulesTest {
         assertEquals("It has a draft message that was not sent.", blocker(tab("x", "chat", "other"), localDraft = true))
         assertEquals("It has a draft message that was not sent.", blocker(tab("x", "chat"), drafts = setOf(TabTabsRules.newChatDraftId("x"))))
         assertEquals("__new__:x", TabTabsRules.newChatDraftId("x"))
+        // This app keeps a new chat's draft as `__new__` (DraftSync.NEW_CHAT); a chat with a session ignores it.
+        assertEquals("It has a draft message that was not sent.", blocker(tab("x", "chat"), drafts = setOf("__new__")))
+        assertNull(blocker(tab("x", "chat", "other"), drafts = setOf("__new__")))
         // A terminal: busy by the server's list; one whose id is unknown here only if it has a shell.
         assertEquals("A command is running in this terminal.", blocker(tab("t", "terminal"), busy = setOf("pty-1"), terminalSession = "pty-1"))
         assertNull(blocker(tab("t", "terminal"), busy = setOf("pty-2"), terminalSession = "pty-1"))
