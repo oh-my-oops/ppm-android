@@ -91,6 +91,8 @@ class ChatTurnTools(
     val toast: (String) -> Unit,
     /** The chat's bookmarked turns (`session-bookmarks-store.ts`); null leaves Bookmark out. */
     val bookmarks: dev.ohmyoops.ppm.state.SessionBookmarks? = null,
+    /** Turn ids a Bookmark worked out here, shared by a turn's two buttons (`turn-binding-store.ts`). */
+    val localBindings: dev.ohmyoops.ppm.state.LocalTurnBindings = dev.ohmyoops.ppm.state.LocalTurnBindings(),
 )
 
 /** The chat Copy turn link works in: its tools, and the session as the transcript last had it. */

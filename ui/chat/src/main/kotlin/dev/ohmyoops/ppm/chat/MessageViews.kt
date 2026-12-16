@@ -114,6 +114,8 @@ data class MessageActions(
     val turn: SessionTurn? = null,
     val key: String = "",
     val onJump: ((String) -> Unit)? = null,
+    /** Bookmark for the turn this answer ends, when its opening prompt is known (`showTurnBookmark`). */
+    val bookmark: AnswerBookmark? = null,
 )
 
 /** One message of the transcript (`MessageBubble` in message-list.tsx). */
@@ -127,11 +129,16 @@ fun ChatMessageView(
     onReply: (() -> Unit)? = null,
     /** Edit, Fork and the versions on a user's message. */
     edits: UserMessageEdits? = null,
+    /** A steered prompt's Bookmark label: the prompt that opened its turn. */
+    bookmarkLabel: String? = null,
     onDismiss: () -> Unit = {},
 ) {
     when (item.role) {
         // A compaction summary starts no turn of its own: nothing to link to.
-        ChatItem.Role.USER -> CompositionLocalProvider(LocalTurnLinkItem provides item.takeIf { it.compaction == null }) {
+        ChatItem.Role.USER -> CompositionLocalProvider(
+            LocalTurnLinkItem provides item.takeIf { it.compaction == null },
+            LocalTurnBookmarkLabel provides bookmarkLabel,
+        ) {
             UserBubble(item.text, item.timestamp, replies, modifier, onReply, edits)
         }
         ChatItem.Role.ASSISTANT -> CompositionLocalProvider(LocalMarkdownImageScope provides item.id) {

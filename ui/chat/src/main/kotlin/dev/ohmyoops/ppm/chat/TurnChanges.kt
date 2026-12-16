@@ -209,7 +209,10 @@ internal fun TurnChangeRollup(actions: MessageActions, modifier: Modifier = Modi
     val host = LocalTurnChanges.current
     val changes = actions.changes
     if (host == null || changes.isEmpty()) {
-        MessageActionBar(actions.timestamp, actions.copyText, modifier, actions.onReply) { AnswerListenButtons(actions.copyText) }
+        MessageActionBar(actions.timestamp, actions.copyText, modifier, actions.onReply) {
+            AnswerListenButtons(actions.copyText)
+            actions.bookmark?.let { BookmarkTurnButton(it.label, it.item) }
+        }
         return
     }
     val mobile = LocalPpmMobile.current
@@ -222,6 +225,7 @@ internal fun TurnChangeRollup(actions: MessageActions, modifier: Modifier = Modi
     }
     MessageActionBar(actions.timestamp, actions.copyText, modifier, actions.onReply) {
         AnswerListenButtons(actions.copyText)
+        actions.bookmark?.let { BookmarkTurnButton(it.label, it.item) }
         TurnChangePill(changes.size, added, removed, TurnReview.label(review.summary), open, mobile) {
             if (open) {
                 close()

@@ -81,6 +81,10 @@ data class ChatItem(
     val turnId: String? = null,
     /** That turn's number in the session. */
     val turnN: Int? = null,
+    /** Earlier history a Codex compaction copied back in: no turn's prompt or answer. */
+    val synthetic: Boolean = false,
+    /** A user record the CLI wrote rather than the person (a task notification, a meta record). */
+    val notPrompt: Boolean = false,
 ) {
     enum class Role { USER, ASSISTANT, SYSTEM }
 
@@ -106,6 +110,8 @@ data class ChatItem(
                     compaction = message.compaction,
                     turnId = message.turnId,
                     turnN = message.turnN,
+                    synthetic = message.synthetic,
+                    notPrompt = message.notPrompt,
                 )
             }
             HistoryMessage.Role.ASSISTANT -> {
@@ -127,7 +133,7 @@ data class ChatItem(
                 } else {
                     ChatItem(
                         message.id, Role.ASSISTANT, blocks, message.timestamp, message.sdkUuid, message.timestampText, answerText, message.compaction, taskCalls,
-                        turnId = message.turnId, turnN = message.turnN,
+                        turnId = message.turnId, turnN = message.turnN, synthetic = message.synthetic,
                     )
                 }
             }

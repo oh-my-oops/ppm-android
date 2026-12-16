@@ -35,26 +35,61 @@ import dev.ohmyoops.ppm.design.PpmFonts
 import dev.ohmyoops.ppm.design.ProductIcon
 import dev.ohmyoops.ppm.design.ppmText
 import dev.ohmyoops.ppm.protocol.SessionBookmark
+import dev.ohmyoops.ppm.state.ChatItem
+import dev.ohmyoops.ppm.state.LocalTurnBindings
 import dev.ohmyoops.ppm.state.RewindCode
 import dev.ohmyoops.ppm.state.SessionBookmarks
 import dev.ohmyoops.ppm.state.SessionTurn
 import dev.ohmyoops.ppm.state.SessionTurns
+import dev.ohmyoops.ppm.state.TurnBookmarks
 import dev.ohmyoops.ppm.state.TurnIdResolver
+import dev.ohmyoops.ppm.state.TurnPromptMemo
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /** Every turn of the chat on screen, in order (the turns the open chat publishes): what Rewind code reads. */
 internal val LocalSessionTurnList = staticCompositionLocalOf<List<SessionTurn>> { emptyList() }
 
+/** A steered prompt's Bookmark label: the prompt that opened the turn it joined (`bookmarkText`). */
+internal val LocalTurnBookmarkLabel = staticCompositionLocalOf<String?> { null }
+
+/** Bookmark on an answer's bar: the message naming the turn and the turn's opening prompt. */
+data class AnswerBookmark(val item: ChatItem, val label: String)
+
 /**
- * Bookmark this turn, in a user message's action bar (`bookmark-turn-button.tsx`). A turn whose id
- * is not known yet waits for it the way Copy turn link does; the list is in the chat's ··· menu →
- * Bookmarks. Left out until the chat's list loads, so a server without bookmarks shows none.
+ * Where [items]' turns put their answer-side Bookmark and the label each gets, from the turns as
+ * this chat knows them now; [knownFrom] is where a turn's prompt may be found when [items] start
+ * mid-turn (the live chat, under a history window). Null with no turn links.
  */
 @Composable
-internal fun BookmarkTurnButton(text: String) {
+internal fun rememberTurnBookmarkPlan(items: List<ChatItem>, knownFrom: List<ChatItem>): TurnBookmarks.Plan? {
+    val context = LocalTurnLinkContext.current ?: return null
+    val local by context.tools.localBindings.map.collectAsState()
+    val memo = remember { TurnPromptMemo() }
+    val known = remember(knownFrom) { TurnBookmarks.knownPrompts(knownFrom, memo::of) }
+    val bindings = context.bindings
+    val sessionId = context.sessionId
+    return remember(items, bindings, local, known, sessionId) {
+        TurnBookmarks.plan(items, { TurnIdResolver.known(it, bindings) ?: LocalTurnBindings.known(local, it, sessionId) }, known, memo::of)
+    }
+}
+
+/** The Bookmark for the answer at [index], when it ends a turn whose prompt is known. */
+internal fun TurnBookmarks.Plan.answerAt(index: Int, answer: ChatItem): AnswerBookmark? =
+    assistantTargets[index]?.let { AnswerBookmark(TurnBookmarks.bookmarkItem(it.owner, answer), it.prompt) }
+
+/**
+ * Bookmark this turn, in a user message's or a turn's last answer's action bar
+ * (`bookmark-turn-button.tsx`). [target] names the turn on an answer; a prompt's is the message
+ * itself. A turn whose id is not known yet waits for it the way Copy turn link does, and the id it
+ * gets is kept for the turn's other button too, so both say the same. The list is in the chat's
+ * ··· menu → Bookmarks. Left out until the chat's list loads, so a server without bookmarks shows none.
+ */
+@Composable
+internal fun BookmarkTurnButton(text: String, target: ChatItem? = null) {
     val context = LocalTurnLinkContext.current ?: return
-    val item = LocalTurnLinkItem.current ?: return
+    val item = target ?: LocalTurnLinkItem.current ?: return
+    val label = if (target == null) LocalTurnBookmarkLabel.current ?: text else text
     val store = context.tools.bookmarks ?: return
     if (context.providerId != "claude" && context.providerId != "codex") return
     val project = context.tools.projectName
@@ -62,13 +97,16 @@ internal fun BookmarkTurnButton(text: String) {
     LaunchedEffect(store, project, sessionId) { store.load(project, sessionId) }
     val lists by store.lists.collectAsState()
     val list = lists[SessionBookmarks.key(project, sessionId)] ?: return
+    val shared = context.tools.localBindings
+    val local by shared.map.collectAsState()
     val scope = rememberCoroutineScope()
     val currentItem by rememberUpdatedState(item)
+    val currentLabel by rememberUpdatedState(label)
     val currentContext by rememberUpdatedState(context)
     var waiting by remember { mutableStateOf<Job?>(null) }
-    val turnId = TurnIdResolver.known(item, context.bindings)
+    val turnId = TurnIdResolver.known(item, context.bindings) ?: LocalTurnBindings.known(local, item, sessionId)
     val marked = turnId != null && list.any { it.turnId == turnId }
-    fun save(id: String) = store.toggle(project, sessionId, id, currentItem.turnN, SessionBookmark.labelOf(text))
+    fun save(id: String) = store.toggle(project, sessionId, id, currentItem.turnN, SessionBookmark.labelOf(currentLabel))
     val onClick = click@{
         if (turnId != null) return@click save(turnId)
         if (waiting != null) return@click
@@ -76,11 +114,25 @@ internal fun BookmarkTurnButton(text: String) {
             val ctx = currentContext
             val id = TurnIdResolver.resolve(
                 current = { currentItem },
-                bindings = { currentContext.bindings },
-                byUuid = { uuid -> ctx.tools.resolveTurnId(ctx.sessionId, ctx.providerId, uuid) },
+                // What the turn's other button found meanwhile counts as well.
+                bindings = {
+                    val found = LocalTurnBindings.known(shared.map.value, currentItem, ctx.sessionId)
+                    if (found == null) currentContext.bindings else currentContext.bindings + (currentItem.id to found)
+                },
+                byUuid = { uuid ->
+                    LocalTurnBindings.known(shared.map.value, currentItem, ctx.sessionId)
+                        ?: ctx.tools.resolveTurnId(ctx.sessionId, ctx.providerId, uuid)
+                },
             )
             waiting = null
-            if (id != null) save(id) else ctx.tools.toast("Couldn't get this turn's id yet")
+            if (id != null) {
+                val cur = currentItem
+                shared.bind(ctx.sessionId, cur.id, id)
+                cur.sdkUuid?.let { shared.bindUuid(ctx.sessionId, it, id) }
+                save(id)
+            } else {
+                ctx.tools.toast("Couldn't get this turn's id yet")
+            }
         }
     }
     val tokens = LocalPpmTokens.current

@@ -125,7 +125,7 @@ abstract class ChatHistoryExtrasUiTest(private val mobile: Boolean) {
         }
         composeRule.onNodeWithText("Loading…").assertExists()
         list = emptyList()
-        composeRule.onNodeWithText("No bookmarks yet. Bookmark a turn from the bar under any message you sent.").assertExists()
+        composeRule.onNodeWithText("No bookmarks yet. Bookmark a turn from the bar under any message or answer.").assertExists()
         list = listOf(SessionBookmark("t3", 3, "Fix the login", "x"), SessionBookmark("t7", 7, "", "x"))
         composeRule.onNodeWithText("Fix the login").performClick()
         assertEquals(listOf("t3"), jumped)

@@ -236,7 +236,7 @@ internal fun BookmarksView(
         when {
             list == null -> BasicText("Loading…", Modifier.padding(horizontal = 12.dp, vertical = 16.dp), style = note)
             list.isEmpty() -> BasicText(
-                "No bookmarks yet. Bookmark a turn from the bar under any message you sent.",
+                "No bookmarks yet. Bookmark a turn from the bar under any message or answer.",
                 Modifier.padding(horizontal = 12.dp, vertical = 16.dp),
                 style = note,
             )

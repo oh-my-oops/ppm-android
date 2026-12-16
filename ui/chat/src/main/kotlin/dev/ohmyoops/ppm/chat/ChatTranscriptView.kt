@@ -243,6 +243,8 @@ private fun TranscriptList(
     val rows = remember(state.items, state.isRunning, hidden) {
         TranscriptRows.of(state.items, state.isRunning, rollups).let { all -> if (hidden.isEmpty()) all else all.filter { it.item.id !in hidden } }
     }
+    val rowItems = remember(rows) { rows.map { it.item } }
+    val bookmarkPlan = rememberTurnBookmarkPlan(rowItems, state.items)
     val manualPaging = timeline?.manualPaging == true
     // Without manual paging the host follows the chat's own pages, so only the chat's count.
     val hasEarlier = state.hasEarlier || (manualPaging && timeline?.hasEarlier == true)
@@ -559,11 +561,12 @@ private fun TranscriptList(
                                 CompositionLocalProvider(LocalOpensVoiceAnswer provides voiceAnswer) {
                                     ChatMessageView(
                                         row.item,
-                                        row.actions?.copy(onReply = reply, onJump = jump),
+                                        row.actions?.copy(onReply = reply, onJump = jump, bookmark = bookmarkPlan?.answerAt(index, row.item)),
                                         modifier,
                                         replies,
                                         onReply = reply.takeIf { row.item.role == ChatItem.Role.USER },
                                         edits = userEdits,
+                                        bookmarkLabel = bookmarkPlan?.steeredUserPrompt?.get(index),
                                     ) { onDismiss(row.item.id) }
                                 }
                             }
@@ -626,6 +629,7 @@ private fun TranscriptList(
                 val canMerge = remember(window, state.items, state.isRunning) { HistoryWindowModel.canMergeToLive(window, state.items, state.isRunning) }
                 HistoryWindowOverlay(
                     view = window,
+                    liveItems = state.items,
                     controller = turnTools.history,
                     landing = windowLanding,
                     canMerge = canMerge,

@@ -6,6 +6,8 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -132,6 +134,9 @@ abstract class PromptActionsUiTest(private val mobile: Boolean) {
     private fun button(label: String) =
         if (mobile) composeRule.onNodeWithContentDescription(label) else composeRule.onNodeWithText(label)
 
+    private fun buttons(label: String) =
+        if (mobile) composeRule.onAllNodesWithContentDescription(label) else composeRule.onAllNodesWithText(label)
+
     @Test
     fun bookmark_marksTheTurnWithItsFirstLine() {
         val fake = FakeBookmarks()
@@ -143,14 +148,15 @@ abstract class PromptActionsUiTest(private val mobile: Boolean) {
             }
         }
         composeRule.waitForIdle()
-        button("Bookmark").performClick()
+        // The prompt's, then its answer's (ppm/181): one turn, one mark.
+        buttons("Bookmark")[0].performClick()
         composeRule.waitForIdle()
         assertEquals(listOf(SessionBookmark(tid, 1, "Fix the login", "now")), fake.saved)
-        button("Bookmarked").assertExists()
-        button("Bookmarked").performClick()
+        assertEquals(2, buttons("Bookmarked").fetchSemanticsNodes().size)
+        buttons("Bookmarked")[0].performClick()
         composeRule.waitForIdle()
         assertEquals(emptyList<SessionBookmark>(), fake.saved)
-        button("Bookmark").assertExists()
+        assertEquals(2, buttons("Bookmark").fetchSemanticsNodes().size)
     }
 
     @Test

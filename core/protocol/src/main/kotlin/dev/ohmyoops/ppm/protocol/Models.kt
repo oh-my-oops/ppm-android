@@ -337,6 +337,10 @@ data class HistoryMessage(
     val turnId: String? = null,
     /** That turn's number in the session (`turnN`). */
     val turnN: Int? = null,
+    /** A copy of earlier history a Codex compaction wrote back into the thread: never a turn (`synthetic`). */
+    val synthetic: Boolean = false,
+    /** A user record the CLI wrote rather than the person, which opens no turn (`notPrompt`). */
+    val notPrompt: Boolean = false,
 ) {
     enum class Role(val wire: String) { USER("user"), ASSISTANT("assistant"), SYSTEM("system") }
 
@@ -355,6 +359,8 @@ data class HistoryMessage(
                 compaction = json["compaction"]?.let(Compaction::from),
                 turnId = json["turnId"].string?.takeIf { FromSessionReference.TURN_ID_RE.matches(it) },
                 turnN = json["turnN"].int,
+                synthetic = json["synthetic"].bool == true,
+                notPrompt = json["notPrompt"].bool == true,
             )
         }
     }

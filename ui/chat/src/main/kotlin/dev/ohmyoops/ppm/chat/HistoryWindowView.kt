@@ -58,6 +58,8 @@ internal data class WindowLanding(val turnId: String, val nonce: Int)
 @Composable
 internal fun HistoryWindowOverlay(
     view: HistoryView.Window,
+    /** The live chat's messages, where a turn the window opens mid-way may have its prompt. */
+    liveItems: List<ChatItem>,
     controller: HistoryWindowController,
     landing: WindowLanding?,
     /** The live list now holds the window's last turn whole (`canMergeToLive`). */
@@ -72,6 +74,7 @@ internal fun HistoryWindowOverlay(
 ) {
     val tokens = LocalPpmTokens.current
     val rows = remember(view.items) { TranscriptRows.of(view.items, running = false) }
+    val bookmarkPlan = rememberTurnBookmarkPlan(view.items, liveItems)
     val list = rememberLazyListState()
     // Which turn each row belongs to: a compaction marker goes with the message before it.
     val rowTurns = remember(rows) {
@@ -112,12 +115,13 @@ internal fun HistoryWindowOverlay(
         ) {
             rows.forEachIndexed { index, row ->
                 item(key = row.item.id, contentType = row.item.role) {
-                    // Copy and Copy turn link only.
-                    val actions = row.actions?.let { MessageActions(it.timestamp, it.copyText, key = it.key) }
+                    // Copy, Copy turn link and Bookmark only.
+                    val actions = row.actions?.let { MessageActions(it.timestamp, it.copyText, key = it.key, bookmark = bookmarkPlan?.answerAt(index, row.item)) }
                     ChatMessageView(
                         row.item,
                         actions,
                         Modifier.padding(start = horizontalPadding, end = horizontalPadding, top = 16.dp),
+                        bookmarkLabel = bookmarkPlan?.steeredUserPrompt?.get(index),
                     )
                 }
             }
