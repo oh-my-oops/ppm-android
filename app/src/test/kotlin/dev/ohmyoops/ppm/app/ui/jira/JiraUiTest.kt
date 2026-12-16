@@ -46,6 +46,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.time.Instant
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 private const val TABLET = "w1280dp-h900dp-xhdpi"
 private const val PHONE = "w400dp-h840dp-xhdpi"
@@ -62,6 +64,9 @@ private class JiraServer(withConfig: Boolean = true) : Dispatcher() {
     ]"""
     var summary = "Login fails"
 
+    /** Holds the watchers' answer until it opens, when set. */
+    @Volatile var watchersGate: CountDownLatch? = null
+
     fun request(line: String): String? = seen.firstOrNull { it.first == line }?.second
 
     private fun ok(data: String) = MockResponse.Builder().body("""{"ok":true,"data":$data}""").build()
@@ -73,7 +78,7 @@ private class JiraServer(withConfig: Boolean = true) : Dispatcher() {
         return when (line) {
             "GET /api/jira/config/projects" -> ok("""[{"id":7,"name":"ppm","path":"/home/u/ppm","hasConfig":true}]""")
             "GET /api/jira/config" -> ok(configs)
-            "GET /api/jira/watchers" -> ok("""[{"id":5,"jiraConfigId":3,"name":"Bugs","jql":"project = BUG","promptTemplate":"Fix {issue_key}","enabled":true,"intervalMs":120000,"mode":"debug"}]""")
+            "GET /api/jira/watchers" -> { watchersGate?.await(10, TimeUnit.SECONDS); ok("""[{"id":5,"jiraConfigId":3,"name":"Bugs","jql":"project = BUG","promptTemplate":"Fix {issue_key}","enabled":true,"intervalMs":120000,"mode":"debug"}]""") }
             "GET /api/jira/results" -> ok(results)
             "GET /api/jira/results/unread-count" -> ok("""{"count":1}""")
             "POST /api/jira/results/1/debug" -> ok("""{"queued":true}""")
@@ -153,6 +158,24 @@ class JiraUiTest {
         waitForTag("jira-debug-dialog")
         waitForText("Start Debug: BUG-1")
         // The watcher's prompt fills the field once the watchers have loaded: start only then.
+        waitForText("Fix BUG-1")
+        composeRule.onNodeWithTag("jira-debug-start").performClick()
+        val body = WireJson.parse(waitForRequest("POST /api/jira/results/1/debug"))
+        assertEquals("Fix BUG-1", body["prompt"].string)
+    }
+
+    @Test
+    fun `Debug opened before the watchers have loaded takes the watcher's prompt when they arrive`() {
+        val model = model()
+        val gate = CountDownLatch(1)
+        jira.watchersGate = gate
+        show(mobile = false) { JiraPanel(model) }
+        // The tickets come in while the watchers are still on their way.
+        waitForTag("jira-ticket-1")
+        composeRule.onNodeWithTag("jira-debug-1").performClick()
+        waitForTag("jira-debug-dialog")
+        waitForText("Debug Jira issue BUG-1: Login fails")
+        gate.countDown()
         waitForText("Fix BUG-1")
         composeRule.onNodeWithTag("jira-debug-start").performClick()
         val body = WireJson.parse(waitForRequest("POST /api/jira/results/1/debug"))

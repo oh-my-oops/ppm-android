@@ -290,7 +290,11 @@ internal fun JiraDebugPromptDialog(model: AppModel, r: JiraResultRow, onClose: (
     val tokens = LocalPpmTokens.current
     val jira = model.jira
     val template = jira.watchers.firstOrNull { it.id == r.watcherId }?.promptTemplate
-    val prompt = remember(r.id) { TextFieldState(jiraDebugPrompt(template, r.issueKey, r.issueSummary)) }
+    val filled = jiraDebugPrompt(template, r.issueKey, r.issueSummary)
+    val prompt = remember(r.id) { TextFieldState(filled) }
+    // As the web's effect on [result, watchers]: a dialog opened before the watchers have loaded
+    // takes the watcher's prompt when they arrive.
+    LaunchedEffect(filled) { if (prompt.text.toString() != filled) prompt.edit { replace(0, length, filled) } }
     WebDialog(title = "Start Debug: ${r.issueKey}", onDismiss = onClose, widest = 448.dp) {
         Column(Modifier.fillMaxWidth().testTag("jira-debug-dialog"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             r.issueSummary?.let { T(it, 13f, tokens.text3.color, maxLines = 4) }
