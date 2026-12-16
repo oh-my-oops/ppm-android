@@ -58,7 +58,8 @@ class ClientTest {
             api.chatSocketUrl("my app", "s-1", "claude"),
         )
         val behindProxy = ApiClient("https://host/ppm/".toHttpUrl(), "p+w&d/=")
-        assertEquals("wss://host/ppm/ws/global?token=p%2Bw%26d%2F%3D", behindProxy.globalSocketUrl())
+        // The app names itself on /ws/global, so a manager can open something on this device (`open_for_user`).
+        assertEquals("wss://host/ppm/ws/global?" + ChatClientId.PARAM + "=" + ChatClientId.value + "&token=p%2Bw%26d%2F%3D", behindProxy.globalSocketUrl())
     }
 
     @Test

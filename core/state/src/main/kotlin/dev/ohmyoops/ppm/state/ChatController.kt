@@ -23,6 +23,8 @@ import dev.ohmyoops.ppm.protocol.SessionPhase
 import dev.ohmyoops.ppm.protocol.SessionWorktree
 import dev.ohmyoops.ppm.protocol.AssistantUiRequest
 import dev.ohmyoops.ppm.protocol.AssistantUiResult
+import dev.ohmyoops.ppm.protocol.TabsRequest
+import dev.ohmyoops.ppm.protocol.TabsResult
 import dev.ohmyoops.ppm.protocol.TabOpenAnswer
 import dev.ohmyoops.ppm.protocol.isAssistantProject
 import dev.ohmyoops.ppm.protocol.TabOpenRequest
@@ -189,6 +191,13 @@ class ChatController(
      * project, every request is refused at once, as the web's device refuses it.
      */
     var assistantUi: (suspend (AssistantUiRequest) -> AssistantUiResult)? = null
+
+    /**
+     * Answers `list_tabs` / `close_tabs` (`tabs_request`) for this device's tabs; the app sets it.
+     * Without one, or in a PPM Assistant session (whose screen tools ask first), every request is
+     * refused at once: a silent device would leave the AI waiting for the server's timeout.
+     */
+    var tabsAnswerer: (suspend (TabsRequest) -> TabsResult)? = null
 
     /** An Assistant session's picture of this device's screen, read for every message it sends (`uiSummary`). */
     var uiSummary: (() -> JsonObject?)? = null
@@ -616,6 +625,7 @@ class ChatController(
                 is ChatEffect.TeamMessages -> team = team.received(effect.messages)
                 is ChatEffect.OpenTab -> openTab(effect.request)
                 is ChatEffect.AssistantUi -> answerAssistantUi(effect.request)
+                is ChatEffect.Tabs -> answerTabs(effect.request)
                 is ChatEffect.Attention -> onAttention?.invoke(effect.attention)
                 is ChatEffect.PermissionModeChanged -> onPermissionModeChanged?.invoke(effect.mode)
                 is ChatEffect.BackgroundRefused -> onBackgroundRefused?.invoke(effect.error)
@@ -654,6 +664,22 @@ class ChatController(
                 throw e
             } catch (e: Exception) {
                 AssistantUiResult(request.requestId, null, e.message?.takeIf { it.isNotBlank() } ?: "The device could not do this.")
+            }
+            transmit(result)
+        }
+    }
+
+    /** Answers `tabs_request` on this socket (`answerTabsRequest`); off the frame loop, as [openTab]. */
+    private fun answerTabs(request: TabsRequest) {
+        if (isAssistantProject(project)) return transmit(TabsResult.Failed(request.requestId, TABS_NOT_FOR_ASSISTANT))
+        val handler = tabsAnswerer ?: return transmit(TabsResult.Failed(request.requestId, TABS_UNSUPPORTED))
+        scope.launch {
+            val result = try {
+                handler(request)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                TabsResult.Failed(request.requestId, e.message?.takeIf { it.isNotBlank() } ?: "The device could not do this.")
             }
             transmit(result)
         }
@@ -842,6 +868,13 @@ class ChatController(
 
         const val TAB_OPEN_UNSUPPORTED =
             "The PPM app on this device cannot open tabs yet. Open this chat in the PPM web app to see it."
+
+        /** The web's refusal of `tabs_request` in a PPM Assistant session (`answer-tab-tabs.ts`). */
+        const val TABS_NOT_FOR_ASSISTANT =
+            "This chat is a PPM Assistant session; its device does not take tab tool requests."
+
+        /** No answerer set: this device cannot read or close its tabs. */
+        const val TABS_UNSUPPORTED = "This device does not answer tab tool requests."
 
         /** The web's refusal for a chat that is no Assistant session (`answer-assistant-ui.ts`). */
         const val ASSISTANT_UI_NOT_ASSISTANT =

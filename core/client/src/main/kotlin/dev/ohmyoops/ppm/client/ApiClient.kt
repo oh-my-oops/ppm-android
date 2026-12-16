@@ -195,7 +195,11 @@ class ApiClient(val baseUrl: HttpUrl, val token: String) {
         )
 
     /** The app-wide socket: running and unread sessions, file changes, and other broadcasts. */
-    fun globalSocketUrl(): String = socketUrl("/ws/global", emptyList())
+    /**
+     * `/ws/global`, naming this app ([ChatClientId.value]) so a request meant for the device the user is
+     * at (a manager's `open_for_user`) reaches it alone.
+     */
+    fun globalSocketUrl(): String = socketUrl("/ws/global", listOf(ChatClientId.PARAM to ChatClientId.value))
 
     /** The extension host socket (`/ws/extensions`). */
     fun extensionSocketUrl(): String = socketUrl("/ws/extensions", emptyList())

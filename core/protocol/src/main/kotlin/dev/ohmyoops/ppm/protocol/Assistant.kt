@@ -81,8 +81,20 @@ data class CardFollowUp(
     val truncated: Boolean,
     val at: Long,
     val newCards: List<Pair<String, String>>,
-    /** The start of the user's reply this answers, as plain text; absent on older servers and on a reply of images only. */
+    /**
+     * The user's reply this answers, cut to a few thousand characters by the server; older servers keep
+     * a one-line plain-text preview, the oldest nothing, and a reply of images only has none.
+     */
     val reply: String? = null,
+    /** The id the reply was sent under: the round the answer belongs to. Absent on older rounds. */
+    val id: String? = null,
+    /**
+     * Null once answered. `waiting`: sent, no answer yet. `stopped`: the manager's turn stopped or failed
+     * before it answered. `unanswered`: no answer came back to the card (`CardFollowUpState`).
+     */
+    val state: String? = null,
+    /** When the user sent the reply, on the Assistant's clock; absent on older answers. */
+    val repliedAt: Long? = null,
 ) {
     companion object {
         fun from(json: JsonElement?): CardFollowUp? {
@@ -96,10 +108,43 @@ data class CardFollowUp(
                     id to (c["title"].string ?: "")
                 },
                 reply = json["reply"].string,
+                id = json["id"].string,
+                state = json["state"].string?.takeIf { it in FOLLOW_UP_STATES },
+                repliedAt = json["repliedAt"].long,
             )
         }
     }
 }
+
+/** A chat a card can open for the user, as PPM knows it now (`CardOpenChat`). */
+data class CardOpenChat(
+    val sessionId: String,
+    val providerId: String,
+    val title: String,
+    /** How the card names it: `chat`, the chat the report named, or `task`, the chat working on its task. */
+    val via: String,
+    /** The task's code when [via] is `task` (`ppm/12`). */
+    val taskRef: String? = null,
+) {
+    /** How the row says which chat it is: "Working on ppm/12" or "About" (`workingChatCaption`). */
+    val caption: String get() = if (via == "task" && !taskRef.isNullOrEmpty()) "Working on " + taskRef else "About"
+
+    companion object {
+        fun from(json: JsonElement?): CardOpenChat? {
+            val sessionId = json["sessionId"].string?.takeIf { it.isNotEmpty() } ?: return null
+            return CardOpenChat(
+                sessionId = sessionId,
+                providerId = json["providerId"].string ?: "claude",
+                title = json["title"].string.orEmpty(),
+                via = json["via"].string ?: "chat",
+                taskRef = json["taskRef"].string,
+            )
+        }
+    }
+}
+
+/** The states a round of reply and answer can be in before (or without) its answer (`CARD_FOLLOWUP_STATES`). */
+val FOLLOW_UP_STATES = setOf("waiting", "stopped", "unanswered")
 
 data class CardOption(val id: String, val label: String, val description: String? = null) {
     companion object {
@@ -367,7 +412,14 @@ data class AssistantCard(
     val updatedAt: Long,
     /** Whether it went to Telegram: `sent`, `held`, `skipped`, `pending`; null from an older server. */
     val outbound: String? = null,
+    /** Every round of reply and answer, in the order the replies were sent; empty from an older server. */
+    val followUps: List<CardFollowUp> = emptyList(),
+    /** The chat doing the work a report is about, which the card offers to open; null when it names none. */
+    val openChat: CardOpenChat? = null,
 ) {
+    /** The rounds the card shows: [followUps], or the one [followUp] an older server keeps (`followUpRounds`). */
+    val followUpRounds: List<CardFollowUp> get() = followUps.ifEmpty { listOfNotNull(followUp) }
+
     /** The withdrawal on a card its author took back; null for any other (`cardWithdrawal`). */
     val withdrawal: CardWithdrawal? get() = if (status == "dismissed") answer?.withdrawn else null
 
@@ -397,6 +449,8 @@ data class AssistantCard(
                 createdAt = json["createdAt"].long ?: 0,
                 updatedAt = json["updatedAt"].long ?: 0,
                 outbound = json["outbound"].string,
+                followUps = json["followUps"].array.orEmpty().mapNotNull { CardFollowUp.from(it) },
+                openChat = CardOpenChat.from(json["openChat"]),
             )
         }
 

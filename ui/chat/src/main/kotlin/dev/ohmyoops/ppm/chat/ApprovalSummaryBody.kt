@@ -2,11 +2,9 @@ package dev.ohmyoops.ppm.chat
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -31,7 +29,6 @@ import dev.ohmyoops.ppm.design.PpmIcon
 import dev.ohmyoops.ppm.design.ProductIcon
 import dev.ohmyoops.ppm.design.Rgba
 import dev.ohmyoops.ppm.design.cssBorder
-import dev.ohmyoops.ppm.design.cssScrollY
 import dev.ohmyoops.ppm.design.ppmText
 import dev.ohmyoops.ppm.protocol.ApprovalSummary
 import kotlin.math.max
@@ -130,15 +127,8 @@ fun ApprovalSummaryBody(summary: ApprovalSummary) {
                 val count = summary.statementCount?.let { n -> " · $n statement${if (n == 1) "" else "s"}" }.orEmpty()
                 BasicText(body.label + count, style = xs.copy(color = tokens.text2.color))
                 val shape = RoundedCornerShape(4.dp)
-                // `max-h-80 overflow-y-auto whitespace-pre-wrap break-words`: wrapped, never cut.
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 320.dp)
-                        .background(tokens.bgSolid.color, shape)
-                        .cssBorder(tokens.border.color, shape)
-                        .cssScrollY(),
-                ) {
+                // `max-h-80 overflow-y-auto whitespace-pre-wrap break-words`: wrapped, never cut, Show all to read it whole.
+                CappedBlock(body.text, 320.dp, Modifier.background(tokens.bgSolid.color, shape).cssBorder(tokens.border.color, shape), tag = "approval-summary-text") {
                     SelectionContainer {
                         BasicText(
                             revealedText(body.text, marker),
@@ -164,10 +154,13 @@ private fun FactGrid(facts: List<ApprovalSummary.Fact>, marker: SpanStyle, label
         content = {
             for (f in facts) {
                 BasicText(f.label, style = xs.copy(color = label.color))
-                BasicText(
-                    revealedText(f.value, marker),
-                    style = (if (f.warning) xsMedium.copy(color = warning.color) else xs.copy(color = value.color)),
-                )
+                val style = if (f.warning) xsMedium.copy(color = warning.color) else xs.copy(color = value.color)
+                // A long fact (a description) gets a few lines of its own (`max-h-24`) and expands.
+                if (f.value.length > LONG_FACT_CHARS || f.value.contains('\n')) {
+                    CappedBlock(f.value, 96.dp, tag = "approval-fact") { BasicText(revealedText(f.value, marker), style = style) }
+                } else {
+                    BasicText(revealedText(f.value, marker), style = style)
+                }
             }
         },
         modifier = Modifier.fillMaxWidth().testTag("approval-summary-facts"),

@@ -271,6 +271,9 @@ sealed interface ChatFrame {
     /** A PPM Assistant screen tool asked this device ([AssistantUiRequest]); it waits for the answer. */
     data class AssistantUi(val request: AssistantUiRequest) : ChatFrame
 
+    /** `list_tabs` / `close_tabs` asked every device showing the chat ([TabsRequest]); each answers for its own tabs. */
+    data class Tabs(val request: TabsRequest) : ChatFrame
+
     /**
      * Every background command the session has, whole (`background_registry`): sent when one
      * starts, is asked to stop or stops, and to a client that connects while any are known.
@@ -393,6 +396,7 @@ sealed interface ChatFrame {
                 "compact_status" -> CompactStatus(json["status"].string == "compacting")
                 "tab_open" -> TabOpenRequest.from(json)?.let(::TabOpen) ?: Event(ChatEvent.from(json), seq)
                 "assistant_ui" -> AssistantUiRequest.from(json)?.let(::AssistantUi) ?: Event(ChatEvent.from(json), seq)
+                "tabs_request" -> TabsRequest.from(json)?.let(::Tabs) ?: Event(ChatEvent.from(json), seq)
                 "background_registry" -> BackgroundRegistry(json["shells"].array.orEmpty().mapNotNull(BackgroundShell::from))
                 "mcp_status" -> McpStatus(names(json["needsAuth"]))
                 "background_tasks" -> BackgroundTasks(LiveBackgroundTask.list(json["tasks"]))

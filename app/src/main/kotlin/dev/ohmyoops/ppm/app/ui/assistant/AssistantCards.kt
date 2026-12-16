@@ -83,6 +83,8 @@ import dev.ohmyoops.ppm.state.assistant.cardTime
 import dev.ohmyoops.ppm.state.assistant.escapeHiddenCharacters
 import dev.ohmyoops.ppm.state.assistant.AnsweredCardPreview
 import dev.ohmyoops.ppm.state.assistant.answeredCardPreview
+import dev.ohmyoops.ppm.state.assistant.FOLLOWUP_WAITING_LINE
+import dev.ohmyoops.ppm.state.assistant.latestRoundAnswered
 import dev.ohmyoops.ppm.state.assistant.isAnsweredDecision
 import dev.ohmyoops.ppm.state.assistant.NO_MANAGER_CHAT_NOTE
 import dev.ohmyoops.ppm.state.assistant.cardTakesAnswersHere
@@ -215,39 +217,17 @@ fun CardShell(
         card.provenance?.let {
             BasicText(it, Modifier.padding(start = 14.dp, end = 14.dp, top = 6.dp), style = ppmText(11f, italic = true).copy(color = tokens.text3.color))
         }
-        if (content != null) {
+        if (content != null || card.openChat != null) {
             Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                content()
+                content?.invoke(this)
+                // The chat doing the work the report is about: a row with Open chat.
+                CardWorkingChat(model, card)
                 CardReplacesLine(card)
                 CardTaskClosedLine(card)
             }
         }
-        card.followUp?.let { follow ->
-            Column(
-                Modifier
-                    .padding(start = 14.dp, end = 14.dp, bottom = 12.dp)
-                    .fillMaxWidth()
-                    .background(tokens.panel2.color, RoundedCornerShape(6.dp))
-                    .cssBorder(tokens.border.color, RoundedCornerShape(6.dp))
-                    .padding(horizontal = 10.dp, vertical = 8.dp)
-                    .testTag("assistant-card-followup"),
-            ) {
-                if (follow.newCards.isNotEmpty()) {
-                    BasicText("The manager answered with ${follow.newCards.size} new card${if (follow.newCards.size == 1) "" else "s"} · ${cardTime(follow.at)}", style = ppmText(11f, FontWeight.Medium).copy(color = tokens.text3.color))
-                    for ((id, title) in follow.newCards) {
-                        BasicText(
-                            title,
-                            Modifier.padding(top = 4.dp).ppmClickable { model.assistant.store?.jumpTo(id) },
-                            style = ppmText(13f, FontWeight.Medium).copy(color = tokens.accent.color),
-                        )
-                    }
-                } else {
-                    BasicText("The manager's answer to your reply · ${cardTime(follow.at)}", Modifier.padding(bottom = 4.dp), style = ppmText(11f, FontWeight.Medium).copy(color = tokens.text3.color))
-                    CardText(follow.text, fold = true)
-                    if (follow.truncated) BasicText("The rest is in the manager chat.", Modifier.padding(top = 4.dp), style = ppmText(12f).copy(color = tokens.text3.color))
-                }
-            }
-        }
+        // Each reply the user gave on this card, with the manager's answer under it, in order.
+        CardFollowUpThread(model, card)
         val note = card.answer?.note
         if (card.status == "open" && note != null) {
             BasicText(
@@ -532,6 +512,7 @@ private fun OpenChatButton(model: AppModel, card: AssistantCard, primary: Boolea
 private fun inPpmLabel(why: String): String = when (why) {
     "design" -> "Needs you in the design"
     "mcp_sign_in" -> "Needs a sign-in"
+    "review_in_ppm" -> "Allow it in the chat in PPM"
     else -> "Needs you in PPM"
 }
 
@@ -1008,7 +989,9 @@ fun AnsweredCardFold(model: AppModel, card: AssistantCard) {
     val setAside = card.status == "dismissed" || card.status == "gone"
     val shape = RoundedCornerShape(12.dp)
     // Folded, the start of the reply and its answer are read in place; opened, the card shows them whole.
-    val preview = remember(open, card.followUp) { if (open) null else answeredCardPreview(card.followUp) }
+    val preview = remember(open, card.followUp, card.followUps) { if (open) null else answeredCardPreview(card.followUp, card.followUps) }
+    // "manager answered" only while the latest reply has its answer: a newer one may still wait.
+    val answered = latestRoundAnswered(card.followUpRounds)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         // A list row, sized by what it holds (no 44 dp minimum: design guidelines rule 3).
         Row(
@@ -1033,7 +1016,7 @@ fun AnsweredCardFold(model: AppModel, card: AssistantCard) {
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     BasicText(answerSummary(card), Modifier.weight(1f, fill = false), style = ppmText(12f).copy(color = tokens.text2.color), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (card.followUp != null) BasicText("manager answered", style = ppmText(12f).copy(color = tokens.accent.color))
+                    if (answered) BasicText("manager answered", Modifier.testTag("assistant-answered-followup"), style = ppmText(12f).copy(color = tokens.accent.color))
                 }
                 preview?.let { AnsweredCardPreviewLines(it) }
             }
@@ -1081,6 +1064,12 @@ private fun AnsweredCardPreviewLines(preview: AnsweredCardPreview) {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+        }
+        if (preview.waiting) {
+            Row(Modifier.testTag("assistant-answered-waiting"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                WaitingDot()
+                BasicText(FOLLOWUP_WAITING_LINE, style = style.copy(color = tokens.accent.color), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
         if (preview.answer.isNotEmpty()) {
             BasicText(

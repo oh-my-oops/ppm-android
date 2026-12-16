@@ -1,5 +1,7 @@
 package dev.ohmyoops.ppm.state
 
+import dev.ohmyoops.ppm.protocol.DeferredApproval
+import dev.ohmyoops.ppm.protocol.UserOpenRequest
 import dev.ohmyoops.ppm.client.ApiClient
 import dev.ohmyoops.ppm.client.SocketConnection
 import dev.ohmyoops.ppm.client.markAllRead
@@ -107,6 +109,13 @@ class GlobalEvents(
 
     /** A notification feed entry was added or had its read state changed (`notifications:feed_changed`). */
     var onNotificationsFeedChanged: (() -> Unit)? = null
+
+    /**
+     * A manager asks to open a chat or a file of its project here, where the user last answered it
+     * (`user_open`, `answer-user-open.ts`). The handler calls `reply` once with what came of it, which
+     * goes back on the same socket; with no handler the request is left to time out on the server.
+     */
+    var onUserOpen: ((request: UserOpenRequest, reply: (ok: Boolean, error: String?) -> Unit) -> Unit)? = null
 
     /** Seeds server-known links for [sessionId] (`GET …/sessions/:id/links`). */
     fun seedSessionLinks(sessionId: String, links: List<SessionLink>) {
@@ -333,6 +342,14 @@ class GlobalEvents(
      * A Journal push (`journal:changed` with the project and day of a page any writer changed,
      * `journal:settings_changed`), with its type: each Journal view reads again what it shows.
      */
+    private val deferredListeners = LinkedHashSet<(sessionId: String) -> Unit>()
+
+    /** A chat's deferred cards changed (`deferred-approvals:changed`): the bar above that chat reads its list again. */
+    fun onDeferredApprovalsChanged(listener: (sessionId: String) -> Unit): () -> Unit {
+        deferredListeners += listener
+        return { deferredListeners -= listener }
+    }
+
     fun onJournalEvent(listener: (type: String, frame: JsonElement) -> Unit): () -> Unit {
         journalListeners += listener
         return { journalListeners -= listener }
@@ -424,6 +441,18 @@ class GlobalEvents(
             "notifications:feed_changed" -> {
                 onNotificationsFeedChanged?.invoke()
                 feedChangedListeners.toList().forEach { it() }
+            }
+            UserOpenRequest.EVENT -> {
+                val request = UserOpenRequest.from(frame) ?: return
+                val from = socket
+                onUserOpen?.invoke(request) { ok, error ->
+                    // Only on the socket that asked: a reconnect means the server has given up on it.
+                    if (from != null && from === socket) from.send(UserOpenRequest.result(request.requestId, ok, error))
+                }
+            }
+            DeferredApproval.CHANGED_EVENT -> {
+                val id = frame["sessionId"].string.orEmpty()
+                deferredListeners.toList().forEach { it(id) }
             }
             "session:unread_changed" -> applyUnread(frame)
             "session:phase_changed" -> {

@@ -283,6 +283,7 @@ private fun DecisionTabBody(model: AppModel, store: AssistantStore, card: Assist
     if (card.body.isNotEmpty()) CardText(card.body, fold = false)
     CardImages(model, card.payload.images)
     CardFiles(model, card.payload.files)
+    CardWorkingChat(model, card)
     card.payload.draft?.let { draft ->
         CardDraftView(draft)
         if (tiles.isNotEmpty()) BasicText("Bound to this draft (sha256 ${draft.sha256.take(8)}…)", style = ppmText(11f, kind = FontKind.MONO).copy(color = tokens.text3.color))

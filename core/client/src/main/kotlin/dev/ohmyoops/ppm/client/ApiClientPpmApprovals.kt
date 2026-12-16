@@ -1,6 +1,9 @@
 package dev.ohmyoops.ppm.client
 
+import dev.ohmyoops.ppm.protocol.DeferredApproval
 import dev.ohmyoops.ppm.protocol.SessionCollabAnswer
+import dev.ohmyoops.ppm.protocol.array
+import dev.ohmyoops.ppm.protocol.get
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -41,3 +44,7 @@ suspend fun ApiClient.answerDbApproval(requestId: String, approved: Boolean, pas
         },
     )
 }
+
+/** A chat's deferred cards (`GET /api/sessions-collab/deferred?session=`), oldest first. */
+suspend fun ApiClient.deferredApprovals(sessionId: String): List<DeferredApproval> =
+    call("GET", "/api/sessions-collab/deferred", query = listOf("session" to sessionId))["cards"].array.orEmpty().mapNotNull(DeferredApproval::from)

@@ -240,7 +240,9 @@ private fun AssistantBackBar(model: AppModel, tab: ChatTab) {
                 PpmIcon(ProductIcon.ChevronLeft, 18.dp, tokens.accent.color)
                 BasicText("Assistant", style = ppmText(14f, FontWeight.Medium).copy(color = tokens.accent.color))
             }
-            BasicText("${tab.project} · Manager", style = ppmText(14f, FontWeight.SemiBold).copy(color = tokens.text.color), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // "<project> · Manager" for the manager chat, its own title for another chat a card opened.
+            val title = (metadata?.get("returnTitle") as? kotlinx.serialization.json.JsonPrimitive)?.content?.takeIf { it.isNotEmpty() } ?: (tab.project + " · Manager")
+            BasicText(title, Modifier.testTag("assistant-back-title"), style = ppmText(14f, FontWeight.SemiBold).copy(color = tokens.text.color), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (note) {
             BasicText(

@@ -14,7 +14,7 @@ class ToolSwitchesTest {
 
     @Test
     fun `the groups list every tool the web shows, in its order`() {
-        assertEquals(listOf("open_file", "open_preview", "open_url", "open_branch_review"), group("Tabs"))
+        assertEquals(listOf("open_file", "open_preview", "open_url", "open_branch_review", "list_tabs", "close_tabs"), group("Tabs"))
         assertEquals(listOf("create_session", "send_to_session", "session_status", "design_screenshot"), group("Session collaboration"))
         assertEquals(
             listOf(
@@ -34,8 +34,12 @@ class ToolSwitchesTest {
         // Waiting for memory: on from the start too, in a group of its own (web 68778abce).
         assertEquals(listOf("memory_wait"), group("Waiting for memory"))
         assertTrue(isPpmToolEnabled(emptyMap(), "memory_wait"))
+        // ppm-rs's own groups (ppm/171): opening for the user, the logs search and the next-step box.
+        assertEquals(listOf("open_for_user"), group("Opening for you"))
+        assertEquals(listOf("ppm_logs_search"), group("Logs"))
+        assertEquals(listOf("next_step"), group("Next step"))
         assertEquals(
-            listOf("Tabs", "Terminal", "Session history", "Database", "Session collaboration", "Schedules", "Tasks", "Vault", "Cards", "Chat modes", "Waiting for memory", "Spec mode", "Journal", "Memory"),
+            listOf("Tabs", "Terminal", "Session history", "Database", "Session collaboration", "Schedules", "Tasks", "Vault", "Cards", "Chat modes", "Opening for you", "Waiting for memory", "Spec mode", "Journal", "Memory", "Logs", "Next step"),
             PPM_TOOL_GROUPS.map { it.title },
         )
     }

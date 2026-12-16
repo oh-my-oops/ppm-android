@@ -117,7 +117,7 @@ internal class PpmToolContext(
 /** Whether a PPM tool has a line of its own read from its input and output. */
 fun ppmToolHasOwnLine(tool: String): Boolean {
     val ctx = PpmToolContext(tool, JsonObject(emptyMap()), "", isError = false, ok = false)
-    return (taskToolSummary(ctx) ?: sessionToolSummary(ctx) ?: browserToolSummary(ctx) ?: journalToolSummary(ctx) ?: managerSpecToolSummary(ctx) ?: orgToolSummary(ctx) ?: assistantCardToolSummary(ctx)) != null
+    return (taskToolSummary(ctx) ?: sessionToolSummary(ctx) ?: browserToolSummary(ctx) ?: journalToolSummary(ctx) ?: managerSpecToolSummary(ctx) ?: orgToolSummary(ctx) ?: assistantCardToolSummary(ctx) ?: tabsToolSummary(ctx)) != null
 }
 
 /** Arguments that name what a call is about, in the order a generic line prefers them. */
@@ -145,7 +145,7 @@ fun ppmToolSummary(toolName: String, input: JsonElement?, output: String?, isErr
     return try {
         val text = output?.let(::tabToolResultText).orEmpty()
         val ctx = PpmToolContext(name.tool, ppmToolArgs(input), text, isError, ok = output != null && !isError)
-        taskToolSummary(ctx) ?: sessionToolSummary(ctx) ?: browserToolSummary(ctx) ?: journalToolSummary(ctx) ?: managerSpecToolSummary(ctx) ?: orgToolSummary(ctx) ?: assistantCardToolSummary(ctx)
+        taskToolSummary(ctx) ?: sessionToolSummary(ctx) ?: browserToolSummary(ctx) ?: journalToolSummary(ctx) ?: managerSpecToolSummary(ctx) ?: orgToolSummary(ctx) ?: assistantCardToolSummary(ctx) ?: tabsToolSummary(ctx)
             ?: genericSummary(ctx)
     } catch (_: RuntimeException) {
         PpmToolSummary(humanizeToolName(name.tool))
@@ -158,7 +158,7 @@ fun ppmToolIcon(toolName: String): PpmToolIcon? {
     val t = name.tool
     return when {
         t.startsWith("ppm_task_") -> PpmToolIcon.TASK
-        t == "search_sessions" -> PpmToolIcon.SEARCH
+        t == "search_sessions" || t == "ppm_logs_search" -> PpmToolIcon.SEARCH
         t == "list_session_turns" || t == "read_session_turns" -> PpmToolIcon.TURNS
         t.startsWith("session_schedule_") -> PpmToolIcon.SCHEDULE
         t == "report_to_assistant" || t == "report_withdraw" -> PpmToolIcon.REPORT
@@ -586,6 +586,8 @@ private fun schedule(ctx: PpmToolContext): PpmToolSummary? {
         }
         "session_schedule_propose_script" -> {
             if (bool("created") == true) return PpmToolSummary("Created script schedule", named(scheduleOf(answer?.get("schedule"))))
+            // The card waits in PPM; the call returned at once (a deferred card).
+            if (bool("pending") == true) return PpmToolSummary("Proposed script schedule", str(args["name"])?.let { "“" + oneLine(it, 50) + "”" }, "waiting in PPM")
             val declined = if (bool("done") == false) str(answer?.get("outcome")) else null
             PpmToolSummary("Propose script schedule", str(args["name"])?.let { "“${oneLine(it, 50)}”" }, outcomeBadge(declined))
         }
@@ -679,5 +681,6 @@ internal fun sessionToolSummary(ctx: PpmToolContext): PpmToolSummary? = when (ct
     "report_withdraw" -> withdraw(ctx)
     "session_set_mode" -> setMode(ctx)
     "memory_wait" -> memoryWait(ctx)
+    "open_for_user" -> openForUser(ctx)
     else -> if (ctx.tool.startsWith("session_schedule_")) schedule(ctx) else null
 }

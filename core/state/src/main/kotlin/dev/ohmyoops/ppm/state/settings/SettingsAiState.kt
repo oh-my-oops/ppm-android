@@ -57,6 +57,16 @@ val PPM_TOOL_GROUPS: List<PpmToolGroup> = listOf(
                 label = "Open Branch Review",
                 note = "Opens Branch Review on a branch it finished work on, so you review every changed file there. Changes nothing.",
             ),
+            PpmToolDef(
+                id = "list_tabs",
+                label = "List tabs",
+                note = "Reads which PPM tabs are open on each device showing the chat: type, title, project, file or chat. Changes nothing.",
+            ),
+            PpmToolDef(
+                id = "close_tabs",
+                label = "Close tabs",
+                note = "Closes PPM tabs it names. Never one with unsaved changes, a chat draft not sent or a terminal running a command, and never the chat itself.",
+            ),
         ),
     ),
     PpmToolGroup(
@@ -227,6 +237,17 @@ val PPM_TOOL_GROUPS: List<PpmToolGroup> = listOf(
         ),
     ),
     PpmToolGroup(
+        title = "Opening for you",
+        intro = "Manager chats only. It opens only on the device you last answered the manager from, never on every device.",
+        tools = listOf(
+            PpmToolDef(
+                "open_for_user",
+                "Open a chat or file for you",
+                "A manager chat opens a chat or file of its own project on the screen you last answered it from, or sends the link to Telegram if you answered there. No URLs, terminals or other projects, and it does not read your screen.",
+            ),
+        ),
+    ),
+    PpmToolGroup(
         title = "Waiting for memory",
         intro = "How a chat waits for free memory on this machine. It only ever wakes the chat that asked.",
         tools = listOf(
@@ -345,6 +366,28 @@ val PPM_TOOL_GROUPS: List<PpmToolGroup> = listOf(
             ),
         ),
     ),
+    PpmToolGroup(
+        title = "Logs",
+        intro = "PPM's own logs, as the Logs window shows them.",
+        tools = listOf(
+            PpmToolDef(
+                id = "ppm_logs_search",
+                label = "Search PPM's logs",
+                note = "Reads lines from PPM's own logs (ppm.log, the tunnel's and the browsers' console), at most 500. Secrets, home paths, e-mail addresses, project names and full chat ids are taken out first. Changes nothing.",
+            ),
+        ),
+    ),
+    PpmToolGroup(
+        title = "Next step",
+        intro = "Reply buttons under an answer, in PPM and on Telegram. Settings → AI Provider also has the fallback for when the AI does not fill it.",
+        tools = listOf(
+            PpmToolDef(
+                id = "next_step",
+                label = "Next-step box",
+                note = "At the end of a turn that leaves you a decision, the AI puts a short question and up to three reply buttons under its answer. A button sends its label as your message; Ctrl/⌘+Enter presses the first while the message box is empty.",
+            ),
+        ),
+    ),
 )
 
 /**
@@ -375,6 +418,14 @@ val PPM_FEATURE_INTROS: List<PpmFeatureIntro> = listOf(
     PpmFeatureIntro(
         id = "ppm-memory-2026-11",
         tools = listOf("memory_search", "memory_read", "memory_write", "memory_forget"),
+    ),
+    PpmFeatureIntro(
+        id = "next-step-box-2026-12",
+        tools = listOf("next_step"),
+    ),
+    PpmFeatureIntro(
+        id = "open-for-user-2026-12",
+        tools = listOf("open_for_user"),
     ),
 )
 

@@ -711,6 +711,8 @@ fun ChatPane(
                                     images = images,
                                 )
                                 if (tab.editFork != null) EditingLine(onCancel = tab::cancelEdit)
+                                // Requests only PPM can allow (a script schedule) that hold nothing: the chat went on.
+                                DeferredApprovalsBar(model, currentSessionId)
                                 if (composerOverride == null) {
                                     UsageLimitBannerHost(
                                         model = model,

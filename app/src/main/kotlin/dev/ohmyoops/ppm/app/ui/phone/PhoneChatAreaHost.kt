@@ -371,6 +371,7 @@ internal fun PhoneChatContent(
                 aboveComposerContent = {
                     if (chatTab != null) {
                         ChatSideQuestion(model, chatTab, chatTab.session?.id ?: chatState?.sessionId, Modifier.padding(horizontal = 12.dp))
+                        dev.ohmyoops.ppm.app.ui.DeferredApprovalsBar(model, chatTab.session?.id ?: chatState?.sessionId)
                         dev.ohmyoops.ppm.app.ui.UsageLimitBannerHost(
                             model = model,
                             usageInfo = usageInfo,

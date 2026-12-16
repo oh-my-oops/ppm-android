@@ -52,6 +52,9 @@ sealed interface ChatEffect {
     /** A PPM Assistant screen tool asked this device; it waits for the answer, which must always come. */
     data class AssistantUi(val request: dev.ohmyoops.ppm.protocol.AssistantUiRequest) : ChatEffect
 
+    /** `list_tabs` / `close_tabs` asked this device; it waits for the answer, which must always come. */
+    data class Tabs(val request: dev.ohmyoops.ppm.protocol.TabsRequest) : ChatEffect
+
     /** Worth a sound, and for an approval a toast, when the chat is not in front of the user. */
     data class Attention(val attention: ChatAttention) : ChatEffect
 
@@ -323,6 +326,7 @@ class ChatTranscript(var providerId: String? = null) {
             is ChatFrame.CompactStatus -> compacting = frame.compacting
             is ChatFrame.TabOpen -> effects += ChatEffect.OpenTab(frame.request)
             is ChatFrame.AssistantUi -> effects += ChatEffect.AssistantUi(frame.request)
+            is ChatFrame.Tabs -> effects += ChatEffect.Tabs(frame.request)
             is ChatFrame.BackgroundRegistry -> backgroundShells = frame.shells
             is ChatFrame.McpStatus -> mcpNeedsAuth = frame.needsAuth
             is ChatFrame.BackgroundTasks -> liveTasks = frame.tasks

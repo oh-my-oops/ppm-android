@@ -68,6 +68,7 @@ suspend fun ApiClient.answerAssistantCard(id: String, allow: Boolean, remember: 
             body = buildJsonObject {
                 put("decision", if (allow) "allow" else "deny")
                 if (remember) put("remember", true)
+                put(ChatClientId.PARAM, ChatClientId.value)
             },
         )["card"],
     )
@@ -83,6 +84,7 @@ suspend fun ApiClient.answerAssistantQuestions(id: String, answersById: Map<Stri
             "${cardPath(id)}/answer",
             body = buildJsonObject {
                 put("answersById", JsonObject(answersById.mapValues { (_, v) -> JsonArray(v.map(::JsonPrimitive)) }))
+                put(ChatClientId.PARAM, ChatClientId.value)
             },
         )["card"],
     )
@@ -97,6 +99,8 @@ suspend fun ApiClient.okAssistantCard(id: String, draftSha256: String?): CardPre
         body = buildJsonObject {
             put("draftSha256", draftSha256?.let(::JsonPrimitive) ?: JsonNull)
             put("deviceId", ChatClientId.value)
+            // The app's id: a manager's `open_for_user` opens on the device its card was answered from.
+            put(ChatClientId.PARAM, ChatClientId.value)
         },
     ),
 )
@@ -109,6 +113,8 @@ suspend fun ApiClient.chooseAssistantCardOption(id: String, optionId: String): C
         body = buildJsonObject {
             put("optionId", optionId)
             put("deviceId", ChatClientId.value)
+            // The app's id: a manager's `open_for_user` opens on the device its card was answered from.
+            put(ChatClientId.PARAM, ChatClientId.value)
         },
     ),
 )
@@ -134,6 +140,8 @@ suspend fun ApiClient.replyToAssistantCard(
             if (force) put("force", true)
             if (confirmAge) put("confirmAge", true)
             put("deviceId", ChatClientId.value)
+            // The app's id: a manager's `open_for_user` opens on the device its card was answered from.
+            put(ChatClientId.PARAM, ChatClientId.value)
             if (images.isNotEmpty()) {
                 put(
                     "images",

@@ -160,18 +160,36 @@ fun markdownPreview(markdown: String?, max: Int): String {
     return cutPreview(markdownToPlainText(head), max)
 }
 
-/** One line of the user's reply and the first lines of the manager's answer, as plain text. */
-data class AnsweredCardPreview(val reply: String, val answer: String)
+/** Characters of the user's latest reply a folded card previews (one line is drawn). */
+const val CARD_REPLY_PREVIEW_CHARS = 160
 
-/** The preview of a card's follow-up; null when the manager has not answered (or said nothing) (`answeredCardPreview`). */
-fun answeredCardPreview(followUp: CardFollowUp?): AnsweredCardPreview? {
-    val f = followUp ?: return null
-    val reply = f.reply?.trim().orEmpty()
+/**
+ * One line of the user's reply and the first lines of the manager's answer, as plain text; [waiting]
+ * when the latest reply has no answer yet, so the row says the manager is still to answer.
+ */
+data class AnsweredCardPreview(val reply: String, val answer: String, val waiting: Boolean = false)
+
+/** The folded row's second line while the latest reply has no answer yet (`FOLLOWUP_WAITING_LINE`). */
+const val FOLLOWUP_WAITING_LINE = "Waiting for the manager's answer"
+
+/**
+ * The preview of a card's latest round of reply and answer; null when there is none, or it has nothing
+ * to show. A reply still waiting is previewed at once, marked as waiting (`answeredCardPreview`).
+ * [followUps] are the card's rounds; an older server keeps only [followUp].
+ */
+fun answeredCardPreview(followUp: CardFollowUp?, followUps: List<CardFollowUp> = emptyList()): AnsweredCardPreview? {
+    val f = followUps.lastOrNull() ?: followUp ?: return null
+    // The card keeps the reply whole (or nearly): the fold shows its first line.
+    val reply = markdownPreview(f.reply, CARD_REPLY_PREVIEW_CHARS)
+    if (f.state == "waiting") return if (reply.isNotEmpty()) AnsweredCardPreview(reply, "", waiting = true) else null
     var answer: String
-    if (f.newCards.isNotEmpty()) {
+    if (f.state != null) {
+        // Stopped, or no answer came back: the card, opened, says which; folded, only the reply shows.
+        answer = ""
+    } else if (f.newCards.isNotEmpty()) {
         // The new card is the answer: its title says what the manager asked or decided.
         val rest = f.newCards.size - 1
-        answer = "New card: “${f.newCards.first().second}”" + (if (rest > 0) " and $rest more" else "")
+        answer = "New card: “" + f.newCards.first().second + "”" + (if (rest > 0) " and $rest more" else "")
     } else {
         answer = markdownPreview(f.text, CARD_ANSWER_PREVIEW_CHARS)
         // The kept answer was cut already (the rest is in the manager chat): say so when this did not.
@@ -179,3 +197,6 @@ fun answeredCardPreview(followUp: CardFollowUp?): AnsweredCardPreview? {
     }
     return if (reply.isNotEmpty() || answer.isNotEmpty()) AnsweredCardPreview(reply, answer) else null
 }
+
+/** Whether the latest round has its answer: the fold says "manager answered" only then (a newer reply may wait). */
+fun latestRoundAnswered(rounds: List<CardFollowUp>): Boolean = rounds.lastOrNull()?.let { it.state == null } ?: false

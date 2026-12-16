@@ -289,7 +289,7 @@ internal class AssistantScreenTools(private val model: AppModel) {
         }
     }
 
-    private fun unsavedReason(tab: dev.ohmyoops.ppm.state.workspace.WorkspaceTab): String? {
+    internal fun unsavedReason(tab: dev.ohmyoops.ppm.state.workspace.WorkspaceTab): String? {
         if (losesDbWorkOnClose(tab)) {
             return "It holds database work that is not saved: SQL typed in a Query tab, a table changed on its Structure tab, or edited rows."
         }

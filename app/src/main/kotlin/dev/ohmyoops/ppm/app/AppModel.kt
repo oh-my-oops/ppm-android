@@ -303,6 +303,9 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
     /** The shell of [tabId] if it has been made; the test of what [syncTerminals] attached. */
     internal fun terminalOf(tabId: String): dev.ohmyoops.ppm.terminal.NativeTerminal? = terminals[tabId]
 
+    /** The chat tab [tabId] holds, if it is one this device has made. */
+    internal fun chatTabOf(tabId: String): ChatTab? = chats[tabId]
+
     /** A shell in the open project, or in none: the web opens it all the same, with no project on the tab. */
     fun openTerminal(inDock: Boolean = wide, panelId: String? = null) {
         val tab = terminalTab(selectedProject)
@@ -1999,6 +2002,8 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
         events.isShown = { id -> windowVisible && activeSessionId == id }
         assistant.connect(api, events)
         events.onGitChanged = { gitChanged.tryEmit(it) }
+        // A manager opening its project's chat or file here, where the user last answered it.
+        events.onUserOpen = { request, reply -> assistant.answerUserOpen(request, reply) }
         events.onGitCommitDraft = { project, repoPath, message, _, clientId ->
             val repo = dev.ohmyoops.ppm.state.git.GitRepoScope.resolveRepo(gitDiscovery[project], gitChosenRepoPath[project])
             commitDrafts.onRemoteDraft(project, repoPath, message, clientId, repo)
@@ -3565,6 +3570,7 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
                     notePresenceInput()
                 }
                 chat.tabOpener = { request -> answerAiTabOpen(chat, request) }
+                chat.tabsAnswerer = { request -> answerTabsRequest(chat, request) }
                 if (tab.type == "assistant") assistant.wire(chat)
                 chat.onAttention = { attention -> chatAttention(chat, attention) }
                 chat.onBackgroundRefused = { error ->
@@ -5255,6 +5261,9 @@ class ChatTab(val tabId: String, session: SessionInfo?, val project: String, pro
     /** Opens the tabs the AI asks for on this chat's socket (`tab_open`), and says how that went. */
     var tabOpener: (suspend (TabOpenRequest) -> TabOpenAnswer)? = null
 
+    /** Answers `list_tabs` / `close_tabs` for this device (`tabs_request`); set by the model. */
+    var tabsAnswerer: (suspend (dev.ohmyoops.ppm.protocol.TabsRequest) -> dev.ohmyoops.ppm.protocol.TabsResult)? = null
+
     /** An Assistant chat's screen tools and screen summary (set by the model; `AppAssistant.wire`). */
     var assistantUi: (suspend (dev.ohmyoops.ppm.protocol.AssistantUiRequest) -> dev.ohmyoops.ppm.protocol.AssistantUiResult)? = null
     var uiSummary: (() -> JsonObject?)? = null
@@ -5289,8 +5298,12 @@ class ChatTab(val tabId: String, session: SessionInfo?, val project: String, pro
     /** What is typed in this tab's message box, kept while another tab is in front. */
     val draft = TextFieldState()
 
-    /** This tab's id on its chat socket (`?clientId=`), the same across reconnects and session switches. */
-    val clientId: String = ChatClientId.mint()
+    /**
+     * The id its chat socket carries (`?clientId=`): the app's, as every chat pane of one browser tab
+     * shares the tab's on the web, so the server's "device the user spoke from" (screen tools,
+     * `open_for_user`) is this app, which `/ws/global` names the same way.
+     */
+    val clientId: String = ChatClientId.value
 
     /** Its turn chips, Copy turn link and history window. */
     val turnLinks = ChatTabTurnLinks(this)
@@ -5888,6 +5901,7 @@ class ChatTab(val tabId: String, session: SessionInfo?, val project: String, pro
         }
         val controller = ChatController(from.api, project, next, from.scope, providerId = providerId, stale = stale, clientId = clientId).also {
             it.tabOpener = tabOpener
+            it.tabsAnswerer = tabsAnswerer
             it.assistantUi = assistantUi
             it.uiSummary = uiSummary
             it.onAttention = onAttention
@@ -5942,6 +5956,7 @@ class ChatTab(val tabId: String, session: SessionInfo?, val project: String, pro
         welcomeList = HistoryList(api, project, scope)
         val controller = ChatController(api, project, session, scope, providerId = providerId, clientId = clientId).also {
             it.tabOpener = tabOpener
+            it.tabsAnswerer = tabsAnswerer
             it.assistantUi = assistantUi
             it.uiSummary = uiSummary
             it.onAttention = onAttention

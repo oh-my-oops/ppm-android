@@ -59,7 +59,6 @@ import dev.ohmyoops.ppm.design.ProductIcon
 import dev.ohmyoops.ppm.design.ProviderLogo
 import dev.ohmyoops.ppm.design.Rgba
 import dev.ohmyoops.ppm.design.cssBorder
-import dev.ohmyoops.ppm.design.cssScrollY
 import dev.ohmyoops.ppm.design.ppmClickable
 import dev.ohmyoops.ppm.design.ppmText
 import dev.ohmyoops.ppm.design.rememberHover
@@ -445,14 +444,8 @@ internal fun WholeText(label: String, text: String) {
 private fun CodeBox(text: String, maxHeight: Int) {
     val tokens = LocalPpmTokens.current
     val shape = RoundedCornerShape(4.dp)
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(max = maxHeight.dp)
-            .background(tokens.bgSolid.color, shape)
-            .cssBorder(tokens.border.color, shape)
-            .cssScrollY(),
-    ) {
+    // Capped and scrolling inside, with Show all to read it whole in the card (`CappedBlock`).
+    CappedBlock(text, maxHeight.dp, Modifier.background(tokens.bgSolid.color, shape).cssBorder(tokens.border.color, shape)) {
         SelectionContainer {
             BasicText(text, Modifier.padding(8.dp), xsMono.copy(color = tokens.text2.color))
         }

@@ -171,20 +171,18 @@ private fun ToolApprovalCard(request: ApprovalRequest, respond: (Boolean, JsonEl
         }
         BasicText(request.tool, style = xsMedium.copy(color = tokens.text.color))
         val pre = RoundedCornerShape(4.dp)
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .background(tokens.bgSolid.color, pre)
-                .cssBorder(tokens.border.color, pre)
-                .cssScrollX(),
-        ) {
-            SelectionContainer {
-                BasicText(
-                    request.input.prettyString,
-                    Modifier.padding(8.dp),
-                    ppmText(12f, kind = FontKind.MONO, lineHeight = 16f).copy(color = tokens.text2.color),
-                    softWrap = false,
-                )
+        val input = request.input.prettyString
+        // A long input (a 150-line script) scrolls inside `max-h-80` until Show all (`CappedBlock`).
+        CappedBlock(input, 320.dp, Modifier.background(tokens.bgSolid.color, pre).cssBorder(tokens.border.color, pre), tag = "approval-input") {
+            Box(Modifier.fillMaxWidth().cssScrollX()) {
+                SelectionContainer {
+                    BasicText(
+                        input,
+                        Modifier.padding(8.dp),
+                        ppmText(12f, kind = FontKind.MONO, lineHeight = 16f).copy(color = tokens.text2.color),
+                        softWrap = false,
+                    )
+                }
             }
         }
         ToolApprovalAnswers(request, respond)

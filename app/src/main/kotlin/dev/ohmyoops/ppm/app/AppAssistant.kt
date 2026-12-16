@@ -11,6 +11,7 @@ import dev.ohmyoops.ppm.client.assistantProviders
 import dev.ohmyoops.ppm.protocol.ASSISTANT_PROJECT_NAME
 import dev.ohmyoops.ppm.protocol.ProviderInfo
 import dev.ohmyoops.ppm.protocol.SessionInfo
+import dev.ohmyoops.ppm.protocol.UserOpenRequest
 import dev.ohmyoops.ppm.protocol.isAssistantProject
 import dev.ohmyoops.ppm.protocol.string
 import dev.ohmyoops.ppm.state.GlobalEvents
@@ -433,7 +434,33 @@ class AppAssistant internal constructor(private val model: AppModel) {
             return
         }
         val windows = model.windows
-        if (model.wide && windows != null) openInWindow(projectName, sessionId, title, provider) else openOnPhone(projectName, sessionId, title, provider)
+        // Another chat of the project (a card's "Open chat") names itself in the back bar, not "Manager".
+        if (model.wide && windows != null) openInWindow(projectName, sessionId, title, provider) else openOnPhone(projectName, sessionId, title, provider, chatTitle)
+    }
+
+    /**
+     * Answers a manager's `open_for_user` on this device (`answer-user-open.ts`): a chat of its project
+     * opens the way a card opens one, a file opens in the project's editor. A toast names the manager,
+     * so a tab appearing by itself is never a mystery; [reply] tells the server what came of it.
+     */
+    fun answerUserOpen(request: UserOpenRequest, reply: (ok: Boolean, error: String?) -> Unit) {
+        val project = request.projectName
+        if (model.projects.none { it.name == project }) {
+            reply(false, project + " is not a project in this PPM.")
+            return
+        }
+        val opened = when (request) {
+            is UserOpenRequest.Chat -> {
+                openManagerChat(project, request.sessionId, request.title, request.providerId)
+                "“" + request.title + "”"
+            }
+            is UserOpenRequest.File -> {
+                model.openFileTab(project, request.filePath)
+                request.filePath
+            }
+        }
+        model.toast(ErrorToastMessage("The " + project + " manager opened " + opened + ".", kind = ErrorToastMessage.Kind.INFO))
+        reply(true, null)
     }
 
     private fun openInWindow(projectName: String, sessionId: String, title: String, provider: String) {
@@ -474,7 +501,7 @@ class AppAssistant internal constructor(private val model: AppModel) {
         }
     }
 
-    private fun openOnPhone(projectName: String, sessionId: String, title: String, provider: String) {
+    private fun openOnPhone(projectName: String, sessionId: String, title: String, provider: String, returnTitle: String? = null) {
         val from = model.selectedProject
         model.scope.launch {
             model.openProject(projectName) { store ->
@@ -498,6 +525,7 @@ class AppAssistant internal constructor(private val model: AppModel) {
                                 put("project", if (from == null || from == projectName) kotlinx.serialization.json.JsonNull else JsonPrimitive(from))
                             },
                             "returnNote" to JsonPrimitive(true),
+                            "returnTitle" to returnTitle?.let(::JsonPrimitive),
                         )
                     }
                 }
@@ -507,7 +535,7 @@ class AppAssistant internal constructor(private val model: AppModel) {
 
     /** "‹ Assistant": back to the project the chip was tapped in, with the Assistant on screen. */
     fun returnToAssistant(tabId: String, back: AssistantReturn) {
-        model.patchTabMetadata(tabId, "returnTo" to null, "returnNote" to null)
+        model.patchTabMetadata(tabId, "returnTo" to null, "returnNote" to null, "returnTitle" to null)
         val project = back.project
         if (project != null && project != model.selectedProject) {
             model.scope.launch { model.openProject(project) { store -> openIn(store) } }

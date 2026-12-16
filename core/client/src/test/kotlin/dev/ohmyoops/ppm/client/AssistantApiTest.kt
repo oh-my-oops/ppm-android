@@ -106,9 +106,10 @@ class AssistantApiTest {
         ok("""{"card":$card}"""), ok("""{"card":$card}"""), ok("""{"card":$card}"""), ok("{}"),
     ) { server, api ->
         api.answerAssistantCard("c1", allow = false)
-        assertEquals("""{"decision":"deny"}""", server.takeRequest().body!!.utf8())
+        // Every answer names the device it came from, as the web does.
+        assertEquals("""{"decision":"deny","clientId":"""" + ChatClientId.value + """"}""", server.takeRequest().body!!.utf8())
         api.answerAssistantQuestions("c1", mapOf("q1" to listOf("Yes")))
-        assertEquals("""{"answersById":{"q1":["Yes"]}}""", server.takeRequest().body!!.utf8())
+        assertEquals("""{"answersById":{"q1":["Yes"]},"clientId":"""" + ChatClientId.value + """"}""", server.takeRequest().body!!.utf8())
         api.dismissAssistantCard("c1")
         assertEquals("POST /api/assistant/cards/c1/dismiss", server.takeRequest().let { "${it.method} ${it.target}" })
         api.decideRulesChange("my app", approve = true, hash = "h1")
