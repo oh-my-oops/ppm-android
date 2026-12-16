@@ -226,6 +226,8 @@ fun ChatFooterTools(
     moreExtras: ChatMoreExtras? = null,
     /** Bumped by the usage-limit banner's View usage: opens the usage menu, as the ring does. */
     openUsageSignal: Int = 0,
+    /** The model the chat runs on: an Antigravity chat's ring shows that model's quota group. */
+    chatModel: String? = null,
 ) {
     val tokens = LocalPpmTokens.current
     val mobile = LocalPpmMobile.current
@@ -273,7 +275,7 @@ fun ChatFooterTools(
     }
 
     val nowMs = rememberResetClockMillis()
-    val resolved = remember(providerId, usageInfo, pickedAccountId, pickedAccountLabel, switcher.accounts, nowMs) {
+    val resolved = remember(providerId, usageInfo, pickedAccountId, pickedAccountLabel, switcher.accounts, nowMs, chatModel) {
         resolveFooterUsage(
             providerId = providerId,
             usageInfo = usageInfo,
@@ -281,6 +283,7 @@ fun ChatFooterTools(
             pickedAccountLabel = pickedAccountLabel,
             switcherAccounts = switcher.accounts,
             now = nowMs,
+            model = chatModel,
         )
     }
 
@@ -666,6 +669,7 @@ fun ChatPaneFooterTools(
     val managerRole = dev.ohmyoops.ppm.app.ui.assistant.managerRoleMenu(model, tab)
 
     ChatFooterTools(
+        chatModel = state.model,
         moreExtras = rememberChatMoreExtras(model, tab),
         openUsageSignal = openUsageSignal,
         managerRole = managerRole,

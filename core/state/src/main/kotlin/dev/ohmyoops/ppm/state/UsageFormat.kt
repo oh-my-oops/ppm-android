@@ -362,6 +362,49 @@ fun currentAntigravityUsage(usage: UsageInfo, now: Long): UsageInfo {
     )
 }
 
+/**
+ * An Antigravity account's windows in the order the Antigravity app lays them out
+ * (`antigravity-bucket-rows.tsx`): Gemini's week, then its five hours, then each other group's
+ * windows, the groups in agy's order and the week first within a group. A null bucket is a window
+ * not read; [showUnread] keeps the two Gemini rows (with a dash) when nothing was read at all.
+ */
+fun antigravityBucketRows(usage: UsageInfo, showUnread: Boolean = false): List<Pair<String, LimitBucket?>> {
+    val unread = usage.session == null && usage.weekly == null && usage.weeklyScoped.isEmpty()
+    val rows = ArrayList<Pair<String, LimitBucket?>>()
+    if (usage.weekly != null || (unread && showUnread)) rows += "Gemini · Weekly" to usage.weekly
+    if (usage.session != null || (unread && showUnread)) rows += "Gemini · 5-Hour" to usage.session
+    antigravityScopedSorted(usage.weeklyScoped).forEach { rows += it.label.orEmpty() to it }
+    return rows
+}
+
+/** The other groups' windows: groups in agy's order, the week first within a group. */
+fun antigravityScopedSorted(scoped: List<LimitBucket>): List<LimitBucket> {
+    fun groupOf(b: LimitBucket) = b.group ?: b.label.orEmpty().substringBefore(" · ")
+    val groups = scoped.map(::groupOf).distinct()
+    return scoped.sortedWith(compareBy<LimitBucket> { groups.indexOf(groupOf(it)) }.thenByDescending { it.windowHours })
+}
+
+/** The quota group an Antigravity chat's model draws on, and that group's two windows as they stand now. */
+data class AntigravityRing(val group: String, val session: LimitBucket?, val weekly: LimitBucket?)
+
+/**
+ * `antigravityRingBuckets`: Gemini models (the Orchestrators included) share one group; Claude and
+ * GPT models share the other. No model yet means agy's default, a Gemini model.
+ */
+fun antigravityRingBuckets(usage: UsageInfo, model: String?, now: Long): AntigravityRing {
+    val u = currentAntigravityUsage(usage, now)
+    if (model.isNullOrBlank() || !AGY_OTHER_GROUP.containsMatchIn(model)) return AntigravityRing("Gemini models", u.session, u.weekly)
+    val other = u.weeklyScoped.filter { !AGY_GEMINI.containsMatchIn(it.group ?: it.label.orEmpty()) }
+    return AntigravityRing(
+        other.firstOrNull()?.group ?: "Claude and GPT models",
+        other.firstOrNull { it.windowHours == 5.0 },
+        other.firstOrNull { it.windowHours == 168.0 },
+    )
+}
+
+private val AGY_OTHER_GROUP = Regex("claude|gpt", RegexOption.IGNORE_CASE)
+private val AGY_GEMINI = Regex("gemini", RegexOption.IGNORE_CASE)
+
 /** Why an Antigravity account cannot take this chat (`antigravity-usage-panel.tsx`). */
 fun antigravityUnselectableReason(account: AntigravityAccount, usage: UsageInfo?, now: Long): String? {
     if (account.status == "disabled") return "Disabled"

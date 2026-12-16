@@ -39,6 +39,8 @@ import dev.ohmyoops.ppm.protocol.AntigravityAccount
 import dev.ohmyoops.ppm.protocol.UsageInfo
 import dev.ohmyoops.ppm.state.AntigravityAccountsData
 import dev.ohmyoops.ppm.state.antigravityUnselectableReason
+import dev.ohmyoops.ppm.state.antigravityBucketRows
+import dev.ohmyoops.ppm.state.antigravityScopedSorted
 import dev.ohmyoops.ppm.state.currentAntigravityUsage
 import dev.ohmyoops.ppm.state.formatLastUpdated
 import dev.ohmyoops.ppm.state.isAntigravityUsageStale
@@ -179,7 +181,7 @@ internal fun AntigravityUsagePanelContent(
                             lastFetchedAt = u.lastFetchedAt,
                             session = u.session,
                             weekly = u.weekly,
-                            weeklyScoped = u.weeklyScoped,
+                            weeklyScoped = antigravityScopedSorted(u.weeklyScoped),
                         ),
                     ),
                     isActive = isActive,
@@ -254,11 +256,8 @@ private fun AmbientAntigravityLogin(
         }
         val hasBuckets = usage.session != null || usage.weekly != null || usage.weeklyScoped.isNotEmpty()
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            AccountBucketRow("Gemini · 5-Hour", usage.session, now)
-            AccountBucketRow("Gemini · Weekly", usage.weekly, now)
-            for (scoped in usage.weeklyScoped) {
-                AccountBucketRow(scoped.label.orEmpty(), scoped, now)
-            }
+            // As the Antigravity app lays them out: each group's week, then its five hours.
+            for ((label, bucket) in antigravityBucketRows(usage)) AccountBucketRow(label, bucket, now)
             if (!hasBuckets) {
                 val emptyText = when {
                     parentLoading || loading -> "Loading quota from Antigravity Language Server…"

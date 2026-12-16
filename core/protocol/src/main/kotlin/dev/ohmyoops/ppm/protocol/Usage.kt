@@ -11,6 +11,8 @@ data class LimitBucket(
     val windowHours: Double,
     /** Set on a per-model weekly window (`ScopedLimitBucket`): the model, as the provider names it. */
     val label: String? = null,
+    /** An Antigravity window's quota group ("Gemini models", "Claude and GPT models"), when agy names it. */
+    val group: String? = null,
 ) {
     companion object {
         fun from(value: JsonElement?): LimitBucket? {
@@ -22,6 +24,7 @@ data class LimitBucket(
                 value["resetsInHours"].double,
                 value["windowHours"].double ?: 0.0,
                 value["label"].string,
+                value["group"].string,
             )
         }
     }

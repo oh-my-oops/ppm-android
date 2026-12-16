@@ -221,6 +221,17 @@ class ChatController(
     /** Hears what may need the user's attention: the app decides whether the chat is in front. */
     var onAttention: ((ChatAttention) -> Unit)? = null
 
+    /** Hears a message this device sent, with its content (Auto-listen remembers it was sent here). */
+    var onSent: ((String) -> Unit)? = null
+
+    /**
+     * Hears a live turn end, with whether it ended as it should: a `success` result (or none) and
+     * not stopped from this device (`resultOk && !userStoppedRef` in use-chat.ts).
+     */
+    var onTurnDone: ((Boolean) -> Unit)? = null
+
+    private var userStopped = false
+
     /** Hears the chat's mode changed from outside this tab (`permission_mode_changed`); the tab takes it over. */
     var onPermissionModeChanged: ((String) -> Unit)? = null
 
@@ -327,7 +338,9 @@ class ChatController(
         val reply = replyTo?.takeIf { it.sessionId == sessionId && it.providerId == providerId }
         val message = transcript.send(content, settings.turnOptions(options), serverClock.now(), reply, images, imagePaths, sendNow, turnRefs, project)
         transmit(uiSummary?.invoke()?.let { message.copy(uiSummary = it) } ?: message)
+        userStopped = false
         onAttention?.invoke(ChatAttention.Answered)
+        onSent?.invoke(content)
         publish()
     }
 
@@ -374,6 +387,7 @@ class ChatController(
     private var hiddenSuggestionId: String? = null
 
     fun cancel() {
+        userStopped = true
         transmit(ChatClientMessage.Cancel)
         transcript.cancelled()
         onAttention?.invoke(ChatAttention.Answered)
@@ -558,12 +572,17 @@ class ChatController(
         val ended = (frame as? ChatFrame.Event)?.event as? ChatEvent.Done
         val usage = ended?.usage
         if (usage != null && ended.parent == null && transcript.phase.isRunning) settings.turnEnded(usage, clock())
+        val turnEnded = ended != null && ended.parent == null && transcript.phase.isRunning
         when (frame) {
             is ChatFrame.SessionState -> serverClock.note(frame.state.serverTime)
             is ChatFrame.MessageAccepted -> serverClock.note(frame.serverTime)
             else -> {}
         }
         perform(transcript.handle(frame, serverClock.now()))
+        if (turnEnded) {
+            val subtype = ended?.resultSubtype
+            onTurnDone?.invoke((subtype == null || subtype == "success") && !userStopped)
+        }
     }
 
     private fun socketEnded(ended: SocketConnection) {

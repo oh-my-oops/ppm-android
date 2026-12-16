@@ -165,6 +165,8 @@ class ChatFooterToolsTest {
         // Antigravity ring opens Antigravity usage popover instead of ChatMoreMenu.
         trouble = false
         narrow = false
+        // Its ring reads the chat model's quota group (Gemini here), not the account-wide figures.
+        usage = UsageInfo(activeAccountId = "a", fiveHour = 0.47, sevenDay = 0.93, session = LimitBucket(0.47, "", null, null, 5.0))
         providerId = "antigravity"
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("usage-ring").performClick()

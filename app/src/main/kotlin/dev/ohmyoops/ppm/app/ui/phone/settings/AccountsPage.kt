@@ -98,6 +98,7 @@ import dev.ohmyoops.ppm.protocol.array
 import dev.ohmyoops.ppm.protocol.get
 import dev.ohmyoops.ppm.state.claudeCardView
 import dev.ohmyoops.ppm.state.codexPlanLabel
+import dev.ohmyoops.ppm.state.antigravityBucketRows
 import dev.ohmyoops.ppm.state.currentAntigravityUsage
 import dev.ohmyoops.ppm.state.formatResetTime
 import dev.ohmyoops.ppm.state.settings.AntigravityLoginFlow
@@ -262,8 +263,6 @@ fun PhoneAccountsPage(
             val agUsageMap = runCatching { client.antigravityUsages() }.getOrDefault(emptyMap())
             antigravityCards = agAccs.mapIndexed { idx, acc ->
                 val u = currentAntigravityUsage(agUsageMap[acc.id] ?: UsageInfo(), now)
-                val sPct = u.session?.let { usagePercent(it.utilization) } ?: 0
-                val wPct = u.weekly?.let { usagePercent(it.utilization) } ?: 0
                 val emailStr = acc.email.orEmpty()
                 PhoneAccountCardData(
                     id = acc.id,
@@ -274,10 +273,10 @@ fun PhoneAccountsPage(
                     status = acc.status,
                     isActive = idx == 0 && acc.status == "active",
                     needsSignIn = acc.status == "expired" || acc.status == "error",
-                    meters = listOf(
-                        PhoneUsageMeterItem("Claude Pool", sPct, formatResetTime(u.session, now)),
-                        PhoneUsageMeterItem("Gemini Pro", wPct, formatResetTime(u.weekly, now)),
-                    ),
+                    // Each quota group's week, then its five hours, as the Antigravity app lays them out.
+                    meters = antigravityBucketRows(u, showUnread = true).map { (label, b) ->
+                        PhoneUsageMeterItem(label, b?.let { usagePercent(it.utilization) }, b?.let { formatResetTime(it, now) })
+                    },
                 )
             }
         } catch (e: CancellationException) {

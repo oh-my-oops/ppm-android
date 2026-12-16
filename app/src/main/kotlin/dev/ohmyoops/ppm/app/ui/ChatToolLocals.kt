@@ -6,6 +6,9 @@ import dev.ohmyoops.ppm.app.AppModel
 import dev.ohmyoops.ppm.app.ChatTab
 import dev.ohmyoops.ppm.app.ErrorToastMessage
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import dev.ohmyoops.ppm.chat.LocalAnswerListen
 import dev.ohmyoops.ppm.chat.LocalCompactToolRows
 import dev.ohmyoops.ppm.chat.LocalOpenToolOutput
 import dev.ohmyoops.ppm.chat.LocalSelectionQuote
@@ -28,7 +31,19 @@ internal fun chatToolLocals(model: AppModel, tab: ChatTab, chat: ChatController,
     LocalShellBackground provides if (tab.providerId == "claude" && state.connected) chat::backgroundTool else null,
     LocalOpenToolOutput provides { title: String, text: String -> openToolOutput(model, tab.project, title, text) },
     LocalSelectionQuote provides selectionQuote(model, tab, state),
+    LocalAnswerListen provides answerListen(model, tab, state),
 )
+
+/** Listen under each answer (ppm/156): who reads is read again whenever Settings or the host's status changes. */
+@Composable
+private fun answerListen(model: AppModel, tab: ChatTab, state: ChatState): dev.ohmyoops.ppm.state.AnswerListen? {
+    val voice = model.voiceReplies
+    val api = model.api
+    LaunchedEffect(voice, api, model.events) { voice.ensure() }
+    val sessionId = tab.session?.id ?: state.sessionId
+    val mode = voice.mode()
+    return remember(voice, sessionId, tab.project, mode) { voice.listenFor(sessionId, tab.project) }
+}
 
 /**
  * Quote and Ask on the side over text selected in a message (ppm/152): Quote is a Reply carrying only

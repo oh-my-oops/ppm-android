@@ -37,6 +37,10 @@
         <intent>
             <action android:name="android.speech.RecognitionService" />
         </intent>
+        <!-- The text-to-speech engines Listen reads answers with (ppm/156). -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
         <!-- UnifiedPush distributors (ntfy, NextPush, etc.) discovered on Android 11+. -->
         <intent>
             <action android:name="org.unifiedpush.android.distributor.REGISTER" />

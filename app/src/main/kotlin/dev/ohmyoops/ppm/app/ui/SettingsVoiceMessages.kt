@@ -184,7 +184,7 @@ internal fun VoiceMessageSettings(model: AppModel, onEnabledChange: (Boolean) ->
 
 /** A group's small capitals title over its card, or over [content] as it is when [bare]. */
 @Composable
-private fun VoiceGroup(title: String, bare: Boolean = false, trailing: (@Composable () -> Unit)? = null, content: @Composable () -> Unit) {
+internal fun VoiceGroup(title: String, bare: Boolean = false, trailing: (@Composable () -> Unit)? = null, content: @Composable () -> Unit) {
     val tokens = LocalPpmTokens.current
     Column {
         Row(Modifier.padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -200,14 +200,14 @@ private fun VoiceGroup(title: String, bare: Boolean = false, trailing: (@Composa
 
 /** `divide-y divide-border-soft rounded-xl border border-border bg-panel`. */
 @Composable
-private fun VoiceCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+internal fun VoiceCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val tokens = LocalPpmTokens.current
     val shape = RoundedCornerShape(12.dp)
     Column(modifier.fillMaxWidth().clip(shape).background(tokens.panel.color).cssBorder(tokens.border.color, shape)) { content() }
 }
 
 @Composable
-private fun RowDivider() {
+internal fun RowDivider() {
     Box(Modifier.fillMaxWidth().height(1.dp).background(LocalPpmTokens.current.borderSoft.color))
 }
 
@@ -235,7 +235,7 @@ internal fun VoiceSwitchRow(label: String, note: String?, checked: Boolean, busy
 }
 
 @Composable
-private fun VoiceInfoRow(label: String, value: String? = null, note: String? = null) {
+internal fun VoiceInfoRow(label: String, value: String? = null, note: String? = null) {
     val tokens = LocalPpmTokens.current
     Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {

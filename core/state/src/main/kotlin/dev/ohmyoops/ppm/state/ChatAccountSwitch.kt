@@ -200,22 +200,33 @@ fun resolveFooterUsage(
     pickedAccountLabel: String? = null,
     switcherAccounts: List<SwitchAccount> = emptyList(),
     now: Long = System.currentTimeMillis(),
+    /** The model the chat runs on: an Antigravity chat's ring shows that model's quota group (ppm/66). */
+    model: String? = null,
 ): FooterUsageSummary {
     val providerName = if (providerId == "codex") "Codex" else "Claude"
     val currentId = pickedAccountId ?: usageInfo?.activeAccountId
     val usageMatches = pickedAccountId == null || pickedAccountId == usageInfo?.activeAccountId
     val listed = switcherAccounts.firstOrNull { it.id == currentId }
-    val fiveHourPct = if (usageMatches) usagePercentOrNull(usageInfo?.fiveHour) else listed?.fiveHourPct
-    val weekPct = if (usageMatches) usagePercentOrNull(usageInfo?.sevenDay) else listed?.weekPct
-    val fiveHourResetsAt = if (usageMatches) {
-        bucketResetsAt(usageInfo?.session, now) ?: usageInfo?.fiveHourResetsAt?.takeIf { isoMillis(it) != null }
-    } else {
-        listed?.fiveHourResetsAt
+    val agyRing = if (providerId == "antigravity" && usageInfo != null) antigravityRingBuckets(usageInfo, model, now) else null
+    val fiveHourPct = when {
+        agyRing != null -> usagePercentOrNull(agyRing.session?.utilization)
+        usageMatches -> usagePercentOrNull(usageInfo?.fiveHour)
+        else -> listed?.fiveHourPct
     }
-    val weekResetsAt = if (usageMatches) {
-        bucketResetsAt(usageInfo?.weekly, now) ?: usageInfo?.sevenDayResetsAt?.takeIf { isoMillis(it) != null }
-    } else {
-        listed?.weekResetsAt
+    val weekPct = when {
+        agyRing != null -> usagePercentOrNull(agyRing.weekly?.utilization)
+        usageMatches -> usagePercentOrNull(usageInfo?.sevenDay)
+        else -> listed?.weekPct
+    }
+    val fiveHourResetsAt = when {
+        agyRing != null -> bucketResetsAt(agyRing.session, now)
+        usageMatches -> bucketResetsAt(usageInfo?.session, now) ?: usageInfo?.fiveHourResetsAt?.takeIf { isoMillis(it) != null }
+        else -> listed?.fiveHourResetsAt
+    }
+    val weekResetsAt = when {
+        agyRing != null -> bucketResetsAt(agyRing.weekly, now)
+        usageMatches -> bucketResetsAt(usageInfo?.weekly, now) ?: usageInfo?.sevenDayResetsAt?.takeIf { isoMillis(it) != null }
+        else -> listed?.weekResetsAt
     }
     val hasUsage = fiveHourPct != null || weekPct != null
     val accountLabel = pickedAccountLabel
@@ -230,6 +241,7 @@ fun resolveFooterUsage(
     }
     val ringTitle = listOfNotNull(
         accountLabel?.takeIf(String::isNotEmpty),
+        agyRing?.group,
         windowTitle("5h", fiveHourPct, fiveHourResetsAt),
         windowTitle("Week", weekPct, weekResetsAt),
     ).joinToString(" · ")

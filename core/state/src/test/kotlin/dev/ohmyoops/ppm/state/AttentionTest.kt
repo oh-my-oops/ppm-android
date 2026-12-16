@@ -60,6 +60,17 @@ class AttentionTest {
     }
 
     @Test
+    fun `a message sent here is heard with its content, a blank one is not`() = runBlocking {
+        val chat = ChatController(ApiClient("http://127.0.0.1:9".toHttpUrl(), ""), "p", SessionInfo(id = "s", providerId = "mock", title = ""), this)
+        val sent = mutableListOf<String>()
+        chat.onSent = { sent += it }
+        chat.send("  read this  ")
+        chat.send("  ")
+        assertEquals(listOf("read this"), sent)
+        chat.stop()
+    }
+
+    @Test
     fun `the toast names a question, a database change or the tool, and the project or the session`() {
         fun notice(tool: String, input: String = "{}", project: String = "app") =
             AttentionNotice.of(ApprovalRequest("r", tool, json(input)), project, "0123456789abcdef")

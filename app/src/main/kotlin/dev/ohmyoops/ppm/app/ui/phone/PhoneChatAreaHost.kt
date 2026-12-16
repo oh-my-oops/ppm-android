@@ -211,8 +211,8 @@ internal fun PhoneChatContent(
     val switcher = rememberSwitchAccounts(model, providerId, enabled = showAccountSheet && !isAntigravity)
     val pickedAccountId = chatTab?.servingAccount?.id ?: chatTab?.claimedAccountId
     val pickedAccountLabel = chatTab?.servingAccount?.label ?: chatTab?.claimedAccountLabel
-    val usageSummary = remember(providerId, usageInfo, pickedAccountId, pickedAccountLabel, switcher.accounts) {
-        resolveFooterUsage(providerId, usageInfo, pickedAccountId, pickedAccountLabel, if (isAntigravity) emptyList() else switcher.accounts)
+    val usageSummary = remember(providerId, usageInfo, pickedAccountId, pickedAccountLabel, switcher.accounts, stateModel) {
+        resolveFooterUsage(providerId, usageInfo, pickedAccountId, pickedAccountLabel, if (isAntigravity) emptyList() else switcher.accounts, model = stateModel)
     }
     val accountName = usageSummary.accountLabel ?: "Default account"
 

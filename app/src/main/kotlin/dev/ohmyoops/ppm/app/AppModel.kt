@@ -238,6 +238,9 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
     private var initialProject = initialProject
     private val prefs = PrefsStore(context)
     private val terminalClipboard = context.applicationContext.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+
+    /** Listen and Auto-listen (ppm/156). */
+    val voiceReplies = VoiceReplies(context, this)
     private val terminals = mutableMapOf<String, dev.ohmyoops.ppm.terminal.NativeTerminal>()
     private var knownTerminalIds = emptySet<String>()
     private val documents = mutableMapOf<String, dev.ohmyoops.ppm.state.files.FileDocumentController>()
@@ -973,6 +976,9 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
 
     /** The chat behind each chat tab in memory, by tab id; a tab whose chat has not started has none. */
     private val chats = mutableStateMapOf<String, ChatTab>()
+
+    /** Every chat tab open on this device. */
+    internal fun chatTabs(): Collection<ChatTab> = chats.values
 
     /** The review behind each session-review tab in memory, by tab id. */
     private val reviews = mutableStateMapOf<String, ReviewTab>()
@@ -3573,6 +3579,8 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
                 chat.tabsAnswerer = { request -> answerTabsRequest(chat, request) }
                 if (tab.type == "assistant") assistant.wire(chat)
                 chat.onAttention = { attention -> chatAttention(chat, attention) }
+                chat.onSent = { content -> voiceReplies.sent(chat.controller?.sessionId ?: chat.session?.id, content) }
+                chat.onTurnDone = { ok -> voiceReplies.turnDone(chat, ok) }
                 chat.onBackgroundRefused = { error ->
                     toast(ErrorToastMessage("Couldn't run the command in the background", description = error))
                 }
@@ -5271,6 +5279,10 @@ class ChatTab(val tabId: String, session: SessionInfo?, val project: String, pro
     /** Hears what may need the user while this chat is not in front (set by the model). */
     var onAttention: ((ChatAttention) -> Unit)? = null
 
+    /** Read aloud (ppm/156): a message this tab sent, and how its turn ended; see [ChatController.onSent]. */
+    var onSent: ((String) -> Unit)? = null
+    var onTurnDone: ((Boolean) -> Unit)? = null
+
     /** "Run in background" was refused by the chat's CLI: the app says so in a toast. */
     var onBackgroundRefused: ((String?) -> Unit)? = null
 
@@ -5905,6 +5917,8 @@ class ChatTab(val tabId: String, session: SessionInfo?, val project: String, pro
             it.assistantUi = assistantUi
             it.uiSummary = uiSummary
             it.onAttention = onAttention
+            it.onSent = onSent
+            it.onTurnDone = onTurnDone
             it.defaultsFor = defaultsFor
             it.onPermissionModeChanged = ::adoptModeChangedElsewhere
             it.onBackgroundRefused = { error -> onBackgroundRefused?.invoke(error) }
@@ -5960,6 +5974,8 @@ class ChatTab(val tabId: String, session: SessionInfo?, val project: String, pro
             it.assistantUi = assistantUi
             it.uiSummary = uiSummary
             it.onAttention = onAttention
+            it.onSent = onSent
+            it.onTurnDone = onTurnDone
             it.defaultsFor = defaultsFor
             it.onPermissionModeChanged = ::adoptModeChangedElsewhere
             it.onBackgroundRefused = { error -> onBackgroundRefused?.invoke(error) }

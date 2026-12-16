@@ -149,6 +149,8 @@ sealed interface ChatEvent {
         val parent: String? = null,
         /** How full the context window was at the turn's last API call (Claude), 0–100; the footer's context meter. */
         val contextWindowPct: Int? = null,
+        /** The provider's result kind; anything but `success` (`error_max_turns`…) is a turn that did not end as it should. */
+        val resultSubtype: String? = null,
     ) : ChatEvent
 
     /** The provider moved the turn to another account: a rate limit, a usage cap or a failed sign-in. */
@@ -224,7 +226,7 @@ sealed interface ChatEvent {
                 "tool_result" -> ToolResult(ToolOutcome.from(json), json["toolUseId"].string, parent)
                 "approval_request" -> ApprovalRequest.from(json)?.let(::Approval) ?: Other(type)
                 "error" -> Error(json["message"].string ?: "Unknown error", parent)
-                "done" -> Done(json["lastMessageUuid"].string, TurnUsage.from(json["usage"]), parent, json["contextWindowPct"].double?.let { Math.round(it).toInt() })
+                "done" -> Done(json["lastMessageUuid"].string, TurnUsage.from(json["usage"]), parent, json["contextWindowPct"].double?.let { Math.round(it).toInt() }, json["resultSubtype"].string)
                 "auto_approved" -> json["label"].string?.takeIf { it.isNotEmpty() }
                     ?.let {
                         AutoApproved(

@@ -602,7 +602,26 @@ data class UsageSnapshotPoint(
     val timestamp: Long = 0L,
     val fiveHour: Double,
     val sevenDay: Double,
+    /**
+     * The per-model weekly limits the row holds (ppm/169: Claude's "Fable"), by model name, 0–1, in
+     * the order the provider listed them. Read from the row's `extra_json`; empty on older rows.
+     */
+    val scoped: List<Pair<String, Double>> = emptyList(),
 )
+
+/** `extra_json`'s `scoped` list (`deserializeUsageExtra`): malformed JSON reads as nothing. */
+internal fun usageExtraScoped(extraJson: String?): List<Pair<String, Double>> {
+    if (extraJson.isNullOrBlank()) return emptyList()
+    val extra = dev.ohmyoops.ppm.protocol.WireJson.parseOrNull(extraJson) ?: return emptyList()
+    return extra["scoped"].array.orEmpty().mapNotNull { b ->
+        val label = b["label"].string?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        label to (b["utilization"].double ?: return@mapNotNull null)
+    }
+}
+
+/** Every model named in the history, in the order first seen (`scopedLabels`). */
+fun usageHistoryModels(points: List<UsageSnapshotPoint>): List<String> =
+    points.flatMap { p -> p.scoped.map { it.first } }.distinct()
 
 private fun parseRecordedAtEpochMs(raw: String): Long? {
     val trimmed = raw.trim()
@@ -629,7 +648,7 @@ fun parseUsageHistory(json: JsonElement?): List<UsageSnapshotPoint> =
         val ts = parseRecordedAtEpochMs(recordedAt) ?: row["timestamp"].long ?: row["created_at"].long ?: 0L
         val fh = row["five_hour_util"].double ?: row["five_hour"].double ?: row["fiveHour"].double ?: 0.0
         val sd = row["weekly_util"].double ?: row["seven_day"].double ?: row["sevenDay"].double ?: 0.0
-        UsageSnapshotPoint(recordedAt = recordedAt, timestamp = ts, fiveHour = fh, sevenDay = sd)
+        UsageSnapshotPoint(recordedAt = recordedAt, timestamp = ts, fiveHour = fh, sevenDay = sd, scoped = usageExtraScoped(row["extra_json"].string))
     }
 
 /**

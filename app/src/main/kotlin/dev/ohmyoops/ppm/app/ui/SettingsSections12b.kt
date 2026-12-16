@@ -117,6 +117,7 @@ import dev.ohmyoops.ppm.protocol.get
 import dev.ohmyoops.ppm.protocol.int
 import dev.ohmyoops.ppm.protocol.string
 import dev.ohmyoops.ppm.state.codexPlanLabel
+import dev.ohmyoops.ppm.state.antigravityBucketRows
 import dev.ohmyoops.ppm.state.currentAntigravityUsage
 import dev.ohmyoops.ppm.state.dailyGuardState
 import dev.ohmyoops.ppm.state.formatLastUpdated
@@ -1052,8 +1053,10 @@ private fun ClaudeAccountsPane(model: AppModel, focus: AccountFocusRequest? = nu
                     for (pt in historyPoints.takeLast(12)) {
                         val sPct = "${(pt.fiveHour * 100).toInt()}%"
                         val wPct = "${(pt.sevenDay * 100).toInt()}%"
+                        // Each model with a weekly cap of its own (ppm/169), as the provider names it.
+                        val models = pt.scoped.joinToString("") { (label, u) -> " · $label: ${(u * 100).toInt()}%" }
                         BasicText(
-                            "${pt.recordedAt} · 5h: $sPct · 7d: $wPct",
+                            "${pt.recordedAt} · 5h: $sPct · 7d: $wPct$models",
                             style = ppmText(11f, kind = FontKind.MONO).copy(color = tokens.text2.color),
                         )
                     }
@@ -2000,7 +2003,6 @@ internal fun AntigravityAccountsContent(
 
         for (account in accounts) {
             val u = currentAntigravityUsage(usages[account.id] ?: UsageInfo(), now)
-            val unread = u.session == null && u.weekly == null && u.weeklyScoped.isEmpty()
             val cardShape = RoundedCornerShape(10.dp)
             val badgeShape = RoundedCornerShape(999.dp)
             val disabled = account.status == "disabled"
@@ -2097,25 +2099,12 @@ internal fun AntigravityAccountsContent(
                 }
 
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (unread || u.session != null) {
+                    // As the Antigravity app lays them out: each group's week, then its five hours.
+                    for ((label, b) in antigravityBucketRows(u, showUnread = true)) {
                         AccountUsageBar(
-                            label = "Gemini · 5-Hour Session",
-                            pct = u.fiveHour?.let(::usagePercent),
-                            reset = formatResetTime(u.session, now),
-                        )
-                    }
-                    if (unread || u.weekly != null) {
-                        AccountUsageBar(
-                            label = "Gemini · Weekly",
-                            pct = u.sevenDay?.let(::usagePercent),
-                            reset = formatResetTime(u.weekly, now),
-                        )
-                    }
-                    for (b in u.weeklyScoped) {
-                        AccountUsageBar(
-                            label = b.label.orEmpty(),
-                            pct = usagePercent(b.utilization),
-                            reset = formatResetTime(b, now),
+                            label = label,
+                            pct = b?.let { usagePercent(it.utilization) },
+                            reset = b?.let { formatResetTime(it, now) },
                         )
                     }
                 }

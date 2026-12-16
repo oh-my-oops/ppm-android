@@ -157,6 +157,8 @@ internal fun VoiceSection(model: AppModel) {
     Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
         VoiceMessageSettings(model) { voiceMessagesOn = it }
 
+        VoiceReplySettings(model)
+
         if (!voiceMessagesOn) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             SectionHeading("Speech to text", "What the mic button in the chat box uses. This device only.")
             ColumnOrRow(wide) { grow, _ ->

@@ -56,6 +56,8 @@ class AntigravityUiTest {
         val sample = UsageInfo(
             fiveHour = 0.42,
             sevenDay = 0.15,
+            session = LimitBucket(0.42, "", null, null, 5.0),
+            weekly = LimitBucket(0.15, "", null, null, 168.0),
             activeAccountId = "acc-1",
             activeAccountLabel = "work@example.com · Pro",
         )
@@ -93,6 +95,8 @@ class AntigravityUiTest {
                             usageInfo = UsageInfo(
                                 fiveHour = 0.42,
                                 sevenDay = 0.15,
+                                session = LimitBucket(0.42, "", null, null, 5.0),
+                                weekly = LimitBucket(0.15, "", null, null, 168.0),
                                 activeAccountId = "acc-1",
                                 activeAccountLabel = "work@example.com · Pro",
                             ),
@@ -107,7 +111,7 @@ class AntigravityUiTest {
             }
         }
 
-        composeRule.onNodeWithContentDescription("Usage: work@example.com · Pro · 5h 42% · Week 15%").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Usage: work@example.com · Pro · Gemini models · 5h 42% · Week 15%").assertIsDisplayed()
         composeRule.onNodeWithText("5h", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithText("42%", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithText("Wk", useUnmergedTree = true).assertIsDisplayed()
