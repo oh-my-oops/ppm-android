@@ -72,6 +72,14 @@ enum class PhoneSettingsSection(
         group = PhoneSettingsGroup.AI,
         category = SettingsCategory.Journal,
     ),
+    Overnight(
+        id = SettingsCategory.Overnight.id,
+        title = SettingsCategory.Overnight.label,
+        subtitle = SettingsCategory.Overnight.subtitle,
+        icon = SettingsCategory.Overnight.icon,
+        group = PhoneSettingsGroup.AI,
+        category = SettingsCategory.Overnight,
+    ),
     Tools(
         id = "tools",
         title = "Tools",

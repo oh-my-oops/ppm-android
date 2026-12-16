@@ -299,6 +299,8 @@ data class CardPayload(
     val daily: DailyLessonsData? = null,
     /** The morning digest: lessons waiting in Learning. */
     val learningWaiting: Int = 0,
+    /** An Overnight card (ppm/162): its night, and on a report how the night went. */
+    val overnight: CardOvernight? = null,
 ) {
     companion object {
         private fun strings(json: JsonElement?) = json.array.orEmpty().mapNotNull { it.string }
@@ -399,6 +401,7 @@ data class CardPayload(
                 retire = RetireCardData.from(json["retire"]),
                 daily = DailyLessonsData.from(json["daily"]),
                 learningWaiting = json["learning"]["waiting"].int ?: 0,
+                overnight = CardOvernight.from(json["overnight"]),
             )
         }
     }

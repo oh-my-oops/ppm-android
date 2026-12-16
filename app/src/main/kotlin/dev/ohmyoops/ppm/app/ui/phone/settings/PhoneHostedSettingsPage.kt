@@ -72,6 +72,7 @@ internal fun PhoneHostedSectionContent(model: AppModel, category: SettingsCatego
         SettingsCategory.Ai -> AiProviderSettingsSection(model)
         SettingsCategory.Tools -> ToolsSettingsSection(model)
         SettingsCategory.Journal -> dev.ohmyoops.ppm.app.ui.journal.JournalSettingsSection(model)
+        SettingsCategory.Overnight -> dev.ohmyoops.ppm.app.ui.settings.overnight.OvernightSettingsSection(model)
         SettingsCategory.Mcp -> McpSettingsSection(model)
         SettingsCategory.AiResources -> AiResourcesSettingsSection(model)
         SettingsCategory.Assistant -> AssistantSettingsSection(model)

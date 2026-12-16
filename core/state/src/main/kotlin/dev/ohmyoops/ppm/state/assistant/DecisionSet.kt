@@ -66,9 +66,15 @@ fun escapeHiddenCharacters(text: String): String = buildString {
  * Whether an answer pressed or written here can go anywhere: every OK, choice and reply goes to the
  * card's manager chat, and the server refuses all three ("This card has no manager chat") on a card
  * that names none, such as the handed-off work checker's in a project without a manager chat
- * (ppm/121). The server may still say `okOffered` on such a card.
+ * (ppm/121). The server may still say `okOffered` on such a card. An Overnight card PPM asks itself
+ * (ppm/162: the evening card, a level change) has no manager chat either, but its choices can be
+ * pressed; it takes no words.
  */
-fun cardTakesAnswersHere(card: AssistantCard): Boolean = card.sessionId != null
+fun cardTakesAnswersHere(card: AssistantCard): Boolean = card.sessionId != null || isOvernightCard(card)
+
+/** `isOvernightCard`: PPM's own Overnight question, with choices and no chat behind it. */
+fun isOvernightCard(card: AssistantCard): Boolean =
+    card.sessionId == null && card.payload.overnight != null && card.payload.options.isNotEmpty()
 
 /** What a card that cannot take an answer says instead of its buttons. */
 const val NO_MANAGER_CHAT_NOTE = "This project has no manager chat, so no answer can be sent from this card. Dismiss it once you have read it."

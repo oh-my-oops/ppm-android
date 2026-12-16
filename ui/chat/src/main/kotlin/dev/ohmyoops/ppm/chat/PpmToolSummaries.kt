@@ -672,6 +672,19 @@ private fun memoryWait(ctx: PpmToolContext): PpmToolSummary {
     }
 }
 
+/**
+ * `overnight_propose` (ppm/162): the manager's plan for tonight's Overnight run — how many items, the
+ * first titles — and, when PPM refused it, PPM's reason.
+ */
+private fun overnightPropose(ctx: PpmToolContext): PpmToolSummary {
+    val items = (ctx.args["items"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+    val titles = items.mapNotNull { str(it["title"]) }
+    val what = if (items.isEmpty()) "nothing tonight" else joinParts(plural(items.size.toLong(), "item"), oneLine(titles.take(2).joinToString(", "), 90))
+    val answer = ctx.text.trim().takeIf { it.isNotEmpty() }
+    if (ctx.isError) return PpmToolSummary("Overnight plan refused", joinParts(what, answer?.let { oneLine(it, 120) }))
+    return PpmToolSummary(labelFor(ctx, "Plan tonight's Overnight", "Planned tonight's Overnight"), what)
+}
+
 internal fun sessionToolSummary(ctx: PpmToolContext): PpmToolSummary? = when (ctx.tool) {
     "search_sessions" -> searchSessions(ctx)
     "list_session_turns" -> listTurns(ctx)
@@ -682,5 +695,6 @@ internal fun sessionToolSummary(ctx: PpmToolContext): PpmToolSummary? = when (ct
     "session_set_mode" -> setMode(ctx)
     "memory_wait" -> memoryWait(ctx)
     "open_for_user" -> openForUser(ctx)
+    "overnight_propose" -> overnightPropose(ctx)
     else -> if (ctx.tool.startsWith("session_schedule_")) schedule(ctx) else null
 }

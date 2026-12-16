@@ -51,7 +51,7 @@ class PhoneSettingsTest {
     fun `phone settings route model gives every settings category a full page`() {
         assertEquals(
             listOf(
-                "Accounts", "AI Provider", "Memory", "Journal", "Tools", "MCP Servers", "AI Resources", "PPM Assistant", "Vault", "Approvals", "Design",
+                "Accounts", "AI Provider", "Memory", "Journal", "Overnight", "Tools", "MCP Servers", "AI Resources", "PPM Assistant", "Vault", "Approvals", "Design",
                 "Notifications", "Theme", "Voice Input", "Keyboard Shortcuts", "Servers", "Schedules", "Storage", "About",
                 "Remote Access", "Cloud & Share", "API Proxy", "Extensions", "Jira", "File Filters", "Language Servers",
                 "Database Drivers", "Remote Desktop", "Web Browser",
@@ -298,7 +298,8 @@ class PhoneSettingsTest {
         composeRule.onNodeWithText("Detail pane for General").assertIsDisplayed()
 
         // Selecting another category in the left list updates the detail pane beside it
-        composeRule.onNodeWithTag("tablet-settings-category-accounts").performClick()
+        // One more category (Overnight) puts Accounts under the fold at 800 dp.
+        composeRule.onNodeWithTag("tablet-settings-category-accounts").performScrollTo().performClick()
         assertEquals(SettingsCategory.Accounts, activeCategory)
         composeRule.onNodeWithTag("tablet-settings-detail-accounts").assertIsDisplayed()
         composeRule.onNodeWithText("Detail pane for Accounts").assertIsDisplayed()

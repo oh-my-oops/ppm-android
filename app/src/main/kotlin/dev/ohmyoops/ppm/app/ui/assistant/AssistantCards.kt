@@ -88,6 +88,8 @@ import dev.ohmyoops.ppm.state.assistant.latestRoundAnswered
 import dev.ohmyoops.ppm.state.assistant.isAnsweredDecision
 import dev.ohmyoops.ppm.state.assistant.NO_MANAGER_CHAT_NOTE
 import dev.ohmyoops.ppm.state.assistant.cardTakesAnswersHere
+import dev.ohmyoops.ppm.state.assistant.isOvernightCard
+import dev.ohmyoops.ppm.state.overnightOutcomeLook
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -464,7 +466,8 @@ fun DecisionCardView(model: AppModel, card: AssistantCard) {
             if (pressable && options.isEmpty()) {
                 CardButton(if (draft != null) "OK, send" else "OK", { action.run { store?.ok(card) } }, icon = ProductIcon.Check, variant = CardButtonVariant.PRIMARY, enabled = !action.busy)
             }
-            CardButton("Reply", { (host?.replyTo ?: { c -> store?.replyTo(c) })(card) }, icon = ProductIcon.Undo2, enabled = card.sessionId != null)
+            // An Overnight card takes no words: there is no chat to send them to.
+            if (!isOvernightCard(card)) CardButton("Reply", { (host?.replyTo ?: { c -> store?.replyTo(c) })(card) }, icon = ProductIcon.Undo2, enabled = card.sessionId != null)
         },
         secondary = {
             if (host?.inManagerChat != true) CardButton("Open chat", { model.openCardChat(card) }, icon = ProductIcon.ExternalLink, variant = CardButtonVariant.GHOST, secondary = true, enabled = card.sessionId != null)
@@ -714,10 +717,9 @@ fun QuestionMirrorCardView(model: AppModel, card: AssistantCard) {
 fun OutcomeCardView(model: AppModel, card: AssistantCard) {
     val action = rememberCardAction()
     val store = model.assistant.store
-    val failed = card.kind == "failed"
     CardShell(
         model, card,
-        if (failed) CardLook("Failed", ProductIcon.XCircle, CardTone.FAIL) else CardLook("Done", ProductIcon.CircleCheckIcon, CardTone.OK),
+        outcomeLook(card),
         error = action.error,
         actions = { CardButton("Open chat", { model.openCardChat(card) }, icon = ProductIcon.ExternalLink, enabled = card.sessionId != null) },
         secondary = { CardButton("Dismiss", { action.run { store?.dismiss(card) } }, icon = ProductIcon.X, variant = CardButtonVariant.GHOST, secondary = true, enabled = !action.busy) },
@@ -734,7 +736,20 @@ fun OutcomeCardView(model: AppModel, card: AssistantCard) {
         CardImages(model, card.payload.images)
         CardFiles(model, card.payload.files)
         if (card.payload.taskChangesMore > 0) Subtle("…and ${card.payload.taskChangesMore} more: see each task's History in PPM.")
-        if (card.payload.detected) Subtle("Seen by PPM: the manager chat has not reported on it.")
+        if (card.payload.overnight != null) Subtle("Written by PPM Overnight.")
+        else if (card.payload.detected) Subtle("Seen by PPM: the manager chat has not reported on it.")
+    }
+}
+
+/** The pill: an Overnight report follows how the night went, not the card's kind ("0 of 1 done" is not Done). */
+private fun outcomeLook(card: AssistantCard): CardLook {
+    if (card.kind == "failed") return CardLook("Failed", ProductIcon.XCircle, CardTone.FAIL)
+    val (label, tone) = overnightOutcomeLook(card.payload.overnight?.outcome)
+    return when (tone) {
+        "need" -> CardLook(label, ProductIcon.Clock, CardTone.NEED)
+        "info" -> CardLook(label, ProductIcon.TriangleAlert, CardTone.INFO)
+        "fail" -> CardLook(label, ProductIcon.TriangleAlert, CardTone.FAIL)
+        else -> CardLook(label, ProductIcon.CircleCheckIcon, CardTone.OK)
     }
 }
 

@@ -43,6 +43,20 @@ class DecisionSetTest {
     }
 
     @Test
+    fun `an Overnight card PPM asks itself offers its choices with no manager chat, and takes no words`() {
+        val night = CardPayload(options = listOf(CardOption("go", "Run tonight"), CardOption("skip", "Skip")), overnight = dev.ohmyoops.ppm.protocol.CardOvernight(nightId = "n1"))
+        val c = card("c", payload = night, sessionId = null)
+        assertTrue(isOvernightCard(c))
+        assertTrue(cardTakesAnswersHere(c))
+        assertEquals(listOf("Run tonight", "Skip"), decisionTiles(c).map { it.label })
+        assertTrue(answerIsReady(c, DecisionAnswer.Choose("go")))
+        assertTrue(!answerIsReady(c, DecisionAnswer.Reply("tonight please")))
+        // A report (no choices) and a manager's card are not PPM's own question.
+        assertTrue(!isOvernightCard(card("r", payload = CardPayload(overnight = dev.ohmyoops.ppm.protocol.CardOvernight(outcome = "done")), sessionId = null)))
+        assertTrue(!isOvernightCard(card("m", payload = night)))
+    }
+
+    @Test
     fun `a pick is for the card as it was, and a changed card loses it and is left out of Send all`() {
         val c = card("c", payload = draft)
         val picks = mapOf("c" to DecisionPick(DecisionAnswer.Ok("h1"), cardVersion(c)))
