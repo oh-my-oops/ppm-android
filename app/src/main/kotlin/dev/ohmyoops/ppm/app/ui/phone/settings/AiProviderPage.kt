@@ -167,12 +167,14 @@ fun PhoneAiProviderPage(
     // page is not re-created for it, so the provider tab and the scroll position stay where the person left them.
     val liveRevision = model.liveSync.revision(settingsSectionsShown(SettingsCategory.Ai))
     var firstReadDone by remember { mutableStateOf(false) }
+    // A tab tapped before the first read lands is the person's choice; the saved default must not take it back.
+    var providerPicked by remember { mutableStateOf(false) }
     LaunchedEffect(api, liveRevision) {
         val client = api ?: return@LaunchedEffect
         try {
             val loaded = client.aiSettings()
             settings = loaded
-            if (!firstReadDone || activeProvider !in loaded.providerTabs) activeProvider = loaded.defaultProvider.ifEmpty { "claude" }
+            if ((!firstReadDone && !providerPicked) || activeProvider !in loaded.providerTabs) activeProvider = loaded.defaultProvider.ifEmpty { "claude" }
             firstReadDone = true
             errorMsg = null
         } catch (e: CancellationException) {
@@ -257,7 +259,10 @@ fun PhoneAiProviderPage(
         PhoneAiProviderContent(
             providerTabs = providerTabs,
             activeProvider = activeProvider,
-            onSelectProvider = { activeProvider = it },
+            onSelectProvider = {
+                providerPicked = true
+                activeProvider = it
+            },
             modelValue = if (isSdk) {
                 currentConfig?.model ?: models.firstOrNull()?.value ?: ""
             } else {

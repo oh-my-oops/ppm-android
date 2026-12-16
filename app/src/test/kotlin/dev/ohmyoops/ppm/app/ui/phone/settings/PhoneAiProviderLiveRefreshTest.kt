@@ -33,6 +33,7 @@ import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -55,6 +56,8 @@ class PhoneAiProviderLiveRefreshTest {
     @Volatile private var codexModel = "gpt-6.3"
     @Volatile private var codexEffort = "high"
     @Volatile private var leftover = 60
+    /** How long the server holds the answer to `GET /api/settings/ai`: a slow first read. */
+    @Volatile private var settingsReadDelayMs = 0L
     private lateinit var model: AppModel
 
     private fun settingsJson() =
@@ -79,8 +82,16 @@ class PhoneAiProviderLiveRefreshTest {
                     }
                     path == "/api/settings/ai" -> {
                         reads.incrementAndGet()
+                        if (settingsReadDelayMs > 0) {
+                            return MockResponse.Builder().addHeader("Content-Type", "application/json")
+                                .bodyDelay(settingsReadDelayMs, TimeUnit.MILLISECONDS).body(settingsJson()).build()
+                        }
                         settingsJson()
                     }
+                    // Real answers: a page built on `{}` drops these two blocks once their reads fail, and a test that
+                    // had already measured the scroll then saw the page get shorter under it.
+                    path == "/api/settings/next-message-suggestions" -> """{"ok":true,"data":{"settings":{"enabled":false},"spentTodayUsd":0}}"""
+                    path == "/api/settings/next-step" -> """{"ok":true,"data":{"tool":false,"fallback":false,"daily_budget_usd":0.5,"spentTodayUsd":0}}"""
                     path.endsWith("/codex/models") ->
                         """{"ok":true,"data":[{"value":"gpt-6.3","label":"GPT-6.3"},{"value":"gpt-6.3-astra","label":"GPT-6.3-Astra"}]}"""
                     path.endsWith("/models") -> """{"ok":true,"data":[{"value":"m1","label":"Model One","isDefault":true}]}"""
@@ -137,7 +148,10 @@ class PhoneAiProviderLiveRefreshTest {
         }
         composeRule.waitUntil(5_000) { shown("phone-ai-provider-tab-codex") }
         composeRule.onNodeWithTag("phone-ai-provider-tab-codex").performClick()
-        composeRule.waitUntil(5_000) { onCodexTab() && shown("phone-ai-leftover-idle") }
+        // Everything below the fold has answered too, so the page is as long as it will be before it is scrolled.
+        composeRule.waitUntil(5_000) {
+            onCodexTab() && shown("phone-ai-leftover-idle") && shown("settings-next-message-suggestions") && shown("settings-next-step")
+        }
     }
 
     private fun assertStillOnCodexAt(scroll: Float, what: String) {
@@ -195,5 +209,22 @@ class PhoneAiProviderLiveRefreshTest {
             composeRule.onNodeWithTag("phone-ai-leftover-idle").fetchSemanticsNode()
                 .config.getOrElseNullable(SemanticsProperties.EditableText) { null }?.text == "120"
         }
+    }
+
+    @Test
+    fun `a provider tab tapped before the first read lands is not taken back by the saved default`() {
+        settingsReadDelayMs = 1_500
+        composeRule.setContent {
+            PpmThemeProvider(theme = BuiltInThemes.auroraDark, mobile = true) {
+                PhoneSettingsScreen(model = model, initialRoute = PhoneSettingsRoute.FullPage(PhoneSettingsSection.AiProvider))
+            }
+        }
+        composeRule.waitUntil(5_000) { shown("phone-ai-provider-tab-codex") }
+        composeRule.onNodeWithTag("phone-ai-provider-tab-codex").performClick()
+        // The read answers after the tap and names Claude the default.
+        composeRule.waitUntil(10_000) { shown("phone-ai-leftover-idle") }
+        Thread.sleep(300)
+        composeRule.waitForIdle()
+        assertTrue("the Codex tab was taken back", onCodexTab())
     }
 }
