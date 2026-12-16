@@ -104,4 +104,20 @@ class MediaControlsTest {
         assertEquals(3.999, mediaElapsedSeconds(3999, ended = true, duration = null), 0.0)
         assertEquals(0.0, mediaElapsedSeconds(0, ended = false, duration = null), 0.0)
     }
+
+    @Test fun `gear menu labels follow the web's speed and orientation values`() {
+        assertEquals("Normal", speedLabel(1f))
+        assertEquals(listOf("0.25x", "0.5x", "0.75x", "Normal", "1.25x", "1.5x", "2x", "3x"), mediaSpeeds.map(::speedLabel))
+        assertEquals("Normal", orientationLabel(VideoTransform()))
+        assertEquals("90° · Mirrored", orientationLabel(VideoTransform(rotation = 90, flipH = true)))
+        assertEquals("Upside down", orientationLabel(VideoTransform(flipV = true)))
+        assertEquals("270° · Flipped both", orientationLabel(VideoTransform(rotation = 270, flipH = true, flipV = true)))
+        assertEquals("180°", orientationLabel(VideoTransform(rotation = 180)))
+    }
+
+    @Test fun `Back leaves a sub-page for the list and the list closes the menu`() {
+        assertEquals(MediaMenuPage.Main, MediaMenuPage.Speed.back())
+        assertEquals(MediaMenuPage.Main, MediaMenuPage.Orientation.back())
+        assertNull(MediaMenuPage.Main.back())
+    }
 }

@@ -48,6 +48,7 @@ import kotlinx.coroutines.delay
  *
  * [smooth] asks for the smooth copy (Original / Smooth, `MediaPlaybackController.setSmooth`), and
  * [toolbar] is a bar drawn above the player from its state (the File Explorer's toggle), never in full screen.
+ * [onDownload], when given, is the gear menu's Download row.
  */
 @Composable
 fun MediaFilePlayer(
@@ -57,15 +58,16 @@ fun MediaFilePlayer(
     visible: Boolean = true,
     smooth: Boolean = false,
     toolbar: (@Composable (MediaPlaybackState) -> Unit)? = null,
+    onDownload: (() -> Unit)? = null,
     failure: @Composable (MediaFailure, onRetry: () -> Unit) -> Unit,
 ) {
-    key(api, source) { MediaOwner(api, source, modifier, visible, smooth, toolbar, failure) }
+    key(api, source) { MediaOwner(api, source, modifier, visible, smooth, toolbar, onDownload, failure) }
 }
 
 @Composable
 private fun MediaOwner(
     api: ApiClient, source: MediaSource, modifier: Modifier, visible: Boolean, smooth: Boolean,
-    toolbar: (@Composable (MediaPlaybackState) -> Unit)?,
+    toolbar: (@Composable (MediaPlaybackState) -> Unit)?, onDownload: (() -> Unit)?,
     failure: @Composable (MediaFailure, onRetry: () -> Unit) -> Unit,
 ) {
     val context = LocalContext.current.applicationContext
@@ -136,7 +138,7 @@ private fun MediaOwner(
     val content: @Composable (Modifier) -> Unit = { area ->
         MediaContent(source, native, state, area, video, speed, volume, transform, fullscreen, scrub,
             action, { volume = volume.slider(it) }, { speed = it }, { transform = it }, onScrub, onSeek,
-            { controller.retry() }, failure)
+            { controller.retry() }, onDownload, failure)
     }
     val area: @Composable (Modifier) -> Unit = { m ->
         Box(m) {
@@ -178,7 +180,7 @@ private fun MediaContent(
     source: MediaSource, native: NativeMediaPlayer, state: MediaPlaybackState, modifier: Modifier,
     video: Boolean, speed: Float, volume: MediaVolume, transform: VideoTransform, fullscreen: Boolean, scrub: Double?,
     onAction: (MediaAction) -> Unit, onVolume: (Float) -> Unit, onSpeed: (Float) -> Unit, onTransform: (VideoTransform) -> Unit,
-    onScrub: (Double) -> Unit, onSeek: () -> Unit, onRetry: () -> Unit,
+    onScrub: (Double) -> Unit, onSeek: () -> Unit, onRetry: () -> Unit, onDownload: (() -> Unit)?,
     failure: @Composable (MediaFailure, onRetry: () -> Unit) -> Unit,
 ) {
     val colors = LocalPpmTokens.current
@@ -234,7 +236,7 @@ private fun MediaContent(
             if (failed is MediaFailure.TranscodeStopped) failure(failed, onRetry)
         }
         MediaPlayerControls(state, scrub ?: state.positionSeconds, video, speed, volume, transform, fullscreen,
-            onAction, onVolume, onSpeed, onTransform, onScrub, onSeek)
+            onAction, onVolume, onSpeed, onTransform, onScrub, onSeek, onDownload)
     }
 }
 
