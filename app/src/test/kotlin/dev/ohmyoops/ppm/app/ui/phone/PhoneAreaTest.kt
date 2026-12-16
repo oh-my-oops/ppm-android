@@ -19,7 +19,7 @@ import org.junit.Test
 class PhoneAreaTest {
 
     @Test
-    fun `PhoneArea enum contains the closed set of 23 phone areas, Specs, Tasks, the Assistant, Jira, the browser and the tablet features included`() {
+    fun `PhoneArea enum contains the closed set of 23 phone areas, Specs, Tasks, the Assistant, Jira, the browser, Learning and the tablet features included`() {
         val expectedIds = setOf(
             "chat",
             "projects",
@@ -30,6 +30,7 @@ class PhoneAreaTest {
             "monitor",
             "logs",
             "schedules",
+            "learning",
             "ports",
             "cloud-share",
             "settings",
@@ -48,7 +49,7 @@ class PhoneAreaTest {
             "web-browser",
         )
         assertEquals(expectedIds, PhoneArea.entries.map { it.id }.toSet())
-        assertEquals(25, PhoneArea.entries.size)
+        assertEquals(26, PhoneArea.entries.size)
     }
 
     @Test
@@ -73,6 +74,7 @@ class PhoneAreaTest {
             "system-monitor" to PhoneArea.MONITOR,
             "logs" to PhoneArea.LOGS,
             "schedules" to PhoneArea.SCHEDULES,
+            "learning" to PhoneArea.LEARNING,
             "ports" to PhoneArea.PORT_FORWARDING,
             "web-preview" to PhoneArea.PORT_FORWARDING,
             "settings" to PhoneArea.SETTINGS,

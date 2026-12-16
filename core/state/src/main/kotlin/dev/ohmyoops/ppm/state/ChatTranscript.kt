@@ -106,6 +106,10 @@ class ChatTranscript(var providerId: String? = null) {
     var turnStop: TurnStop? = null
         private set
 
+    /** The last turn's grade when it was rough or failed (ppm/154): one quiet line under the chat while idle. */
+    var runOutcome: dev.ohmyoops.ppm.protocol.RunOutcome? = null
+        private set
+
     /**
      * The calls Smart's judge let run, by tool call id (`aiApprovedMarks`): from the greeting, which
      * reads them back from the session trace, and from live `auto_approved` events. Kept out of
@@ -287,6 +291,8 @@ class ChatTranscript(var providerId: String? = null) {
                 applyPhase(frame.phase, effects)
             }
             is ChatFrame.TurnStopped -> turnStop = frame.stop
+            // Graded after the turn's `done`, so a new turn may already run: it is about the turn before.
+            is ChatFrame.RunGraded -> if (!phase.isRunning) runOutcome = frame.outcome?.takeIf(::showsRunLine)
             is ChatFrame.MessageRejected -> {
                 // Without an id, the latest send of the same text and reply (`message_rejected` in use-chat.ts).
                 val id = frame.clientMessageId
@@ -388,6 +394,7 @@ class ChatTranscript(var providerId: String? = null) {
         val id = "local-user-$localCounter-$now"
         activity++
         turnStop = null
+        runOutcome = null
         clearOffers()
         unanswered.values.removeAll { now - it.sentAt >= 60_000 }
         unanswered[id] = Unanswered(content, replyTo, now, turnRefs.takeIf { it.isNotEmpty() })
@@ -553,9 +560,11 @@ class ChatTranscript(var providerId: String? = null) {
             activity++
             if (!wasRunning) turnFinalized = false
             turnStop = null
+            runOutcome = null
             clearOffers()
         } else {
             if (stop is Reported.Value) turnStop = stop.value
+            (state.runOutcome as? Reported.Value)?.let { runOutcome = it.value?.takeIf(::showsRunLine) }
             // The server sends the current offers only while idle; a greeting without the field leaves them alone.
             (state.suggestion as? Reported.Value)?.let { r ->
                 suggestion = r.value?.takeUnless { NextOffers.isStale(it.turnId, seenTurnIds) }
@@ -636,6 +645,7 @@ class ChatTranscript(var providerId: String? = null) {
         if (next.isRunning) {
             activity++
             turnStop = null
+            runOutcome = null
             clearOffers()
             if (!wasRunning) turnFinalized = false
             return

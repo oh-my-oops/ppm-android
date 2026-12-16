@@ -36,6 +36,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.ohmyoops.ppm.app.AppModel
+import dev.ohmyoops.ppm.app.learning
 import dev.ohmyoops.ppm.app.ChatTab
 import dev.ohmyoops.ppm.app.ErrorToastMessage
 import dev.ohmyoops.ppm.client.exportChatMarkdown
@@ -68,6 +69,8 @@ data class ChatMoreExtras(
     val org: dev.ohmyoops.ppm.app.ui.org.OrgChatMenu? = null,
     /** Find in chat (ppm/152): opens the transcript's find bar. */
     val onFind: (() -> Unit)? = null,
+    /** Learn from this turn (ppm/154): one review of the chat's newest graded turn. */
+    val onLearnFromTurn: (() -> Unit)? = null,
 ) {
     /**
      * [count] is the chat's bookmarks; [content] the drill-in, given Back, "jumped" (close the menu)
@@ -97,7 +100,11 @@ internal fun rememberChatMoreExtras(model: AppModel, tab: ChatTab): ChatMoreExtr
     val list = sessionId?.let { lists[SessionBookmarks.key(project, it)] }
     val export = rememberMarkdownExport(model)
     val org = dev.ohmyoops.ppm.app.ui.org.rememberChatOrgMenu(model, tab)
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val learning = model.learning
+    remember(learning) { learning.attachPrefs(dev.ohmyoops.ppm.app.PrefsStore(context)) }
     return ChatMoreExtras(
+        onLearnFromTurn = sessionId?.let { id -> { learning.askLearnFromTurn(id) } },
         org = org,
         onFind = { tab.findSignal++ },
         viewMode = model.chatPrefs.viewMode,

@@ -70,6 +70,18 @@ internal fun PhoneChatExtraRows(extras: ChatMoreExtras, onOpenBookmarks: () -> U
                 },
             )
         }
+        extras.onLearnFromTurn?.let { learn ->
+            SessionInfoActionRow(
+                icon = ProductIcon.Lightbulb,
+                label = "Learn from this turn",
+                showTopBorder = true,
+                testTag = "phone-more-learn-from-turn",
+                onClick = {
+                    onDismiss()
+                    learn()
+                },
+            )
+        }
         extras.org?.let { org ->
             val show = org.onShowAgent
             if (org.agentTitle != null && show != null) {

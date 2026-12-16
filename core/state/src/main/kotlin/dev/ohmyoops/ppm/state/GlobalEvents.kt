@@ -350,6 +350,14 @@ class GlobalEvents(
         return { deferredListeners -= listener }
     }
 
+    private val learnListeners = LinkedHashSet<() -> Unit>()
+
+    /** Something PPM learned or graded changed (`learn:*`, ppm/154): Learning and the lessons line read again. */
+    fun onLearnChanged(listener: () -> Unit): () -> Unit {
+        learnListeners += listener
+        return { learnListeners -= listener }
+    }
+
     fun onJournalEvent(listener: (type: String, frame: JsonElement) -> Unit): () -> Unit {
         journalListeners += listener
         return { journalListeners -= listener }
@@ -418,6 +426,7 @@ class GlobalEvents(
         frame["type"].string?.takeIf { it.startsWith("assistant:") }?.let { type -> assistantListeners.toList().forEach { it(type, frame) } }
         frame["type"].string?.takeIf { it.startsWith("jira:") }?.let { type -> jiraListeners.toList().forEach { it(type, frame) } }
         frame["type"].string?.takeIf { it.startsWith("journal:") }?.let { type -> journalListeners.toList().forEach { it(type, frame) } }
+        if (frame["type"].string?.startsWith("learn:") == true) learnListeners.toList().forEach { it() }
         frame["type"].string?.let { type ->
             val live = when {
                 type.startsWith("org:") -> false

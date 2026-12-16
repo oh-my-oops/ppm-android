@@ -292,6 +292,13 @@ data class CardPayload(
     val supersedes: List<CardRef> = emptyList(),
     val aboutTask: CardAboutTask? = null,
     val taskClosed: CardTaskClosed? = null,
+    /** A `lesson` card (ppm/154): the lesson it is about, and its proposal, retire check or day's list. */
+    val learnItem: String? = null,
+    val learn: LessonCardData? = null,
+    val retire: RetireCardData? = null,
+    val daily: DailyLessonsData? = null,
+    /** The morning digest: lessons waiting in Learning. */
+    val learningWaiting: Int = 0,
 ) {
     companion object {
         private fun strings(json: JsonElement?) = json.array.orEmpty().mapNotNull { it.string }
@@ -387,6 +394,11 @@ data class CardPayload(
                 },
                 aboutTask = json["aboutTask"]["taskId"].string?.let { CardAboutTask(it, json["aboutTask"]["ref"].string.orEmpty(), json["aboutTask"]["title"].string) },
                 taskClosed = json["taskClosed"].takeIf { it?.obj != null }?.let { CardTaskClosed(it["closedAs"].string, it["at"].long ?: 0) },
+                learnItem = json["learnItem"].string,
+                learn = LessonCardData.from(json["learn"]),
+                retire = RetireCardData.from(json["retire"]),
+                daily = DailyLessonsData.from(json["daily"]),
+                learningWaiting = json["learning"]["waiting"].int ?: 0,
             )
         }
     }

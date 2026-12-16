@@ -63,6 +63,8 @@ data class ChatState(
     val phase: SessionPhase = SessionPhase.IDLE,
     val pendingApproval: ApprovalRequest? = null,
     val turnStop: TurnStop? = null,
+    /** The last turn's grade when it was rough or failed and the chat is idle (`run-outcome-line.tsx`). */
+    val runOutcome: dev.ohmyoops.ppm.protocol.RunOutcome? = null,
     /** The calls Smart's judge let run, by tool call id: the "AI-approved" marks, kept across history reloads. */
     val aiApproved: Map<String, AiApprovedMark> = emptyMap(),
     /** What each running shell call of the live turn has printed, by call. */
@@ -817,6 +819,7 @@ class ChatController(
             phase = transcript.phase,
             pendingApproval = transcript.pendingApproval,
             turnStop = transcript.turnStop,
+            runOutcome = transcript.runOutcome,
             aiApproved = transcript.aiApproved,
             bashOutput = transcript.bashOutput,
             title = transcript.title,

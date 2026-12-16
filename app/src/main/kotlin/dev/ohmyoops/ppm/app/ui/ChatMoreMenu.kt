@@ -332,6 +332,14 @@ private fun ChatMoreExtraRows(extras: ChatMoreExtras, onOpenBookmarks: () -> Uni
             onClick = export,
         )
     }
+    extras.onLearnFromTurn?.let { learn ->
+        MoreMenuRow(
+            icon = { PpmIcon(ProductIcon.Lightbulb, 16.dp, tokens.text3.color) },
+            label = "Learn from this turn",
+            testTag = "more-learn-from-turn",
+            onClick = learn,
+        )
+    }
 }
 
 /** The chat's agent row ("Agent" beside its title, shows it on the chart) or "Turn into agent". */

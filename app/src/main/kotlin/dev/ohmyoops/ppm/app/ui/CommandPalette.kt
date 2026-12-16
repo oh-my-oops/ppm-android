@@ -92,6 +92,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import dev.ohmyoops.ppm.app.AppModel
+import dev.ohmyoops.ppm.app.learning
 import dev.ohmyoops.ppm.app.schedules
 import dev.ohmyoops.ppm.app.org
 import dev.ohmyoops.ppm.app.LocalRedesign
@@ -312,6 +313,7 @@ fun CommandPalette(model: AppModel, initialQuery: String, onDismiss: () -> Unit)
             add(action("Open File Explorer", ProductIcon.AppWindow, words = "open file explorer finder browse files folders disk drive window", run = run { model.openExplorer() }))
             add(action("System Monitor", ProductIcon.Cpu, words = "task manager activity monitor cpu memory ram disk network gpu processes services apps performance resources", run = run { model.openSystemMonitor() }))
             add(action("Schedules", ProductIcon.CalendarClock, words = "schedules cron reminders timers scheduled prompts runs bypass next run", run = run { model.schedules.open() }))
+            add(action("Learning", ProductIcon.Gauge, words = "learning scorecard runs rough failed clean corrections cost per task quality", run = run { model.learning.open() }))
             if (orgEnabled) {
                 add(action("Open Org Chart", ProductIcon.Users, words = "org chart agents team hierarchy reports superior department manager roles", run = run { model.org.open() }))
             }

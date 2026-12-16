@@ -72,6 +72,7 @@ internal fun PhoneWorkspaceAreaBody(
             tab = tab,
         )
         PhoneArea.SCHEDULES -> dev.ohmyoops.ppm.app.ui.schedules.SchedulesApp(model, phone = true)
+        PhoneArea.LEARNING -> dev.ohmyoops.ppm.app.ui.learning.LearningApp(model, phone = true)
         // An `org-rules` tab (a node's "View merged rules", a rules card, the manager rules dialog) shows the Rules screen.
         PhoneArea.ORG_CHART -> if (tab?.type == "org-rules") {
             dev.ohmyoops.ppm.app.ui.orgrules.OrgRulesTab(model, tab, phone = true)

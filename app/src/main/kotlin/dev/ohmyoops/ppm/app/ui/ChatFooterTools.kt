@@ -514,6 +514,12 @@ fun ChatFooterTools(
                                 export()
                             }
                         },
+                        onLearnFromTurn = e.onLearnFromTurn?.let { learn ->
+                            {
+                                close()
+                                learn()
+                            }
+                        },
                         org = e.org?.let { o ->
                             dev.ohmyoops.ppm.app.ui.org.OrgChatMenu(
                                 o.agentTitle,

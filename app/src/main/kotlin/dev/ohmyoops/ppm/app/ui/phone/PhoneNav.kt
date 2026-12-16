@@ -29,6 +29,9 @@ enum class PhoneArea(
     MONITOR("monitor", "Monitor", "system-monitor"),
     LOGS("logs", "Logs", "logs"),
     SCHEDULES("schedules", "Schedules", "schedules"),
+
+    /** How chats have gone and what PPM learned from them (ppm/154). */
+    LEARNING("learning", "Learning", "learning"),
     PORT_FORWARDING("ports", "Port forwarding", "ports"),
     CLOUD_AND_SHARE("cloud-share", "Cloud & Share", "cloud-share"),
     SETTINGS("settings", "Settings", "settings"),
@@ -91,6 +94,7 @@ enum class PhoneArea(
             "system-monitor", "monitor" -> MONITOR
             "logs" -> LOGS
             "schedules" -> SCHEDULES
+            "learning" -> LEARNING
             "ports", "port-forwarding", "web-preview" -> PORT_FORWARDING
             "tunnels", "cloud-share" -> CLOUD_AND_SHARE
             "settings" -> SETTINGS

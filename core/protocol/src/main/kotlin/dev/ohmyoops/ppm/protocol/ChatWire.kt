@@ -158,6 +158,8 @@ data class SessionStateFrame(
     val title: String? = null,
     val pendingApproval: Reported<ApprovalRequest> = Reported.NotReported,
     val turnStop: Reported<TurnStop> = Reported.NotReported,
+    /** How the last turn was graded (ppm/154), sent while idle; a greeting without it says nothing. */
+    val runOutcome: Reported<RunOutcome> = Reported.NotReported,
     val compacting: Boolean = false,
     /** The session's model and effort, its own or else its provider's default. */
     val model: String? = null,
@@ -226,6 +228,8 @@ sealed interface ChatFrame {
     data class PhaseChanged(val phase: SessionPhase, val elapsed: Int? = null) : ChatFrame
     data class Ping(val streamSeq: Int?) : ChatFrame
     data class TurnStopped(val stop: TurnStop?) : ChatFrame
+    /** `run_outcome`: the scorecard graded the turn that just ended (ppm/154). */
+    data class RunGraded(val outcome: RunOutcome?) : ChatFrame
     /** The server refused a message; [content] and [replyTo] are the message as it arrived. */
     data class MessageRejected(
         val clientMessageId: String?,
@@ -332,6 +336,7 @@ sealed interface ChatFrame {
                         pendingApproval = json["pendingApproval"]
                             ?.let { Reported.Value(ApprovalRequest.from(it)) } ?: Reported.NotReported,
                         turnStop = json["turnStop"]?.let { Reported.Value(TurnStop.from(it)) } ?: Reported.NotReported,
+                        runOutcome = json["runOutcome"]?.let { Reported.Value(RunOutcome.from(it)) } ?: Reported.NotReported,
                         compacting = json["compactStatus"].string == "compacting",
                         model = json["model"].string?.ifEmpty { null },
                         effort = json["effort"].string?.ifEmpty { null },
@@ -371,6 +376,7 @@ sealed interface ChatFrame {
                 "phase_changed" -> PhaseChanged(SessionPhase.fromWire(json["phase"].string), json["elapsed"].int)
                 "ping" -> Ping(seq)
                 "turn_stop" -> TurnStopped(TurnStop.from(json["stop"]))
+                "run_outcome" -> RunGraded(RunOutcome.from(json["outcome"]))
                 "message_rejected" -> MessageRejected(
                     clientMessageId = json["clientMessageId"].string,
                     message = json["message"].string ?: "Message could not be sent",

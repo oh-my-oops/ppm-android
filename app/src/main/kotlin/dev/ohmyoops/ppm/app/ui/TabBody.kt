@@ -56,6 +56,7 @@ fun TabBody(model: AppModel, tab: WorkspaceTab) {
         "system-monitor" -> dev.ohmyoops.ppm.app.ui.sysmon.SystemMonitorTabBody(model, tab)
         "logs" -> dev.ohmyoops.ppm.app.ui.logs.LogsTabBody(model, tab)
         "schedules" -> dev.ohmyoops.ppm.app.ui.schedules.SchedulesApp(model)
+        "learning" -> dev.ohmyoops.ppm.app.ui.learning.LearningApp(model)
         "org-chart" -> dev.ohmyoops.ppm.app.ui.org.OrgChartApp(model)
         "org-rules" -> dev.ohmyoops.ppm.app.ui.orgrules.OrgRulesTab(model, tab)
         "remote-desktop" -> dev.ohmyoops.ppm.app.ui.remotedesktop.RemoteDesktopTab(model, tab.id)
@@ -219,6 +220,7 @@ fun tabTypeIcon(type: String): ImageVector = when (type) {
     "web-preview" -> ProductIcon.Globe.vector
     "logs" -> ProductIcon.ScrollText.vector
     "schedules" -> ProductIcon.CalendarClock.vector
+    "learning" -> ProductIcon.Gauge.vector
     "org-chart" -> ProductIcon.Users.vector
     "org-rules" -> ProductIcon.ScrollText.vector
     "remote-desktop" -> ProductIcon.Monitor.vector

@@ -437,7 +437,10 @@ fun ChatPane(
                     val stop = state.turnStop
                     val showStopBar = stop != null && !state.isRunning
                     val showMcpBar = state.mcpNeedsAuth.any { it !in model.mcpSignInDismissed }
-                    val footerDirectlyAfterList = !showStopBar && !showMcpBar
+                    val learningLines = dev.ohmyoops.ppm.app.ui.learning.rememberChatLearning(
+                        model, currentSessionId, tab.project, idle = !state.isRunning, outcome = state.runOutcome, stop = stop,
+                    )
+                    val footerDirectlyAfterList = !showStopBar && !showMcpBar && !learningLines.shown
 
                     // `[data-chat-list] + [data-chat-footer]`: when nothing sits between the message list and
                     // the footer, the footer pulls up 12dp over the list's 12dp bottom fade band.
@@ -550,6 +553,8 @@ fun ChatPane(
                             onOpenRecoverySettings = { model.openSettings("ai") },
                         )
                         }
+                        // How the last turn went, and what PPM suggested or learned from this chat (ppm/154).
+                        dev.ohmyoops.ppm.app.ui.learning.ChatLearningLines(model, learningLines, tab.project)
                         // The next-step box under the last answer (ppm/155): a button sends its label, as Continue does.
                         NextOffers.nextStepToShow(
                             state.nextStep,

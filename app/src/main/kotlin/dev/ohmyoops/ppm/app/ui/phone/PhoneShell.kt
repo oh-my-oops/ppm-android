@@ -28,6 +28,7 @@ import dev.ohmyoops.ppm.app.tasks
 import dev.ohmyoops.ppm.app.openAssistant
 import dev.ohmyoops.ppm.app.org
 import dev.ohmyoops.ppm.app.orgRules
+import dev.ohmyoops.ppm.app.learning
 import dev.ohmyoops.ppm.app.ui.phone.notifications.NotificationsSheet
 import dev.ohmyoops.ppm.app.ui.phone.onboarding.PhoneOnboardingController
 import dev.ohmyoops.ppm.app.ui.phone.onboarding.PhoneOnboardingHost
@@ -127,6 +128,12 @@ fun PhoneShell(
     val rulesRequested = dev.ohmyoops.ppm.app.orgRulesRequestStamp(model)
     LaunchedEffect(rulesRequested) {
         if (rulesRequested != null && model.orgRules.takePhoneVisit()) nav.visitTab(dev.ohmyoops.ppm.app.AppOrgRules.TAB_ID)
+    }
+
+    // `openLearning()` from anywhere (a chat's Runs or Review): show the Learning area.
+    val learningRequested = model.learning.requestedAt
+    LaunchedEffect(learningRequested) {
+        if (model.learning.takePhoneVisit()) nav.visitTab(PhoneNav.areaTabId(PhoneArea.LEARNING))
     }
 
     val specsRequested = model.specs.showRequested
@@ -510,6 +517,17 @@ fun PhoneShell(
                     nav.closeDrawer()
                     handleDrawerSelection(model, PhoneArea.SCHEDULES.id, openTabs, nav)
                 },
+                // How chats have gone: clean, rough and failed runs, and the lessons (ppm/154).
+                DrawerToolTileItem(
+                    id = PhoneArea.LEARNING.id,
+                    title = PhoneArea.LEARNING.title,
+                    subtitle = "Runs",
+                    icon = ProductIcon.Gauge,
+                    onClick = {
+                        nav.closeDrawer()
+                        handleDrawerSelection(model, PhoneArea.LEARNING.id, openTabs, nav)
+                    },
+                ),
             ) + listOfNotNull(
                 // The agent team, one level at a time, while the chart is on.
                 dev.ohmyoops.ppm.app.ui.org.orgDrawerTile(model) {
@@ -757,6 +775,7 @@ internal fun phoneTabIconVector(type: String): ImageVector = when (type) {
     "system-monitor", "monitor" -> ProductIcon.Cpu.vector
     "logs" -> ProductIcon.ScrollText.vector
     "schedules" -> ProductIcon.CalendarClock.vector
+    "learning" -> ProductIcon.Gauge.vector
     "org-chart" -> ProductIcon.Users.vector
     "org-rules" -> ProductIcon.ScrollText.vector
     "ports", "port-forwarding" -> ProductIcon.Plug.vector
@@ -862,6 +881,7 @@ private fun handleDrawerSelection(
             model.activeTabId?.let(nav::visitTab)
         }
         PhoneArea.SCHEDULES -> nav.visitTab(PhoneNav.areaTabId(PhoneArea.SCHEDULES))
+        PhoneArea.LEARNING -> nav.visitTab(PhoneNav.areaTabId(PhoneArea.LEARNING))
         PhoneArea.PORT_FORWARDING -> nav.visitTab(PhoneNav.areaTabId(PhoneArea.PORT_FORWARDING))
         PhoneArea.CLOUD_AND_SHARE -> nav.pushSheet(SheetKey.CloudShare)
         PhoneArea.SPECS -> {

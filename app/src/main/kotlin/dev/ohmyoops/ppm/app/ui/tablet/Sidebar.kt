@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.toSize
 import dev.ohmyoops.ppm.app.AppModel
+import dev.ohmyoops.ppm.app.learning
 import dev.ohmyoops.ppm.app.tasks
 import dev.ohmyoops.ppm.client.putUiPrefs
 import dev.ohmyoops.ppm.app.FocusAnchor
@@ -750,6 +751,8 @@ private fun NavSectionRail(model: AppModel, modifier: Modifier = Modifier, portr
             dev.ohmyoops.ppm.app.ui.assistant.AssistantRailButton(model)
             dev.ohmyoops.ppm.app.ui.org.OrgRailButton(model)
             dev.ohmyoops.ppm.app.ui.schedules.SchedulesRailButton(model)
+            // How chats have gone: clean, rough and failed runs (ppm/154).
+            FooterUtil(ProductIcon.Gauge, "Learning", modifier = Modifier.testTag("rail-learning")) { model.learning.open() }
             NotificationBell(model)
             if (foldFooter) {
                 if (model.info?.minimalMode != true) {

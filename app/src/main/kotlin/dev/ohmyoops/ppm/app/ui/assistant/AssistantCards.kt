@@ -165,6 +165,7 @@ fun AssistantCardView(model: AppModel, card: AssistantCard) {
             onOpenChat = { t -> model.assistant.openManagerChat(t.project, t.agentSessionId, t.agentTitle, t.providerId ?: "claude") },
         )
         "rules_change" -> RulesChangeCard(model, card)
+        "lesson" -> LessonKindCard(model, card)
     }
 }
 
@@ -812,6 +813,17 @@ private fun DigestCardBody(card: AssistantCard) {
                 else -> p.items.forEachIndexed { i, item -> BasicText("${i + 1}. $item", style = ppmText(13f).copy(color = tokens.text.color)) }
             }
             p.waitingSummary?.let { BasicText("$it · from Tasks", style = ppmText(12f, FontWeight.Medium).copy(color = tokens.text2.color)) }
+        }
+        val waiting = card.payload.learningWaiting
+        if (waiting > 0) {
+            BasicText(
+                androidx.compose.ui.text.buildAnnotatedString {
+                    withStyle(androidx.compose.ui.text.SpanStyle(color = tokens.text.color, fontWeight = FontWeight.Medium)) { append("Learning:") }
+                    append(" $waiting lesson" + (if (waiting == 1) "" else "s") + " waiting")
+                },
+                Modifier.testTag("digest-learning"),
+                style = ppmText(14f).copy(color = tokens.text2.color),
+            )
         }
     }
 }

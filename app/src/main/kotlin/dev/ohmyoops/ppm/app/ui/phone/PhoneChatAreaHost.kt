@@ -489,6 +489,8 @@ internal fun PhoneChatContent(
                         PhoneChatBanners(
                             model, chatTab, chatController, chatState.turnStop.takeIf { !chatState.isRunning }, chatState.mcpNeedsAuth,
                             nextStep = shownNextStep,
+                            runOutcome = chatState.runOutcome,
+                            runOutcomeIdle = !chatState.isRunning,
                         )
                     }
                 },
@@ -785,6 +787,8 @@ private fun PhoneChatBanners(
     stop: dev.ohmyoops.ppm.protocol.TurnStop?,
     mcpNeedsAuth: List<String>,
     nextStep: dev.ohmyoops.ppm.protocol.NextStepBox? = null,
+    runOutcome: dev.ohmyoops.ppm.protocol.RunOutcome? = null,
+    runOutcomeIdle: Boolean = false,
 ) {
     if (tab.providerPending) {
         when (val gate = tab.gate) {
@@ -824,6 +828,11 @@ private fun PhoneChatBanners(
                             onOpenRecoverySettings = { model.openSettings("ai") },
                         )
     }
+    // How the last turn went, and what PPM suggested or learned from this chat (ppm/154).
+    val learningLines = dev.ohmyoops.ppm.app.ui.learning.rememberChatLearning(
+        model, tab.session?.id ?: chat.state.value.sessionId, tab.project, idle = runOutcomeIdle, outcome = runOutcome, stop = stop,
+    )
+    dev.ohmyoops.ppm.app.ui.learning.ChatLearningLines(model, learningLines, tab.project)
     // The next-step box under the last answer (ppm/155): a button sends its label, as Continue does.
     nextStep?.let { box ->
         dev.ohmyoops.ppm.chat.NextStepBoxView(box, onReply = { label -> chat.send(label, TurnOptions(permissionMode = tab.permissionMode?.value)) })
