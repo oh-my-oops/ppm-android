@@ -305,6 +305,13 @@ class HostExplorerCommandsPromptsTest {
         val model = AppModel(ApplicationProvider.getApplicationContext())
         compose.runOnUiThread { sidebarModel = model }
         compose.waitForIdle()
+        // ppm/164: this 400 dp rail keeps the open section, Git and Port Forwarding; the rest wait in More.
+        for (label in listOf("Chat History", "Git", "Port Forwarding", "More", "Notifications", "Settings")) {
+            compose.onNodeWithContentDescription(label).assertExists()
+        }
+        // The classic rail shows every item at once.
+        compose.runOnUiThread { model.setRailClassicPref(true) }
+        compose.waitForIdle()
         for (label in listOf("Chat History", "Explorer", "Search", "Teams", "Notifications", "File Explorer", "Settings")) {
             compose.onNodeWithContentDescription(label).assertExists()
         }
