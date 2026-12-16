@@ -53,9 +53,10 @@ class AssistantChangesPaneTest {
     }
 
     private class Server(val missing: Boolean = false) {
-        val requests = mutableListOf<String>()
-        var enabled = false
-        var undone = false
+        // Written by MockWebServer's thread while the test reads it.
+        val requests = java.util.concurrent.CopyOnWriteArrayList<String>()
+        @Volatile var enabled = false
+        @Volatile var undone = false
         val web = MockWebServer().apply {
             dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {

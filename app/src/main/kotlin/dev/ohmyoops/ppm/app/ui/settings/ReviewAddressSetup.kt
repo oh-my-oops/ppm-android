@@ -58,8 +58,10 @@ import dev.ohmyoops.ppm.state.design.share.reviewPrefixFor
 import dev.ohmyoops.ppm.state.design.share.shareHostPollMs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /*
  * The review address's state (`use-share-host-status.ts`) and setting a domain up for it
@@ -82,16 +84,26 @@ class ShareHostStatusHolder(internal val api: ApiClient?) {
     /** Switched on, not connected yet. */
     val connecting: Boolean get() = status?.let { it.enabled && !it.connected } == true
 
-    /** Keeps the last known state on a failed read: a failed poll is not a state change. */
+    /**
+     * Keeps the last known state on a failed read: a failed poll is not a state change. The answer
+     * is written on the main thread, where the screen reads it: inside `repeatOnLifecycle` the read
+     * can come back on the network's thread wherever `Dispatchers.Main.immediate` does not dispatch
+     * (Robolectric's compose tests), and a write from there was now and then never drawn.
+     */
     suspend fun refresh() {
         val client = api ?: return
-        try {
-            status = client.shareHostStatus()
-            loadError = null
+        val next = try {
+            Result.success(client.shareHostStatus())
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            loadError = e.text()
+            Result.failure(e)
+        }
+        withContext(Dispatchers.Main) {
+            next.onSuccess {
+                status = it
+                loadError = null
+            }.onFailure { loadError = it.text() }
         }
     }
 }
