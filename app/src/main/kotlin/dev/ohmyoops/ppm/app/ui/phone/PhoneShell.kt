@@ -263,6 +263,7 @@ fun PhoneShell(
         onRefreshGit = { model.refreshGitStatus() },
         onBackToChat = { focusOrOpenChat(model, openTabs, nav) },
         minimal = minimal,
+        assistantWaiting = dev.ohmyoops.ppm.app.ui.assistant.assistantWaitingCount(model),
     )
 
     val isPushedPage = syntheticArea != null || activeWorkspaceTab?.type == "settings"
@@ -806,6 +807,8 @@ internal fun buildPhoneAppBarActions(
     onRefreshGit: () -> Unit,
     onBackToChat: () -> Unit,
     minimal: Boolean = false,
+    /** Cards waiting on the user in the PPM Assistant, drawn on its button (`assistantWaitingCount`). */
+    assistantWaiting: Int = 0,
 ): List<AppBarAction> {
     if (activeArea == PhoneArea.CHAT && syntheticArea == null) {
         return listOfNotNull(
@@ -818,7 +821,8 @@ internal fun buildPhoneAppBarActions(
             if (PhoneArea.isAvailable(PhoneArea.ASSISTANT, minimal)) {
                 AppBarAction(
                     icon = ProductIcon.BotMessageSquare,
-                    label = "Open PPM Assistant",
+                    label = if (assistantWaiting > 0) "Open PPM Assistant · $assistantWaiting waiting" else "Open PPM Assistant",
+                    badgeCount = assistantWaiting,
                     onClick = onOpenAssistant,
                 )
             } else {

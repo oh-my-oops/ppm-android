@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -23,6 +24,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -54,6 +57,8 @@ data class AppBarAction(
     val badgeDotColor: Color? = null,
     val tint: Color? = null,
     val enabled: Boolean = true,
+    /** A red count on the button's corner (cards waiting on the user); 0 draws nothing. */
+    val badgeCount: Int = 0,
     val onClick: () -> Unit,
 ) {
     constructor(
@@ -62,8 +67,9 @@ data class AppBarAction(
         badgeDotColor: Color? = null,
         tint: Color? = null,
         enabled: Boolean = true,
+        badgeCount: Int = 0,
         onClick: () -> Unit,
-    ) : this(icon.vector, label, badgeDotColor, tint, enabled, onClick)
+    ) : this(icon.vector, label, badgeDotColor, tint, enabled, badgeCount, onClick)
 
     constructor(
         icon: LucideIcon,
@@ -71,8 +77,9 @@ data class AppBarAction(
         badgeDotColor: Color? = null,
         tint: Color? = null,
         enabled: Boolean = true,
+        badgeCount: Int = 0,
         onClick: () -> Unit,
-    ) : this(icon.vector, label, badgeDotColor, tint, enabled, onClick)
+    ) : this(icon.vector, label, badgeDotColor, tint, enabled, badgeCount, onClick)
 }
 
 /**
@@ -286,6 +293,26 @@ fun AppBar(
                                 .cssBorder(tokens.panel2.color, CircleShape, width = 2.dp),
                         )
                     }
+                    if (action.badgeCount > 0) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .offset(x = (-4).dp, y = 4.dp)
+                                .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
+                                .background(tokens.error.color, RoundedCornerShape(999.dp))
+                                .padding(horizontal = 5.dp)
+                                .testTag("app-bar-action-badge")
+                                // The button's own label already says "· N waiting". After the tag:
+                                // a semantics modifier placed inside this one would be cleared too.
+                                .clearAndSetSemantics { },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            BasicText(
+                                appBarBadgeText(action.badgeCount),
+                                style = ppmText(10.5f, FontWeight.SemiBold).copy(color = Color.White),
+                            )
+                        }
+                    }
                 }
             }
 
@@ -295,3 +322,6 @@ fun AppBar(
         }
     }
 }
+
+/** The text on an [AppBarAction]'s count badge: the number, or "99+" past 99. */
+fun appBarBadgeText(count: Int): String = if (count > 99) "99+" else count.toString()
