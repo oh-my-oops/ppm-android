@@ -29,7 +29,7 @@ private val WRAPPERS: Map<String, FlagRules> = buildMap {
     put("sudo", FlagRules(Regex("""^-[ugpCDRTrth]$"""), Regex("""^(?:-[nEHSbkPA]+|--[a-z-]+=.*)$""")))
     put("env", FlagRules(Regex("""^(?:-[uC]|--unset|--chdir)$"""), Regex("""^(?:-|-i|--ignore-environment|--(?:unset|chdir)=.*)$""")))
     put("timeout", FlagRules(Regex("""^(?:-[ks]|--signal|--kill-after)$"""), Regex("""^(?:-v|--foreground|--preserve-status|--(?:signal|kill-after)=.*)$""")))
-    put("nice", FlagRules(Regex("""^-n$"""), Regex("""^-n?-?\d+$""")))
+    put("nice", FlagRules(Regex("""^-n$"""), Regex("""^-n?-?[0-9]+$""")))
     put("stdbuf", FlagRules(Regex("""^-[ioe]$"""), Regex("""^-[ioe].+$""")))
     put("time", FlagRules(Regex("""^$"""), Regex("""^-p$""")))
     for (w in listOf("nohup", "exec", "command", "builtin", "!", "if", "then", "else", "elif", "do", "while", "until", "{", "}")) {
@@ -65,9 +65,9 @@ private val WRITES: Map<String, Regex> = mapOf(
 )
 
 /** One `sed` command that only prints, deletes or replaces lines of the output: no `w file`, no `e command`. */
-private val SED_READS = Regex("""^\s*(?:(?:\d+|\$|/[^/]*/)(?:[,~]\+?(?:\d+|\$|/[^/]*/))?\s*!?[pdq=]|s([/|#,@])(?:(?!\1).)*\1(?:(?!\1).)*\1[gpI\d]*)?\s*$""")
-private val ASSIGNMENT = Regex("""^[A-Za-z_]\w*\+?=""")
-private val PLAIN_WORD = Regex("""^[A-Za-z][\w:-]*$""")
+private val SED_READS = Regex("""^\s*(?:(?:[0-9]+|\$|/[^/]*/)(?:[,~]\+?(?:[0-9]+|\$|/[^/]*/))?\s*!?[pdq=]|s([/|#,@])(?:(?!\1).)*\1(?:(?!\1).)*\1[gpI0-9]*)?\s*$""")
+private val ASSIGNMENT = Regex("""^[A-Za-z_][A-Za-z0-9_]*\+?=""")
+private val PLAIN_WORD = Regex("""^[A-Za-z][A-Za-z0-9_:-]*$""")
 private val SHELLS = setOf("bash", "sh", "zsh", "dash")
 private val INTERPRETERS = setOf("node", "bun", "deno", "python", "python3", "ruby", "perl", "php", "tsx") + SHELLS
 
@@ -119,42 +119,40 @@ private val READS = Regex("""^(?:Read|List|Search|Find|Count|Check) """)
 private val CHANGES = listOf(Regex("""^Delete """), Regex("""^(?:Write|Edit|Move|Copy|Create|Download|Stage|Commit|Push|Pull) """))
 
 /** Output sent here is not a write. */
-private val NO_FILE = Regex("""^/dev/(?:null|stdout|stderr|tty|fd/\d+)$""")
+private val NO_FILE = Regex("""^/dev/(?:null|stdout|stderr|tty|fd/[0-9]+)$""")
 
 /** Runs the shell expands inside double quotes and plain heredocs: steps this reader does not look into. */
 private val SUBSTITUTION = Regex("""\$\(|`""")
 
-private val PIECE = Regex("""\\[\s\S]|'[^']*'|"(?:[^"\\]+|\\[\s\S])*"|<<<|<<(-?)[ \t]*('[^'\n]+'|"[^"\n]+"|\\?[\w.-]+)|\n|[^\\'"<\n#$]+|[\s\S]""")
-private val DEQUOTE = Regex("""'([^']*)'|"((?:[^"\\]+|\\[\s\S])*)"|\\([\s\S])""")
-private val DOUBLE_UNESCAPE = Regex("""\\(["\\$`\n])""")
-private val STREAM_NUM = Regex("""^(?:\d+|-)$""")
-private val REDIRECT_OP = Regex("""^(?:\d*|&)[<>]""")
-private val REDIRECT_FD_END = Regex("""&\d+\z""")
-private val PLAIN_HEREDOC_END = Regex("""^[\w.-]""")
+private val HEREDOC_START = Regex("""<<(-?)[ \t]*('[^'\n]+'|"[^"\n]+"|\\?[A-Za-z0-9_.-]+)""")
+private val STREAM_NUM = Regex("""^(?:[0-9]+|-)$""")
+private val REDIRECT_OP = Regex("""^(?:[0-9]*|&)[<>]""")
+private val REDIRECT_FD_END = Regex("""&[0-9]+\z""")
+private val PLAIN_HEREDOC_END = Regex("""^[A-Za-z0-9_.-]""")
 private val COMMAND_LOOKUP_FLAG = Regex("""^-[vV]$""")
-private val FILE_SAFE = Regex("""^[\w./~@+-]*\w$""")
+private val FILE_SAFE = Regex("""^[A-Za-z0-9_./~@+-]*[A-Za-z0-9_]$""")
 private val HAS_LETTER = Regex("""[A-Za-z]""")
-private val GENERIC_SCRIPT = Regex("""^(?:index|main|cli|run|__main__)\.\w+$""")
-private val FOLDER_SAFE = Regex("""^[\w-]+$""")
+private val GENERIC_SCRIPT = Regex("""^(?:index|main|cli|run|__main__)\.[A-Za-z0-9_]+$""")
+private val FOLDER_SAFE = Regex("""^[A-Za-z0-9_-]+$""")
 private val SKIP_FOLDER = Regex("""^(?:src|dist|bin|lib|scripts?|build)$""")
 private val SED_SAFE_FLAG = Regex("""^-[nErsuz]+$""")
 private val ACTIVATE_SCRIPT = Regex("""(?:^|/)activate\z""")
-private val PROGRAM_SAFE = Regex("""^\w[\w.+-]*$""")
+private val PROGRAM_SAFE = Regex("""^[A-Za-z0-9_][A-Za-z0-9_.+-]*$""")
 private val UNSAFE_BUILTIN = Regex("""^(?:case|eval|trap)$""")
 private val BY_OPERANDS_EXTRA = Regex("""^(?:tee|sponge|ls|bat|ag)$""")
-private val UNIQ_NON_FILE = Regex("""^(?:-|\d+$)""")
+private val UNIQ_NON_FILE = Regex("""^(?:-|[0-9]+$)""")
 private val GIT_VALUE_FLAG = Regex("""^(?:-[Cc]|--git-dir|--work-tree|--namespace)$""")
 private val GIT_PUSH_DELETE_REF = Regex("""^\+?:""")
 private val SEARCH_TOOL = Regex("""^(?:grep|egrep|fgrep|rg|ag)$""")
-private val SEARCH_PATTERN_SAFE = Regex("""^[\w.-]{2,40}$""")
+private val SEARCH_PATTERN_SAFE = Regex("""^[A-Za-z0-9_.-]{2,40}$""")
 private val READ_TOOL = Regex("""^(?:cat|less|bat|head|tail|sed)$""")
-private val COUNT_ARG = Regex("""^\+?\d+$""")
+private val COUNT_ARG = Regex("""^\+?[0-9]+$""")
 private val CURL_OUT = Regex("""^(?:-[fsSLkgiv#]*o|--output=?)(.*)$""")
 private val CURL_NAMED = Regex("""^(?:-[fsSLkgiv#]*O[a-zA-Z]*|--remote-name(?:-all)?)$""")
 private val WGET_OUT = Regex("""^(?:-[qcnv]*O|--output-document=?)(.*)$""")
 private val SHELL_C_FLAG = Regex("""^-[a-z]*c$""")
 private val INTERPRETER_INLINE = Regex("""^-(?:e|c|p|-eval|-print)?$""")
-private val SCRIPT_FILE = Regex("""^[\w./~@+-]+\.\w+$""")
+private val SCRIPT_FILE = Regex("""^[A-Za-z0-9_./~@+-]+\.[A-Za-z0-9_]+$""")
 
 /** Fast control-flow signal: gives up on the whole command so [commandTitle] returns null. */
 private class UnsureException : RuntimeException() {
@@ -163,19 +161,66 @@ private class UnsureException : RuntimeException() {
 
 private fun unsure(): Nothing = throw UnsureException()
 
-/** A word as the program gets it: quotes and escapes gone. */
-private fun dequote(word: String): String = DEQUOTE.replace(word) { m ->
-    val single = m.groups[1]?.value
-    if (single != null) return@replace single
-    val double = m.groups[2]?.value
-    if (double != null) {
-        return@replace DOUBLE_UNESCAPE.replace(double) { d ->
-            val c = d.groupValues[1]
-            if (c == "\n") "" else c
+/** A word as the program gets it: quotes and escapes gone. Iterative to avoid regex stack overflow on many escapes. */
+private fun dequote(word: String): String {
+    val out = StringBuilder(word.length)
+    var i = 0
+    while (i < word.length) {
+        val ch = word[i]
+        when {
+            ch == '\'' -> {
+                val close = word.indexOf('\'', i + 1)
+                if (close >= 0) {
+                    out.append(word, i + 1, close)
+                    i = close + 1
+                } else {
+                    out.append(ch)
+                    i += 1
+                }
+            }
+            ch == '"' -> {
+                var j = i + 1
+                while (j < word.length && word[j] != '"') {
+                    j += if (word[j] == '\\' && j + 1 < word.length) 2 else 1
+                }
+                if (j < word.length) {
+                    var k = i + 1
+                    while (k < j) {
+                        val c = word[k]
+                        if (c == '\\' && k + 1 < j) {
+                            val next = word[k + 1]
+                            if (next == '\n') {
+                                k += 2
+                            } else if (next == '"' || next == '\\' || next == '$' || next == '`') {
+                                out.append(next)
+                                k += 2
+                            } else {
+                                out.append(c)
+                                k += 1
+                            }
+                        } else {
+                            out.append(c)
+                            k += 1
+                        }
+                    }
+                    i = j + 1
+                } else {
+                    out.append(ch)
+                    i += 1
+                }
+            }
+            ch == '\\' && i + 1 < word.length -> {
+                val next = word[i + 1]
+                if (next != '\n') out.append(next)
+                i += 2
+            }
+            else -> {
+                out.append(ch)
+                i += 1
+            }
         }
     }
-    val escaped = m.groups[3]?.value ?: ""
-    if (escaped == "\n") "" else escaped
+    return out.toString()
 }
 
 private fun basename(path: String): String = path.split('/', '\\').lastOrNull { it.isNotEmpty() } ?: path
@@ -188,37 +233,83 @@ private fun codeOf(src: String): String {
     val heredocs = mutableListOf<Heredoc>()
     var i = 0
     while (i < src.length) {
-        val m = PIECE.matchAt(src, i) ?: unsure()
-        val piece = m.value
-        val dash = m.groups[1]?.value
-        val end = m.groups[2]?.value
-        i += piece.length
-        if (piece == "'" || piece == "\"" || (piece == "$" && src.getOrNull(i) == '\'')) unsure()
-        if (piece[0] == '"' && SUBSTITUTION.containsMatchIn(piece)) unsure()
-        if (piece == "#") {
-            val last = if (code.isNotEmpty()) code[code.length - 1] else null
-            val prev = if (code.length >= 2) code[code.length - 2] else null
-            if (last == null || ((last.isWhitespace() || last in ";&|()") && prev != '\\')) {
-                while (i < src.length && src[i] != '\n') i += 1
-                continue
+        val ch = src[i]
+        when {
+            ch == '\\' -> {
+                if (i + 1 < src.length) {
+                    code.append(src, i, i + 2)
+                    i += 2
+                } else {
+                    code.append(ch)
+                    i += 1
+                }
+            }
+            ch == '\'' -> {
+                val close = src.indexOf('\'', i + 1)
+                if (close < 0) unsure()
+                code.append(src, i, close + 1)
+                i = close + 1
+            }
+            ch == '"' -> {
+                var j = i + 1
+                while (j < src.length && src[j] != '"') {
+                    j += if (src[j] == '\\' && j + 1 < src.length) 2 else 1
+                }
+                if (j >= src.length) unsure()
+                val quoted = src.substring(i, j + 1)
+                if (SUBSTITUTION.containsMatchIn(quoted)) unsure()
+                code.append(quoted)
+                i = j + 1
+            }
+            ch == '$' && src.getOrNull(i + 1) == '\'' -> unsure()
+            ch == '#' -> {
+                val last = if (code.isNotEmpty()) code[code.length - 1] else null
+                val prev = if (code.length >= 2) code[code.length - 2] else null
+                if (last == null || ((last.isWhitespace() || last in ";&|()") && prev != '\\')) {
+                    i += 1
+                    while (i < src.length && src[i] != '\n') i += 1
+                } else {
+                    code.append('#')
+                    i += 1
+                }
+            }
+            ch == '<' && src.startsWith("<<<", i) -> {
+                code.append("<<<")
+                i += 3
+            }
+            ch == '<' && src.startsWith("<<", i) -> {
+                val m = HEREDOC_START.matchAt(src, i)
+                if (m != null) {
+                    val dash = m.groups[1]?.value
+                    val end = m.groups[2]?.value!!
+                    heredocs += Heredoc(end = dequote(end), tabs = dash == "-", plain = PLAIN_HEREDOC_END.containsMatchIn(end))
+                    code.append(m.value)
+                    i += m.value.length
+                } else {
+                    code.append('<')
+                    i += 1
+                }
+            }
+            ch == '\n' -> {
+                code.append('\n')
+                i += 1
+                for (doc in heredocs) {
+                    var closed = false
+                    while (!closed && i < src.length) {
+                        val stop = src.indexOf('\n', i)
+                        val line = src.substring(i, if (stop < 0) src.length else stop)
+                        i = if (stop < 0) src.length else stop + 1
+                        closed = (if (doc.tabs) line.trimStart('\t') else line) == doc.end
+                        if (!closed && doc.plain && SUBSTITUTION.containsMatchIn(line)) unsure()
+                    }
+                }
+                heredocs.clear()
+            }
+            else -> {
+                code.append(ch)
+                i += 1
             }
         }
-        if (end != null) {
-            heredocs += Heredoc(end = dequote(end), tabs = dash == "-", plain = PLAIN_HEREDOC_END.containsMatchIn(end))
-        }
-        code.append(piece)
-        if (piece != "\n") continue
-        for (doc in heredocs) {
-            var closed = false
-            while (!closed && i < src.length) {
-                val stop = src.indexOf('\n', i)
-                val line = src.substring(i, if (stop < 0) src.length else stop)
-                i = if (stop < 0) src.length else stop + 1
-                closed = (if (doc.tabs) line.trimStart('\t') else line) == doc.end
-                if (!closed && doc.plain && SUBSTITUTION.containsMatchIn(line)) unsure()
-            }
-        }
-        heredocs.clear()
     }
     return code.toString()
 }
@@ -447,99 +538,103 @@ private fun savesFile(args: List<String>, out: Regex, named: Regex?): Boolean =
     }
 
 /** What the step's program does; nothing when that is not worth naming. */
-private fun titlesOfProgram(step: Step, depth: Int): List<String> {
-    val words = unwrap(step.words.map(::dequote))
-    if (words.isEmpty()) return emptyList()
-    val program = basename(words[0])
-    val args = words.subList(1, words.size)
-    val operands = args.filter { !it.startsWith("-") }
-    if (program in SILENT) return emptyList()
-    if (program == "source" || program == ".") {
-        val target = args.firstOrNull()
-        return if (ACTIVATE_SCRIPT.containsMatchIn(target ?: "")) emptyList() else listOf("Run ${basename(target ?: "a script")}")
-    }
-    if (!PROGRAM_SAFE.matches(program) || UNSAFE_BUILTIN.matches(program)) unsure()
-    val tells = args.any { ONLY_TELLS.matches(it) }
-    // After `--` a word with a dash is a file or a pattern; the programs read by their operands below would take it for a flag.
-    val byOperands = program in FILTERS || program in SIMPLE || BY_OPERANDS_EXTRA.matches(program)
-    val dashDash = args.indexOf("--")
-    if (byOperands && dashDash >= 0 && args.subList(dashDash + 1, args.size).any { it.startsWith("-") }) unsure()
-    if (program == "tee" || program == "sponge") {
-        if ("-" in args) unsure()
-        val files = operands.filter { !NO_FILE.matches(it) }
-        return if (files.isNotEmpty()) listOf(onFile("Write", files)) else emptyList()
-    }
-    val sed = if (program == "sed") sedOf(args) else null
-    if (sed?.edits == true) return listOf(onFile("Edit", sed.files))
-    // It writes or runs something in a way this does not read: not "Read", and not a bare "Run sort" either.
-    val writes = if (sed != null) {
-        !sed.reads
-    } else {
-        val writePattern = WRITES[program]
-        (writePattern != null && args.any { writePattern.containsMatchIn(it) }) ||
-            (program == "uniq" && args.count { it == "-" || !UNIQ_NON_FILE.containsMatchIn(it) } > 1)
-    }
-    if (writes) unsure()
-    // `| grep` only filters; `| xargs grep` searches.
-    if (step.piped && words.size == step.words.size && program in FILTERS) return emptyList()
-    if (byOperands && tells) return listOf("Run $program")
-    if (!tells && TEST_RUN.containsMatchIn((listOf(program) + args).joinToString(" "))) return listOf("Run tests")
+private fun titlesOfProgram(initialStep: Step, depth: Int): List<String> {
+    var step = initialStep
+    while (true) {
+        val words = unwrap(step.words.map(::dequote))
+        if (words.isEmpty()) return emptyList()
+        val program = basename(words[0])
+        val args = words.subList(1, words.size)
+        val operands = args.filter { !it.startsWith("-") }
+        if (program in SILENT) return emptyList()
+        if (program == "source" || program == ".") {
+            val target = args.firstOrNull()
+            return if (ACTIVATE_SCRIPT.containsMatchIn(target ?: "")) emptyList() else listOf("Run ${basename(target ?: "a script")}")
+        }
+        if (!PROGRAM_SAFE.matches(program) || UNSAFE_BUILTIN.matches(program)) unsure()
+        val tells = args.any { ONLY_TELLS.matches(it) }
+        // After `--` a word with a dash is a file or a pattern; the programs read by their operands below would take it for a flag.
+        val byOperands = program in FILTERS || program in SIMPLE || BY_OPERANDS_EXTRA.matches(program)
+        val dashDash = args.indexOf("--")
+        if (byOperands && dashDash >= 0 && args.subList(dashDash + 1, args.size).any { it.startsWith("-") }) unsure()
+        if (program == "tee" || program == "sponge") {
+            if ("-" in args) unsure()
+            val files = operands.filter { !NO_FILE.matches(it) }
+            return if (files.isNotEmpty()) listOf(onFile("Write", files)) else emptyList()
+        }
+        val sed = if (program == "sed") sedOf(args) else null
+        if (sed?.edits == true) return listOf(onFile("Edit", sed.files))
+        // It writes or runs something in a way this does not read: not "Read", and not a bare "Run sort" either.
+        val writes = if (sed != null) {
+            !sed.reads
+        } else {
+            val writePattern = WRITES[program]
+            (writePattern != null && args.any { writePattern.containsMatchIn(it) }) ||
+                (program == "uniq" && args.count { it == "-" || !UNIQ_NON_FILE.containsMatchIn(it) } > 1)
+        }
+        if (writes) unsure()
+        // `| grep` only filters; `| xargs grep` searches.
+        if (step.piped && words.size == step.words.size && program in FILTERS) return emptyList()
+        if (byOperands && tells) return listOf("Run $program")
+        if (!tells && TEST_RUN.containsMatchIn((listOf(program) + args).joinToString(" "))) return listOf("Run tests")
 
-    if (program == "git") {
-        var i = 0
-        while (i < args.size && args[i].startsWith("-")) {
-            i += if (GIT_VALUE_FLAG.matches(args[i])) 2 else 1
+        if (program == "git") {
+            var i = 0
+            while (i < args.size && args[i].startsWith("-")) {
+                i += if (GIT_VALUE_FLAG.matches(args[i])) 2 else 1
+            }
+            val sub = args.getOrNull(i)
+            if (sub == null || !PLAIN_WORD.matches(sub)) return listOf("Run git")
+            val rest = args.subList(i + 1, args.size)
+            val known = GIT_FLAGS[sub]
+            val plain = "--help" !in rest && (known == null || rest.all { !it.startsWith("-") || known.matches(it) })
+            // `git push origin :old` deletes too.
+            if (sub == "push" && (!plain || rest.any { GIT_PUSH_DELETE_REF.containsMatchIn(it) })) unsure()
+            return listOf((if (plain) GIT[sub] else null) ?: "Run git $sub")
         }
-        val sub = args.getOrNull(i)
-        if (sub == null || !PLAIN_WORD.matches(sub)) return listOf("Run git")
-        val rest = args.subList(i + 1, args.size)
-        val known = GIT_FLAGS[sub]
-        val plain = "--help" !in rest && (known == null || rest.all { !it.startsWith("-") || known.matches(it) })
-        // `git push origin :old` deletes too.
-        if (sub == "push" && (!plain || rest.any { GIT_PUSH_DELETE_REF.containsMatchIn(it) })) unsure()
-        return listOf((if (plain) GIT[sub] else null) ?: "Run git $sub")
-    }
-    if (SEARCH_TOOL.matches(program)) {
-        val pattern = operands.firstOrNull() ?: ""
-        return listOf(if (SEARCH_PATTERN_SAFE.matches(pattern)) "Search for $pattern" else "Search files")
-    }
-    if (READ_TOOL.matches(program)) {
-        val files = sed?.files ?: if (program == "head" || program == "tail") operands.filter { !COUNT_ARG.matches(it) } else operands
-        return if (files.isNotEmpty()) listOf(onFile("Read", files)) else emptyList()
-    }
-    if (program == "ls") return listOf(if (operands.isEmpty()) "List files" else onFile("List", operands))
-    if (program == "find" && "-delete" in args) return listOf("Delete files")
-    if (program == "curl" && savesFile(args, CURL_OUT, CURL_NAMED)) return listOf("Download files")
-    if (program == "wget" && !tells && "--spider" !in args) {
-        if (args.none { WGET_OUT.matches(it) } || savesFile(args, WGET_OUT, null)) return listOf("Download files")
-    }
-    val simple = SIMPLE[program.lowercase()]
-    if (simple != null) return listOf(simple)
-    if ((program == "uv" && args.firstOrNull() == "run") || program == "npx" || program == "bunx") {
-        val at = skipFlags(args, if (program == "uv") 1 else 0, RUNNER_FLAGS)
-        if (at >= 0 && at < args.size) {
-            return titlesOfProgram(Step(args.subList(at, args.size).toMutableList(), piped = false, outs = mutableListOf()), depth)
+        if (SEARCH_TOOL.matches(program)) {
+            val pattern = operands.firstOrNull() ?: ""
+            return listOf(if (SEARCH_PATTERN_SAFE.matches(pattern)) "Search for $pattern" else "Search files")
         }
-    }
-    if (program in SHELLS) {
-        // `bash -lc "…"` is how Codex sends every command: name what is inside.
-        val c = args.indexOfFirst { SHELL_C_FLAG.matches(it) }
-        if (c >= 0 && depth > 0) unsure()
-        val inner = args.getOrNull(c + 1)
-        if (c >= 0 && !inner.isNullOrEmpty() && (0 until c).all { idx -> args[idx].startsWith("-") || args.getOrNull(idx - 1) == "-o" }) {
-            return titlesOf(inner, depth + 1)
+        if (READ_TOOL.matches(program)) {
+            val files = sed?.files ?: if (program == "head" || program == "tail") operands.filter { !COUNT_ARG.matches(it) } else operands
+            return if (files.isNotEmpty()) listOf(onFile("Read", files)) else emptyList()
         }
-    }
-    if (program in INTERPRETERS) {
-        val at = args.indexOfFirst { !it.startsWith("-") }
-        val script = if (at >= 0) args[at] else ""
-        val inline = args.isEmpty() || INTERPRETER_INLINE.matches(args[0])
-        if (!inline && SCRIPT_FILE.matches(script)) {
-            return listOf("Run ${scriptName(script, args.subList(at + 1, args.size))}")
+        if (program == "ls") return listOf(if (operands.isEmpty()) "List files" else onFile("List", operands))
+        if (program == "find" && "-delete" in args) return listOf("Delete files")
+        if (program == "curl" && savesFile(args, CURL_OUT, CURL_NAMED)) return listOf("Download files")
+        if (program == "wget" && !tells && "--spider" !in args) {
+            if (args.none { WGET_OUT.matches(it) } || savesFile(args, WGET_OUT, null)) return listOf("Download files")
         }
-        if (inline) return listOf("Run a $program script")
+        val simple = SIMPLE[program.lowercase()]
+        if (simple != null) return listOf(simple)
+        if ((program == "uv" && args.firstOrNull() == "run") || program == "npx" || program == "bunx") {
+            val at = skipFlags(args, if (program == "uv") 1 else 0, RUNNER_FLAGS)
+            if (at >= 0 && at < args.size) {
+                step = Step(args.subList(at, args.size).toMutableList(), piped = false, outs = mutableListOf())
+                continue
+            }
+        }
+        if (program in SHELLS) {
+            // `bash -lc "…"` is how Codex sends every command: name what is inside.
+            val c = args.indexOfFirst { SHELL_C_FLAG.matches(it) }
+            if (c >= 0 && depth > 0) unsure()
+            val inner = args.getOrNull(c + 1)
+            if (c >= 0 && !inner.isNullOrEmpty() && (0 until c).all { idx -> args[idx].startsWith("-") || args.getOrNull(idx - 1) == "-o" }) {
+                return titlesOf(inner, depth + 1)
+            }
+        }
+        if (program in INTERPRETERS) {
+            val at = args.indexOfFirst { !it.startsWith("-") }
+            val script = if (at >= 0) args[at] else ""
+            val inline = args.isEmpty() || INTERPRETER_INLINE.matches(args[0])
+            if (!inline && SCRIPT_FILE.matches(script)) {
+                return listOf("Run ${scriptName(script, args.subList(at + 1, args.size))}")
+            }
+            if (inline) return listOf("Run a $program script")
+        }
+        return listOf((listOf("Run", program) + subcommand(args, SUBCOMMANDS[program] ?: 0)).joinToString(" "))
     }
-    return listOf((listOf("Run", program) + subcommand(args, SUBCOMMANDS[program] ?: 0)).joinToString(" "))
 }
 
 private fun titlesOf(command: String, depth: Int): List<String> =
@@ -557,7 +652,10 @@ fun commandTitle(command: String): String? {
     if (command.length > MAX_COMMAND) return null
     val titles = try {
         titlesOf(command, 0).distinct().toMutableList()
-    } catch (_: UnsureException) {
+    } catch (_: Exception) {
+        // `unsure`, or text this reader trips over: the card is drawn without a title either way.
+        return null
+    } catch (_: StackOverflowError) {
         return null
     }
     if (titles.size > 2) {

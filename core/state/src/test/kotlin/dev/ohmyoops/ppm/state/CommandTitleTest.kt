@@ -5,6 +5,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * A shell call's derived title (ppm/188, ported from `tests/web/bash-title.test.tsx`): every case,
@@ -195,5 +197,51 @@ class CommandTitleTest {
         for (c in listOf("", "cd src", "echo done", "\$TOOL --x", "X=1", "x".repeat(20_001))) {
             assertNull("command: ${c.take(30)}", commandTitle(c))
         }
+    }
+
+    @Test
+    fun `non-ASCII names fall back to generic titles as on web`() {
+        assertEquals("Read files", commandTitle("cat báo-cáo.md"))
+        assertEquals("Search files", commandTitle("grep -rn đơn src"))
+        assertEquals("Write files", commandTitle("ls > kết-quả.txt"))
+    }
+
+    @Test
+    fun `source uses explicit ASCII classes instead of Unicode-dependent shorthands`() {
+        val sourceFile = listOf(
+            File("src/main/kotlin/dev/ohmyoops/ppm/state/CommandTitle.kt"),
+            File("core/state/src/main/kotlin/dev/ohmyoops/ppm/state/CommandTitle.kt"),
+        ).firstOrNull { it.isFile } ?: error("CommandTitle.kt not found from ${File(".").absolutePath}")
+        val source = sourceFile.readText()
+        assertFalse("CommandTitle.kt must use [A-Za-z0-9_], not \\w", "\\w" in source)
+        assertFalse("CommandTitle.kt must use [0-9], not \\d", "\\d" in source)
+    }
+
+    @Test
+    fun `never throws or overflows on small stack with many escapes or chained runners`() {
+        val escapedJson = "{" + (1..400).joinToString(",") { "\\\"k$it\\\":\\\"v$it\\\"" } + "}"
+        val curlManyEscapes = """curl -d "$escapedJson" https://example.com"""
+        val chainedNpx = "npx ".repeat(2_000) + "ls"
+        val longSed = "sed -n 's/" + "a".repeat(2_000) + "/b/' file.txt"
+
+        val failure = AtomicReference<Throwable?>(null)
+        val results = arrayOfNulls<String?>(3)
+        val worker = Thread(null, {
+            try {
+                results[0] = commandTitle(curlManyEscapes)
+                results[1] = commandTitle(chainedNpx)
+                results[2] = commandTitle(longSed)
+            } catch (t: Throwable) {
+                failure.set(t)
+            }
+        }, "command-title-small-stack", 256L * 1024L)
+        worker.start()
+        worker.join(10_000)
+        assertFalse("worker thread hung", worker.isAlive)
+        assertNull("must not throw on 256 KB stack: ${failure.get()}", failure.get())
+        assertEquals("Run curl", results[0])
+        assertEquals("List files", results[1])
+        // longSed either parses or safely falls back to null if SED_READS hits StackOverflowError.
+        results[2]?.let { assertTrue(it.isNotEmpty() && '\n' !in it) }
     }
 }
