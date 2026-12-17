@@ -156,6 +156,27 @@ class MediaSmoothTest {
         media.close(); runCurrent()
     }
 
+    @Test fun `a card's audio plays natively with no autoplay, never asks for smooth, and reports audio failure`() = runTest {
+        val backend = Backend()
+        val media = controller(backend)
+        val source = MediaSource.cardFile("0123456789abcdef0123456789abcdef", "take-3.wav", MediaKind.AUDIO)
+        media.setSmooth(true)
+        media.setSource(source); media.show()
+        assertEquals(MediaMode.NATIVE, media.state.value.mode)
+        assertFalse("card audio never autoplays", media.state.value.playWhenReady)
+        assertEquals(listOf(source to false), backend.raw)
+        val playback = media.state.value.playback!!
+        media.onPlayerError(playback.id, 404); runCurrent()
+        assertEquals(MediaMode.UNSUPPORTED, media.state.value.mode)
+        assertEquals(CARD_AUDIO_FAILURE_LINE, media.state.value.error!!.message)
+        assertEquals(MediaFailure.Audio, mediaFailure(media.state.value))
+        media.retry()
+        assertEquals(MediaMode.NATIVE, media.state.value.mode)
+        assertEquals(listOf(source to false, source to false), backend.raw)
+        assertTrue(backend.probes.isEmpty()); assertTrue(backend.streams.isEmpty())
+        media.close(); runCurrent()
+    }
+
     @Test fun `hidden and shown again, a smooth stream comes back smooth where it was`() = runTest {
         val backend = Backend()
         val media = controller(backend)

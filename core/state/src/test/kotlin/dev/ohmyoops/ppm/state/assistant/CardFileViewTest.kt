@@ -29,10 +29,16 @@ class CardFileViewTest {
         assertEquals("Play", cardFileOpenLabel(CardFileKind.VIDEO))
         assertEquals("View", cardFileOpenLabel(CardFileKind.PDF))
         assertEquals("Open", cardFileOpenLabel(CardFileKind.IMAGE))
+        assertEquals("Open", cardFileOpenLabel(CardFileKind.AUDIO))
         assertNull(cardFileOpenLabel(CardFileKind.OTHER))
         assertTrue(cardFileShowsThumbnail(file(CardFileKind.IMAGE, 8L * 1024 * 1024)))
         assertFalse(cardFileShowsThumbnail(file(CardFileKind.IMAGE, 8L * 1024 * 1024 + 1)))
         assertFalse(cardFileShowsThumbnail(file(CardFileKind.VIDEO)))
+        assertFalse(cardFileShowsThumbnail(file(CardFileKind.AUDIO)))
+        assertTrue(cardFileShowsAudioPlayer(file(CardFileKind.AUDIO)))
+        assertFalse(cardFileShowsAudioPlayer(file(CardFileKind.VIDEO)))
+        assertFalse(cardFileShowsAudioPlayer(file(CardFileKind.IMAGE)))
+        assertFalse(cardFileShowsAudioPlayer(file(CardFileKind.OTHER)))
     }
 
     @Test

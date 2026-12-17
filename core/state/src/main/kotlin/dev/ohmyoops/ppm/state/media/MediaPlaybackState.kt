@@ -10,8 +10,8 @@ enum class MediaKind { VIDEO, AUDIO }
  */
 data class MediaSource(val project: String?, val path: String, val kind: MediaKind = MediaKind.VIDEO, val cardFileId: String? = null) {
     companion object {
-        /** A card's video: always played as it is (or as its smooth copy), never probed or transcoded. */
-        fun cardFile(id: String, name: String) = MediaSource(null, name, MediaKind.VIDEO, cardFileId = id)
+        /** A card's video or audio: always played as it is (or as its smooth copy for video), never probed or transcoded. */
+        fun cardFile(id: String, name: String, kind: MediaKind = MediaKind.VIDEO) = MediaSource(null, name, kind, cardFileId = id)
     }
 }
 enum class MediaMode { IDLE, NATIVE, PROBING, TRANSCODE, UNSUPPORTED }

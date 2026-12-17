@@ -77,7 +77,7 @@ class ChatLookUiTest {
     fun `a finished command on a tablet folds to eight lines and opens whole in the editor`() {
         val seen = show(bash(ToolOutcome(longOutput, isError = false)), mobile = false)
         composeRule.onNodeWithTag("bash-block").assertIsDisplayed()
-        composeRule.onNodeWithText("Look around").assertIsDisplayed()
+        composeRule.onNodeWithText("Bash Look around").assertIsDisplayed()
         composeRule.onNodeWithText("line 8", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("4 more lines").assertIsDisplayed()
         composeRule.onNodeWithTag("bash-background").assertDoesNotExist()

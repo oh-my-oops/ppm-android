@@ -10,9 +10,9 @@ import java.util.Locale
  * an older server has no `files`, and one that does not have this shape is left off the card.
  */
 
-/** How a card shows a file (`CardFileKind`): a picture, a video, a PDF, or a download. */
+/** How a card shows a file (`CardFileKind`): a picture, a video, a player for audio, a PDF, or a download. */
 enum class CardFileKind(val wire: String) {
-    IMAGE("image"), VIDEO("video"), PDF("pdf"), OTHER("other");
+    IMAGE("image"), VIDEO("video"), AUDIO("audio"), PDF("pdf"), OTHER("other");
 
     companion object {
         /** A kind this app does not know is a download, as `other` is. */

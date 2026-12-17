@@ -43,10 +43,12 @@ import dev.ohmyoops.ppm.design.ProductIcon
 import dev.ohmyoops.ppm.design.cssBorder
 import dev.ohmyoops.ppm.design.ppmClickable
 import dev.ohmyoops.ppm.design.ppmText
+import dev.ohmyoops.ppm.media.CardAudioPlayer
 import dev.ohmyoops.ppm.protocol.CardFile
 import dev.ohmyoops.ppm.protocol.CardFileKind
 import dev.ohmyoops.ppm.protocol.formatCardFileSize
 import dev.ohmyoops.ppm.state.assistant.cardFileOpenLabel
+import dev.ohmyoops.ppm.state.assistant.cardFileShowsAudioPlayer
 import dev.ohmyoops.ppm.state.assistant.cardFileShowsThumbnail
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -102,12 +104,17 @@ private fun CardFileRow(model: AppModel, file: CardFile, onOpen: () -> Unit, onD
             )
         }
         if (model.api != null && cardFileShowsThumbnail(file)) CardFileThumbnail(model.api!!, file, onOpen)
+        if (model.api != null && cardFileShowsAudioPlayer(file)) {
+            Box(Modifier.fillMaxWidth().height(1.dp).background(tokens.borderSoft.color))
+            CardAudioPlayer(model.api!!, file.id, file.name)
+        }
     }
 }
 
 private fun kindIcon(kind: CardFileKind) = when (kind) {
     CardFileKind.IMAGE -> ProductIcon.Image
     CardFileKind.VIDEO -> ProductIcon.Play
+    CardFileKind.AUDIO -> ProductIcon.Music
     CardFileKind.PDF -> ProductIcon.FileText
     CardFileKind.OTHER -> ProductIcon.File
 }

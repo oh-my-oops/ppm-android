@@ -608,7 +608,7 @@ internal fun formatDelay(seconds: Double): String {
 }
 
 @Composable
-internal fun ToolSummaryLine(name: String, input: JsonElement, modifier: Modifier) {
+internal fun ToolSummaryLine(name: String, input: JsonElement, modifier: Modifier, quietName: Boolean = false) {
     val tokens = LocalPpmTokens.current
     val summary = remember(name, input) { toolSummary(name, input) }
     // `<Icon className="size-3 inline" /> {name}`: icons sit in the line, a space from the words.
@@ -620,10 +620,11 @@ internal fun ToolSummaryLine(name: String, input: JsonElement, modifier: Modifie
         append(summary.name)
         if (summary.detail.isNotEmpty() || summary.detailIcon != null) {
             append(" ")
-            val detail = if (summary.monoDetail) {
-                SpanStyle(color = tokens.text3.color, fontFamily = PpmFonts.mono, fontWeight = FontWeight.Normal)
-            } else {
-                SpanStyle(color = tokens.text3.color)
+            val detail = when {
+                quietName && summary.monoDetail -> SpanStyle(color = tokens.text.color, fontFamily = PpmFonts.mono, fontWeight = FontWeight.Medium)
+                quietName -> SpanStyle(color = tokens.text.color, fontWeight = FontWeight.Medium)
+                summary.monoDetail -> SpanStyle(color = tokens.text3.color, fontFamily = PpmFonts.mono, fontWeight = FontWeight.Normal)
+                else -> SpanStyle(color = tokens.text3.color)
             }
             withStyle(detail) {
                 if (summary.detailIcon != null) {
@@ -641,14 +642,21 @@ internal fun ToolSummaryLine(name: String, input: JsonElement, modifier: Modifie
         }
         if (summary.endIcon != null) appendInlineContent("endIcon")
     }
+    val nameColor = (if (quietName) tokens.text2 else tokens.text).color
+    val detailIconColor = (if (quietName) tokens.text else tokens.text3).color
     val inline = buildMap {
-        summary.icon?.let { put("icon", inlineIcon(it, tokens.text.color)) }
-        summary.detailIcon?.let { put("detailIcon", inlineIcon(it, tokens.text3.color)) }
+        summary.icon?.let { put("icon", inlineIcon(it, nameColor)) }
+        summary.detailIcon?.let { put("detailIcon", inlineIcon(it, detailIconColor)) }
         // `ml-1`.
         summary.endIcon?.let { put("endIcon", inlineIcon(it, tokens.text3.color, marginStart = 4f)) }
     }
     // `truncate`: the "…" in the line's own colour and face, whatever run it cuts.
-    TruncatedText(text, ppmText(12f, FontWeight.Medium, lineHeight = 16f).copy(color = tokens.text.color), modifier, inline)
+    val style = if (quietName) {
+        ppmText(12f, lineHeight = 16f).copy(color = nameColor)
+    } else {
+        ppmText(12f, FontWeight.Medium, lineHeight = 16f).copy(color = nameColor)
+    }
+    TruncatedText(text, style, modifier, inline)
 }
 
 /** A `size-3 inline` icon in a line of card text, [marginStart] after what comes before it. */
