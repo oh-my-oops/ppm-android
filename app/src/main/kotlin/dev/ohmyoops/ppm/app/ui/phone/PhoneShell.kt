@@ -248,7 +248,10 @@ fun PhoneShell(
         hasRunningChat = hasRunningChat,
         runningDotColor = tokens.success.color,
         onOpenChatHistory = { nav.visitTab(PhoneNav.areaTabId(PhoneArea.CHAT)) },
-        onOpenTerminal = { focusOrOpenTerminal(model, openTabs, nav) },
+        onOpenAssistant = {
+            model.openAssistant()
+            model.activeTabId?.let(nav::visitTab)
+        },
         onNewChat = {
             model.newChat()
             model.activeTabId?.let(nav::visitTab)
@@ -797,7 +800,7 @@ internal fun buildPhoneAppBarActions(
     hasRunningChat: Boolean,
     runningDotColor: Color? = null,
     onOpenChatHistory: () -> Unit,
-    onOpenTerminal: () -> Unit,
+    onOpenAssistant: () -> Unit,
     onNewChat: () -> Unit,
     onNewTerminal: () -> Unit,
     onRefreshGit: () -> Unit,
@@ -811,15 +814,15 @@ internal fun buildPhoneAppBarActions(
                 label = "Chat history",
                 onClick = onOpenChatHistory,
             ),
-            // Minimal mode has no terminal.
-            if (minimal) {
-                null
-            } else {
+            // Minimal mode hides the Assistant (same gate as the drawer tile).
+            if (PhoneArea.isAvailable(PhoneArea.ASSISTANT, minimal)) {
                 AppBarAction(
-                    icon = ProductIcon.TerminalSquare,
-                    label = "Open terminal",
-                    onClick = onOpenTerminal,
+                    icon = ProductIcon.BotMessageSquare,
+                    label = "Open PPM Assistant",
+                    onClick = onOpenAssistant,
                 )
+            } else {
+                null
             },
         )
     }

@@ -217,7 +217,7 @@ class PhoneAreaTest {
                 syntheticArea = null,
                 hasRunningChat = true,
                 onOpenChatHistory = {},
-                onOpenTerminal = {},
+                onOpenAssistant = {},
                 onNewChat = {},
                 onNewTerminal = {},
                 onRefreshGit = {},

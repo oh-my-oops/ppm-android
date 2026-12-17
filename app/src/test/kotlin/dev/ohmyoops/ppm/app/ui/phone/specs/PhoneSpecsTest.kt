@@ -305,14 +305,14 @@ class PhoneSpecsTest {
             syntheticArea = null,
             hasRunningChat = false,
             onOpenChatHistory = {},
-            onOpenTerminal = {},
+            onOpenAssistant = {},
             onNewChat = {},
             onNewTerminal = {},
             onRefreshGit = {},
             onBackToChat = {},
             minimal = minimal,
         ).map { it.label }
-        assertEquals(listOf("Chat history", "Open terminal"), labels(false))
+        assertEquals(listOf("Chat history", "Open PPM Assistant"), labels(false))
         assertEquals(listOf("Chat history"), labels(true))
     }
 
