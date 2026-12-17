@@ -48,6 +48,7 @@ import dev.ohmyoops.ppm.design.PpmIcon
 import dev.ohmyoops.ppm.design.ProductIcon
 import dev.ohmyoops.ppm.design.TruncatedText
 import dev.ohmyoops.ppm.design.ppmText
+import dev.ohmyoops.ppm.state.ScopedFooterWindow
 import java.util.Locale
 
 data class MoreMenuTeamInfo(
@@ -88,6 +89,10 @@ fun ChatMoreMenu(
     /** View, Bookmarks and Export as Markdown ([ChatMoreExtras]); [onOpenBookmarks] opens the drill-in. */
     extras: ChatMoreExtras? = null,
     onOpenBookmarks: () -> Unit = {},
+    /** Per-model weekly limits (Claude `weeklyScoped`) drawn under the 5-hour and weekly meters. */
+    scoped: List<ScopedFooterWindow> = emptyList(),
+    /** Opens Account and usage when provided. */
+    onViewUsage: (() -> Unit)? = null,
 ) {
     val tokens = LocalPpmTokens.current
     val mobile = LocalPpmMobile.current
@@ -112,13 +117,41 @@ fun ChatMoreMenu(
                         bottom = 10.dp,
                     ),
             ) {
-                TruncatedText(
-                    AnnotatedString(who),
-                    ppmText(11f, lineHeight = 15f).copy(color = tokens.text3.color),
-                    Modifier.padding(bottom = 2.dp),
-                )
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    TruncatedText(
+                        AnnotatedString(who),
+                        ppmText(11f, lineHeight = 15f).copy(color = tokens.text3.color),
+                        Modifier.weight(1f),
+                    )
+                    if (onViewUsage != null) {
+                        Row(
+                            Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .clickable(role = Role.Button, onClick = onViewUsage)
+                                .padding(horizontal = 4.dp, vertical = 2.dp)
+                                .testTag("more-view-usage"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            BasicText(
+                                "View usage",
+                                style = ppmText(11f, lineHeight = 15f).copy(color = tokens.accent.color),
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                            PpmIcon(ProductIcon.ChevronRight, 12.dp, tokens.accent.color)
+                        }
+                    }
+                }
                 UsageMeter("5 hours", fiveHourPct, resetsAt = fiveHourResetsAt)
                 UsageMeter("Week", weekPct, resetsAt = weekResetsAt)
+                for (s in scoped) {
+                    UsageMeter(s.label, s.pct, resetsAt = s.resetsAt)
+                }
                 if (sessionCostUsd != null) {
                     BasicText(
                         "This session $${String.format(Locale.US, "%.4f", sessionCostUsd)}",

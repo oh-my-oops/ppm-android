@@ -75,6 +75,14 @@ fun claudeTokenNote(info: AccountInfo?, now: Long): AccountTokenNote? {
     return null
 }
 
+/** One per-model weekly limit row on the phone's Claude account card (e.g. Opus, Sonnet, Fable). */
+data class ClaudeScopedBucketView(
+    val label: String,
+    /** Null (drawn "—") when the window is over in a stale reading. */
+    val percent: Int?,
+    val reset: String?,
+)
+
 /** What the phone's Claude card draws, decided once so a test can read it. */
 data class ClaudeCardView(
     /** Null (drawn "—") for a window that is over in a [stale] reading; 0 for a window the usage does not have. */
@@ -87,11 +95,43 @@ data class ClaudeCardView(
     /** "18h 29m ago" for a stale reading, else null. */
     val updatedAgo: String?,
     val tokenNote: AccountTokenNote?,
+    /** Per-model weekly limits (`weeklyOpus`, `weeklySonnet`, `weeklyScoped`) in web/tablet card order. */
+    val scopedBuckets: List<ClaudeScopedBucketView> = emptyList(),
 )
 
 fun claudeCardView(info: AccountInfo?, usage: AccountUsage, now: Long): ClaudeCardView {
     val current = currentClaudeUsage(usage, now)
     val stale = isClaudeUsageStale(usage.lastFetchedAt, now)
+    val scoped = buildList {
+        usage.weeklyOpus?.let { raw ->
+            add(
+                ClaudeScopedBucketView(
+                    label = "Weekly (Opus)",
+                    percent = claudeBucketPercent(raw, now, stale),
+                    reset = formatResetTime(current.weeklyOpus, now),
+                ),
+            )
+        }
+        usage.weeklySonnet?.let { raw ->
+            add(
+                ClaudeScopedBucketView(
+                    label = "Weekly (Sonnet)",
+                    percent = claudeBucketPercent(raw, now, stale),
+                    reset = formatResetTime(current.weeklySonnet, now),
+                ),
+            )
+        }
+        usage.weeklyScoped.forEachIndexed { index, raw ->
+            val name = raw.label?.trim()?.takeIf { it.isNotEmpty() } ?: return@forEachIndexed
+            add(
+                ClaudeScopedBucketView(
+                    label = scopedBucketLabel(name),
+                    percent = claudeBucketPercent(raw, now, stale),
+                    reset = formatResetTime(current.weeklyScoped.getOrNull(index), now),
+                ),
+            )
+        }
+    }
     return ClaudeCardView(
         // `?.let { … } ?: 0` would turn the null of an over window into 0 too.
         sessionPercent = if (usage.session == null) 0 else claudeBucketPercent(usage.session!!, now, stale),
@@ -101,5 +141,6 @@ fun claudeCardView(info: AccountInfo?, usage: AccountUsage, now: Long): ClaudeCa
         stale = stale,
         updatedAgo = if (stale) formatLastUpdated(isoMillis(usage.lastFetchedAt), now) else null,
         tokenNote = claudeTokenNote(info, now),
+        scopedBuckets = scoped,
     )
 }

@@ -57,6 +57,7 @@ import dev.ohmyoops.ppm.app.ui.SessionListPanel
 import dev.ohmyoops.ppm.app.ui.rememberReconnectIndicator
 import dev.ohmyoops.ppm.app.ui.rememberSwitchAccounts
 import dev.ohmyoops.ppm.app.ui.phone.chat.PhoneAccountSheet
+import dev.ohmyoops.ppm.app.ui.phone.chat.PhoneAccountUsageSheet
 import dev.ohmyoops.ppm.app.ui.phone.chat.PhoneActivityChip
 import dev.ohmyoops.ppm.app.ui.phone.chat.PhoneAttachSheet
 import dev.ohmyoops.ppm.app.ui.phone.chat.PhoneBackgroundCommand
@@ -172,6 +173,7 @@ internal fun PhoneChatContent(
     var showSessionInfoSheet by remember { mutableStateOf(false) }
     var showAttachSheet by remember { mutableStateOf(false) }
     var showAccountSheet by remember { mutableStateOf(false) }
+    var showUsageSheet by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var debugOpen by remember { mutableStateOf(false) }
     var reviewing by remember { mutableStateOf<PhoneSessionReview?>(null) }
@@ -208,7 +210,7 @@ internal fun PhoneChatContent(
     // Antigravity's accounts are its own panel (`AntigravityUsagePanel`), not the Claude/Codex switcher.
     val isAntigravity = providerId == "antigravity"
     val hasAccounts = providerId == "claude" || providerId == "codex" || isAntigravity
-    val switcher = rememberSwitchAccounts(model, providerId, enabled = showAccountSheet && !isAntigravity)
+    val switcher = rememberSwitchAccounts(model, providerId, enabled = (showAccountSheet || showUsageSheet) && !isAntigravity)
     val pickedAccountId = chatTab?.servingAccount?.id ?: chatTab?.claimedAccountId
     val pickedAccountLabel = chatTab?.servingAccount?.label ?: chatTab?.claimedAccountLabel
     val usageSummary = remember(providerId, usageInfo, pickedAccountId, pickedAccountLabel, switcher.accounts, stateModel) {
@@ -377,7 +379,13 @@ internal fun PhoneChatContent(
                             usageInfo = usageInfo,
                             providerId = providerId,
                             pickedAccountId = pickedAccountId,
-                            onViewUsage = { if (hasAccounts) showAccountSheet = true },
+                            onViewUsage = {
+                                if (hasAccounts && !isAntigravity) {
+                                    showUsageSheet = true
+                                } else if (hasAccounts) {
+                                    showAccountSheet = true
+                                }
+                            },
                             onSwitchAccount = if (usage != null && !chatTab.providerPending && !chatTab.firstSendPending) {
                                 { id, label -> model.selectAccount(chatTab, id, label) { usage.reader.read(refresh = false) } }
                             } else {
@@ -723,6 +731,29 @@ internal fun PhoneChatContent(
                 summary = usageSummary,
                 switcher = switcher,
                 onDismiss = { showAccountSheet = false },
+                onViewUsage = if (!isAntigravity) {
+                    {
+                        showAccountSheet = false
+                        showUsageSheet = true
+                    }
+                } else {
+                    null
+                },
+            )
+        }
+
+        if (showUsageSheet && chatTab != null && usage != null && !isAntigravity) {
+            PhoneAccountUsageSheet(
+                model = model,
+                tab = chatTab,
+                usage = usage,
+                summary = usageSummary,
+                switcher = switcher,
+                onSwitchAccount = {
+                    showUsageSheet = false
+                    showAccountSheet = true
+                },
+                onDismiss = { showUsageSheet = false },
             )
         }
 

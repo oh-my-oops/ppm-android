@@ -29,6 +29,36 @@ fun footerUsageTone(pct: Int?): FooterUsageTone = when {
     else -> FooterUsageTone.WARN
 }
 
+/** One per-model weekly limit shown in the chat footer chip/ring and menu (e.g. Fable, Opus, Sonnet). */
+data class ScopedFooterWindow(
+    val label: String,
+    val pct: Int,
+    val resetsAt: String? = null,
+)
+
+private fun extractScopedFooterWindows(
+    weeklyOpus: LimitBucket?,
+    weeklySonnet: LimitBucket?,
+    weeklyScoped: List<LimitBucket>,
+    now: Long,
+): List<ScopedFooterWindow> = buildList {
+    weeklyOpus?.let { b ->
+        usagePercentOrNull(b.utilization)?.let { pct ->
+            add(ScopedFooterWindow("Opus", pct, bucketResetsAt(b, now)))
+        }
+    }
+    weeklySonnet?.let { b ->
+        usagePercentOrNull(b.utilization)?.let { pct ->
+            add(ScopedFooterWindow("Sonnet", pct, bucketResetsAt(b, now)))
+        }
+    }
+    for (b in weeklyScoped) {
+        val label = b.label?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+        val pct = usagePercentOrNull(b.utilization) ?: continue
+        add(ScopedFooterWindow(label, pct, bucketResetsAt(b, now)))
+    }
+}
+
 /** One account in the chat's `Switch account` list (`SwitchAccount` in `chat-account-switch.ts`). */
 data class SwitchAccount(
     val id: String,
@@ -46,6 +76,8 @@ data class SwitchAccount(
     val signedOut: Boolean = false,
     /** Free limit resets the account holds and when the nearest expires; count 0 when it holds none. */
     val resets: ResetsSummary? = null,
+    /** Per-model weekly limits (Claude `weeklyScoped`, `weeklyOpus`, `weeklySonnet`) for footer fallback. */
+    val scoped: List<ScopedFooterWindow> = emptyList(),
 )
 
 /** Result of [orderSwitchAccounts]. */
@@ -103,6 +135,12 @@ fun claudeSwitchAccount(
         refusal = refusal,
         signedOut = signedOut,
         resets = claudeResetsSummary(entry.usage.limitResets),
+        scoped = extractScopedFooterWindows(
+            weeklyOpus = entry.usage.weeklyOpus,
+            weeklySonnet = entry.usage.weeklySonnet,
+            weeklyScoped = entry.usage.weeklyScoped,
+            now = now,
+        ),
     )
 }
 
@@ -191,6 +229,8 @@ data class FooterUsageSummary(
     val plan: String?,
     val who: String,
     val ringTitle: String,
+    /** Per-model weekly limits for Claude (empty for Antigravity, whose `weeklyScoped` are quota groups). */
+    val scoped: List<ScopedFooterWindow> = emptyList(),
 )
 
 fun resolveFooterUsage(
@@ -228,7 +268,17 @@ fun resolveFooterUsage(
         usageMatches -> bucketResetsAt(usageInfo?.weekly, now) ?: usageInfo?.sevenDayResetsAt?.takeIf { isoMillis(it) != null }
         else -> listed?.weekResetsAt
     }
-    val hasUsage = fiveHourPct != null || weekPct != null
+    val scoped = when {
+        providerId == "antigravity" -> emptyList()
+        usageMatches -> extractScopedFooterWindows(
+            weeklyOpus = usageInfo?.weeklyOpus,
+            weeklySonnet = usageInfo?.weeklySonnet,
+            weeklyScoped = usageInfo?.weeklyScoped.orEmpty(),
+            now = now,
+        )
+        else -> listed?.scoped.orEmpty()
+    }
+    val hasUsage = fiveHourPct != null || weekPct != null || scoped.isNotEmpty()
     val accountLabel = pickedAccountLabel
         ?: (if (usageMatches) usageInfo?.activeAccountLabel else null)
         ?: listed?.label
@@ -239,12 +289,15 @@ fun resolveFooterUsage(
         val reset = formatResetCountdown(resetsAt, now)
         return "$label $pct%${if (reset != null) " (resets $reset)" else ""}"
     }
-    val ringTitle = listOfNotNull(
-        accountLabel?.takeIf(String::isNotEmpty),
-        agyRing?.group,
-        windowTitle("5h", fiveHourPct, fiveHourResetsAt),
-        windowTitle("Week", weekPct, weekResetsAt),
-    ).joinToString(" · ")
+    val ringTitle = buildList {
+        accountLabel?.takeIf(String::isNotEmpty)?.let(::add)
+        agyRing?.group?.let(::add)
+        windowTitle("5h", fiveHourPct, fiveHourResetsAt)?.let(::add)
+        windowTitle("Week", weekPct, weekResetsAt)?.let(::add)
+        for (s in scoped) {
+            windowTitle(s.label, s.pct, s.resetsAt)?.let(::add)
+        }
+    }.joinToString(" · ")
     return FooterUsageSummary(
         currentId = currentId,
         usageMatches = usageMatches,
@@ -257,5 +310,6 @@ fun resolveFooterUsage(
         plan = plan,
         who = who,
         ringTitle = ringTitle,
+        scoped = scoped,
     )
 }
