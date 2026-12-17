@@ -218,4 +218,73 @@ class ScopedUsageAndAccountDialogTest {
         assertEquals("Last 24h · shares overlap", contributingRangeNote(ContributingRange.DAY))
         assertEquals("Last 7 days · shares overlap", contributingRangeNote(ContributingRange.WEEK))
     }
+
+    @Test
+    fun `resolveAccountUsageBuckets with usageMatches false reads claudeEntry instead of another account's usageInfo`() {
+        val otherAccountUsage = UsageInfo(
+            activeAccountId = "other",
+            fiveHour = 0.99,
+            sevenDay = 0.98,
+            session = bucket(0.99, "2026-12-17T06:00:00Z", windowHours = 5.0),
+            weekly = bucket(0.98, "2026-12-18T00:00:00Z"),
+            weeklyScoped = listOf(bucket(0.97, "2026-12-18T00:00:00Z", label = "OtherModel")),
+        )
+        val pickedEntry = AccountUsageEntry(
+            accountId = "picked",
+            accountLabel = "Picked",
+            accountStatus = "active",
+            isOAuth = true,
+            usage = AccountUsage(
+                session = bucket(0.12, "2026-12-17T09:00:00Z", windowHours = 5.0),
+                weekly = bucket(0.34, "2026-12-20T12:00:00Z"),
+                weeklyScoped = listOf(bucket(0.20, "2026-12-20T12:00:00Z", label = "Fable")),
+            ),
+        )
+        val rows = limitRows(
+            resolveAccountUsageBuckets(
+                usageInfo = otherAccountUsage,
+                usageMatches = false,
+                claudeEntry = pickedEntry,
+                listed = SwitchAccount(id = "picked", label = "Picked", fiveHourPct = 55, weekPct = 66),
+            ),
+            now = now,
+        )
+        assertEquals(listOf("five_hour", "week", "scoped:Fable"), rows.map { it.key })
+        assertEquals(listOf(12, 34, 20), rows.map { it.pct })
+        assertEquals("2026-12-17T09:00:00Z", rows[0].resetsAt)
+    }
+
+    @Test
+    fun `resolveAccountUsageBuckets with usageMatches false and only listed falls back to listed without borrowing usageInfo`() {
+        val otherAccountUsage = UsageInfo(
+            activeAccountId = "other",
+            fiveHour = 0.99,
+            sevenDay = 0.98,
+            session = bucket(0.99, "2026-12-17T06:00:00Z", windowHours = 5.0),
+            weekly = bucket(0.98, "2026-12-18T00:00:00Z"),
+            weeklyScoped = listOf(bucket(0.97, "2026-12-18T00:00:00Z", label = "OtherModel")),
+        )
+        val listed = SwitchAccount(
+            id = "picked",
+            label = "Picked",
+            fiveHourPct = 15,
+            weekPct = 40,
+            fiveHourResetsAt = "2026-12-17T10:00:00Z",
+            weekResetsAt = "2026-12-21T00:00:00Z",
+            scoped = listOf(ScopedFooterWindow("Fable", 25, "2026-12-21T00:00:00Z")),
+        )
+        val rows = limitRows(
+            resolveAccountUsageBuckets(
+                usageInfo = otherAccountUsage,
+                usageMatches = false,
+                claudeEntry = null,
+                listed = listed,
+            ),
+            now = now,
+        )
+        assertEquals(listOf("five_hour", "week", "scoped:Fable"), rows.map { it.key })
+        assertEquals(listOf(15, 40, 25), rows.map { it.pct })
+        assertEquals("2026-12-17T10:00:00Z", rows[0].resetsAt)
+        assertEquals("2026-12-21T00:00:00Z", rows[2].resetsAt)
+    }
 }
