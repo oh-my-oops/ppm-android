@@ -96,6 +96,7 @@ import dev.ohmyoops.ppm.protocol.AntigravityAccount
 import dev.ohmyoops.ppm.protocol.UsageInfo
 import dev.ohmyoops.ppm.protocol.array
 import dev.ohmyoops.ppm.protocol.get
+import dev.ohmyoops.ppm.state.ClaudeCardView
 import dev.ohmyoops.ppm.state.claudeCardView
 import dev.ohmyoops.ppm.state.codexPlanLabel
 import dev.ohmyoops.ppm.state.antigravityBucketRows
@@ -138,6 +139,15 @@ data class PhoneUsageMeterItem(
     val percent: Int?,
     val resetHint: String? = null,
 )
+
+/** Builds the phone Claude account card's meters: 5-hour session, 7-day weekly, then any per-model limits. */
+internal fun claudePhoneMeters(view: ClaudeCardView): List<PhoneUsageMeterItem> = buildList {
+    add(PhoneUsageMeterItem("5-hour session", view.sessionPercent, view.sessionReset))
+    add(PhoneUsageMeterItem("7-day weekly", view.weeklyPercent, view.weeklyReset))
+    for (scoped in view.scopedBuckets) {
+        add(PhoneUsageMeterItem(scoped.label, scoped.percent, scoped.reset))
+    }
+}
 
 data class PhoneAccountCardData(
     val id: String,
@@ -225,10 +235,7 @@ fun PhoneAccountsPage(
                         view.tokenNote?.needsSignIn == true,
                     renameCurrent = entry.accountLabel.orEmpty(),
                     limitResets = entry.usage.limitResets,
-                    meters = listOf(
-                        PhoneUsageMeterItem("5-hour session", view.sessionPercent, view.sessionReset),
-                        PhoneUsageMeterItem("7-day weekly", view.weeklyPercent, view.weeklyReset),
-                    ),
+                    meters = claudePhoneMeters(view),
                     tokenNote = view.tokenNote?.text,
                     usageStale = view.stale,
                     usageUpdated = view.updatedAgo,
@@ -925,12 +932,15 @@ private fun PhoneAccountCard(
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             BasicText(
                                 text = meter.label,
+                                modifier = Modifier.weight(1f),
                                 style = ppmText(11f, FontWeight.Medium).copy(color = tokens.text2.color),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                             val rightText = buildString {
                                 append(if (meter.percent == null) "—" else "$clamped%")
@@ -942,6 +952,8 @@ private fun PhoneAccountCard(
                             BasicText(
                                 text = rightText,
                                 style = ppmText(11f, kind = FontKind.MONO).copy(color = tokens.text3.color),
+                                maxLines = 1,
+                                softWrap = false,
                             )
                         }
                         Box(

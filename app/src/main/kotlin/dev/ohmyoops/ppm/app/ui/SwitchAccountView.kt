@@ -103,6 +103,8 @@ fun SwitchAccountView(
     modifier: Modifier = Modifier,
     /** Show this account's free resets in Settings, where they are spent. */
     onOpenResets: ((SwitchAccount) -> Unit)? = null,
+    /** Opens Account and usage for the current chat's account (ppm/180). */
+    onViewUsage: (() -> Unit)? = null,
 ) {
     val tokens = LocalPpmTokens.current
     val mobile = LocalPpmMobile.current
@@ -187,12 +189,41 @@ fun SwitchAccountView(
                 softWrap = false,
             )
             Spacer(Modifier.weight(1f))
-            BasicText(
-                if (many) "${accounts.size} accounts · $providerName" else "for this chat",
-                style = ppmText(11f, lineHeight = 15f).copy(color = tokens.text3.color),
-                maxLines = 1,
-                softWrap = false,
-            )
+            if (onViewUsage != null) {
+                Row(
+                    Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .ppmClickable(
+                            pressedColor = tokens.surfaceHover.color,
+                            hoverColor = tokens.surfaceHover.color,
+                            shape = RoundedCornerShape(6.dp),
+                            role = Role.Button,
+                            onClickLabel = "View usage",
+                            onClick = onViewUsage,
+                        )
+                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                        .testTag("switch-account-view-usage"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    BasicText(
+                        "View usage",
+                        style = ppmText(if (mobile) 12f else 11f, FontWeight.Medium, lineHeight = 16f).copy(
+                            color = tokens.accent.color,
+                        ),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                    PpmIcon(ProductIcon.ChevronRight, 12.dp, tokens.accent.color)
+                }
+            } else {
+                BasicText(
+                    if (many) "${accounts.size} accounts · $providerName" else "for this chat",
+                    style = ppmText(11f, lineHeight = 15f).copy(color = tokens.text3.color),
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
         }
 
         error?.let { err ->

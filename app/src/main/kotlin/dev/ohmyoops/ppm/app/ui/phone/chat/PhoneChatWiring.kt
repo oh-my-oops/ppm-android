@@ -53,8 +53,10 @@ import dev.ohmyoops.ppm.app.PrewarmAsk
 import dev.ohmyoops.ppm.app.ReviewTab
 import dev.ohmyoops.ppm.app.TextInputFocus
 import dev.ohmyoops.ppm.app.ui.rememberShellCodeActions
+import dev.ohmyoops.ppm.app.ui.AccountUsageSheet
 import dev.ohmyoops.ppm.app.ui.AntigravityUsagePanel
 import dev.ohmyoops.ppm.app.ui.BottomSheet
+import dev.ohmyoops.ppm.app.ui.LocalResetClock
 import dev.ohmyoops.ppm.app.ui.designShotReader
 import dev.ohmyoops.ppm.app.ui.LocalSheetContentTop
 import dev.ohmyoops.ppm.app.ui.SwitchAccountView
@@ -79,6 +81,7 @@ import dev.ohmyoops.ppm.chat.ReviewSheet
 import dev.ohmyoops.ppm.chat.ReviewTabContext
 import dev.ohmyoops.ppm.chat.ToolImages
 import dev.ohmyoops.ppm.client.chatUsage
+import dev.ohmyoops.ppm.client.usageContributing
 import dev.ohmyoops.ppm.design.LocalPpmTokens
 import dev.ohmyoops.ppm.design.PpmIcon
 import dev.ohmyoops.ppm.design.ProductIcon
@@ -103,6 +106,11 @@ import dev.ohmyoops.ppm.state.UsageCache
 import dev.ohmyoops.ppm.state.UsageReader
 import dev.ohmyoops.ppm.state.UsageScope
 import dev.ohmyoops.ppm.state.UsageSnapshot
+import dev.ohmyoops.ppm.state.accountUsageDisplayName
+import dev.ohmyoops.ppm.state.accountUsagePlanLine
+import dev.ohmyoops.ppm.state.limitRows
+import dev.ohmyoops.ppm.state.manageUsageLink
+import dev.ohmyoops.ppm.state.resolveAccountUsageBuckets
 import dev.ohmyoops.ppm.state.workspace.SourceLine
 import dev.ohmyoops.ppm.state.workspace.WorkspaceTab
 import java.io.File
@@ -487,9 +495,15 @@ internal fun PhoneSessionReviewOverlay(model: AppModel, opened: PhoneSessionRevi
     }
 }
 
-/** "5h 34% · Wk 12%", the account chip's second line, from the usage the footer's rings show. */
+/** "5h 34% · Wk 12% · Fable 25%", the account chip's usage text, from the usage the footer's rings show. */
 internal fun phoneAccountUsageText(summary: FooterUsageSummary): String? =
-    listOfNotNull(summary.fiveHourPct?.let { "5h $it%" }, summary.weekPct?.let { "Wk $it%" }).joinToString(" · ").ifEmpty { null }
+    buildList {
+        summary.fiveHourPct?.let { add("5h $it%") }
+        summary.weekPct?.let { add("Wk $it%") }
+        for (scoped in summary.scoped) {
+            add("${scoped.label} ${scoped.pct}%")
+        }
+    }.joinToString(" · ").ifEmpty { null }
 
 /**
  * The account chip's sheet: the ··· menu's "Switch account" view (`switch-account-view.tsx`), on
@@ -503,6 +517,7 @@ internal fun PhoneAccountSheet(
     summary: FooterUsageSummary,
     switcher: SwitchAccountsState,
     onDismiss: () -> Unit,
+    onViewUsage: (() -> Unit)? = null,
 ) {
     if (tab.providerId == "antigravity") {
         // The tablet footer's Antigravity usage: its accounts, their quota with its age and a stale
@@ -550,8 +565,61 @@ internal fun PhoneAccountSheet(
             onReauth = { accounts() },
             onAddAccount = accounts,
             onManage = accounts,
+            onViewUsage = onViewUsage,
         )
     }
+}
+
+/**
+ * The phone's "Account and usage" bottom sheet (ppm/180): every limit for the current chat's
+ * account (including per-model scoped limits) and, for Claude, what has been using them up.
+ */
+@Composable
+internal fun PhoneAccountUsageSheet(
+    model: AppModel,
+    tab: ChatTab,
+    usage: PhoneChatUsage,
+    summary: FooterUsageSummary,
+    switcher: SwitchAccountsState,
+    onSwitchAccount: (() -> Unit)? = null,
+    onDismiss: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val now = LocalResetClock.current()
+    val isClaude = tab.providerId.isEmpty() || tab.providerId == "claude"
+    val currentId = summary.currentId
+    val claudeInfo = if (isClaude && currentId != null) switcher.claudeInfoById[currentId] else null
+    val claudeEntry = if (isClaude && currentId != null) switcher.claudeUsageById[currentId] else null
+    val listed = switcher.accounts.firstOrNull { it.id == currentId }
+    val buckets = resolveAccountUsageBuckets(
+        usageInfo = usage.shown?.usage,
+        usageMatches = summary.usageMatches,
+        claudeEntry = claudeEntry,
+        listed = listed,
+    )
+    val rows = remember(buckets, now) { limitRows(buckets, now) }
+    val accountName = accountUsageDisplayName(claudeInfo, summary.accountLabel)
+    val planLine = accountUsagePlanLine(tab.providerId, claudeInfo, summary.plan)
+    val manage = manageUsageLink(tab.providerId)
+
+    AccountUsageSheet(
+        account = accountName,
+        plan = planLine,
+        rows = rows,
+        manage = manage,
+        showContributing = isClaude,
+        contributingAccountId = currentId,
+        loadContributing = if (isClaude) {
+            { range, accountId ->
+                model.api?.usageContributing(range, accountId) ?: throw IllegalStateException("Not connected")
+            }
+        } else {
+            null
+        },
+        onRefresh = { scope.launch { usage.reader.read(refresh = true) } },
+        onSwitchAccount = onSwitchAccount,
+        onClose = onDismiss,
+    )
 }
 
 /**

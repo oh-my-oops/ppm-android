@@ -21,11 +21,17 @@ data class AccountInfo(
     /** Plan flags from `profileData.account` (`claudePlanLabel`). */
     val hasClaudeMax: Boolean = false,
     val hasClaudePro: Boolean = false,
+    /** Email and organization from `profileData` (`AccountUsageDialog` / `claudePlanLine`). */
+    val profileEmail: String? = null,
+    val organizationType: String? = null,
+    val organizationName: String? = null,
 ) {
     companion object {
         fun from(value: JsonElement?): AccountInfo? {
             val id = value["id"].string ?: return null
-            val profileAccount = value["profileData"]["account"]
+            val profileData = value["profileData"]
+            val profileAccount = profileData["account"]
+            val profileOrg = profileData["organization"]
             return AccountInfo(
                 id = id,
                 label = value["label"].string,
@@ -37,6 +43,9 @@ data class AccountInfo(
                 grantExpiresAt = value["grantExpiresAt"].long,
                 hasClaudeMax = profileAccount["has_claude_max"].bool == true,
                 hasClaudePro = profileAccount["has_claude_pro"].bool == true,
+                profileEmail = profileAccount["email"].string,
+                organizationType = profileOrg["organization_type"].string,
+                organizationName = profileOrg["name"].string,
             )
         }
     }

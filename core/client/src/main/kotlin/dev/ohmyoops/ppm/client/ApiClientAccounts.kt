@@ -5,6 +5,8 @@ import dev.ohmyoops.ppm.protocol.AccountUsageEntry
 import dev.ohmyoops.ppm.protocol.AntigravityAccount
 import dev.ohmyoops.ppm.protocol.ClaudeLimitResetAnswer
 import dev.ohmyoops.ppm.protocol.CodexAccount
+import dev.ohmyoops.ppm.protocol.ContributingRange
+import dev.ohmyoops.ppm.protocol.UsageContributing
 import dev.ohmyoops.ppm.protocol.UsageInfo
 import dev.ohmyoops.ppm.protocol.array
 import dev.ohmyoops.ppm.protocol.get
@@ -48,6 +50,17 @@ suspend fun ApiClient.activeAccount(): AccountInfo? = AccountInfo.from(call("GET
 suspend fun ApiClient.accountUsages(refresh: Boolean = false): List<AccountUsageEntry> =
     call("GET", "/api/accounts/usage", query = if (refresh) listOf("refresh" to "1") else emptyList()).array.orEmpty()
         .mapNotNull(AccountUsageEntry::from)
+
+/**
+ * `GET /api/usage/contributing`: what has been consuming a Claude account's limits on this machine
+ * (`fetchUsageContributing` in `usage-contributing.ts`, ppm/180). Read-only GET route.
+ */
+suspend fun ApiClient.usageContributing(range: ContributingRange, accountId: String? = null): UsageContributing {
+    val query = mutableListOf("range" to range.wire)
+    if (!accountId.isNullOrEmpty()) query += "account" to accountId
+    return UsageContributing.from(call("GET", "/api/usage/contributing", query))
+        ?: throw PpmError.BadResponse("Unexpected usage contributing response.")
+}
 
 /**
  * `PATCH /api/accounts/:id {status}`: switches a Claude account on or off. Switching one back on

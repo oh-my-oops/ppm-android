@@ -48,6 +48,8 @@ import dev.ohmyoops.ppm.design.LocalPpmTokens
 import dev.ohmyoops.ppm.design.PpmIcon
 import dev.ohmyoops.ppm.design.ProductIcon
 import dev.ohmyoops.ppm.design.ppmText
+import dev.ohmyoops.ppm.protocol.AccountInfo
+import dev.ohmyoops.ppm.protocol.AccountUsageEntry
 import dev.ohmyoops.ppm.protocol.AgentSource
 import dev.ohmyoops.ppm.protocol.CodexAccount
 import dev.ohmyoops.ppm.protocol.SessionInfo
@@ -91,6 +93,8 @@ data class SwitchAccountsState(
     val accounts: List<SwitchAccount> = emptyList(),
     val loading: Boolean = false,
     val reload: () -> Unit = {},
+    val claudeInfoById: Map<String, AccountInfo> = emptyMap(),
+    val claudeUsageById: Map<String, AccountUsageEntry> = emptyMap(),
 )
 
 private class FooterClaudeAccountsSource(private val model: AppModel) : AccountsData.Source {
@@ -175,10 +179,15 @@ fun rememberSwitchAccounts(
         }
     }
 
+    val claudeInfoById = remember(claudeState.accounts) { claudeState.accounts.associateBy { it.id } }
+    val claudeUsageById = remember(claudeState.usages) { claudeState.usages.associateBy { it.accountId } }
+
     return SwitchAccountsState(
         accounts = accounts,
         loading = if (isCodex) codexPair == null && enabled else claudeState.initialLoading && enabled,
         reload = reload,
+        claudeInfoById = if (isCodex) emptyMap() else claudeInfoById,
+        claudeUsageById = if (isCodex) emptyMap() else claudeUsageById,
     )
 }
 
@@ -341,6 +350,9 @@ fun ChatFooterTools(
                 ) {
                     UsageWindow(label = "5h", pct = resolved.fiveHourPct, narrow = narrow)
                     UsageWindow(label = "Wk", pct = resolved.weekPct, narrow = narrow)
+                    for (s in resolved.scoped) {
+                        UsageWindow(label = s.label, pct = s.pct, narrow = narrow)
+                    }
                 }
             }
             Box(
@@ -453,6 +465,7 @@ fun ChatFooterTools(
                 weekPct = resolved.weekPct,
                 fiveHourResetsAt = resolved.fiveHourResetsAt,
                 weekResetsAt = resolved.weekResetsAt,
+                scoped = resolved.scoped,
                 sessionCostUsd = usageInfo.totalCostUsd,
                 accountCount = if (switcher.loading) null else maxOf(switcher.accounts.size, 1),
                 onSwitchAccount = if (hasAccounts) {

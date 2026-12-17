@@ -184,6 +184,7 @@ fun UsageWindow(
 fun UsageTrack(
     pct: Int?,
     modifier: Modifier = Modifier,
+    height: Dp = 4.dp,
 ) {
     val tokens = LocalPpmTokens.current
     val reducedMotion = rememberPrefersReducedMotion()
@@ -198,7 +199,7 @@ fun UsageTrack(
 
     Box(
         modifier
-            .height(4.dp)
+            .height(height)
             .clip(shape)
             .background(tokens.surfaceHover.color),
     ) {

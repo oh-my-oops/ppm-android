@@ -48,6 +48,7 @@ import dev.ohmyoops.ppm.design.PpmIcon
 import dev.ohmyoops.ppm.design.ProductIcon
 import dev.ohmyoops.ppm.design.TruncatedText
 import dev.ohmyoops.ppm.design.ppmText
+import dev.ohmyoops.ppm.state.ScopedFooterWindow
 import java.util.Locale
 
 data class MoreMenuTeamInfo(
@@ -88,6 +89,8 @@ fun ChatMoreMenu(
     /** View, Bookmarks and Export as Markdown ([ChatMoreExtras]); [onOpenBookmarks] opens the drill-in. */
     extras: ChatMoreExtras? = null,
     onOpenBookmarks: () -> Unit = {},
+    /** Per-model weekly limits (Claude `weeklyScoped`) drawn under the 5-hour and weekly meters. */
+    scoped: List<ScopedFooterWindow> = emptyList(),
 ) {
     val tokens = LocalPpmTokens.current
     val mobile = LocalPpmMobile.current
@@ -119,6 +122,9 @@ fun ChatMoreMenu(
                 )
                 UsageMeter("5 hours", fiveHourPct, resetsAt = fiveHourResetsAt)
                 UsageMeter("Week", weekPct, resetsAt = weekResetsAt)
+                for (s in scoped) {
+                    UsageMeter(s.label, s.pct, resetsAt = s.resetsAt)
+                }
                 if (sessionCostUsd != null) {
                     BasicText(
                         "This session $${String.format(Locale.US, "%.4f", sessionCostUsd)}",
