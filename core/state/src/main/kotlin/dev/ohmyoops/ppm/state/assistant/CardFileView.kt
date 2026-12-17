@@ -18,16 +18,19 @@ import kotlinx.coroutines.flow.flow
  * `card-file-viewer.tsx`), kept apart from drawing so it is tested without a screen.
  */
 
-/** The row's Open button: Play for a video, View for a PDF, Open for a picture; none for a download-only file. */
+/** The row's Open button: Play for a video, View for a PDF, Open for a picture or audio; none for a download-only file. */
 fun cardFileOpenLabel(kind: CardFileKind): String? = when (kind) {
     CardFileKind.VIDEO -> "Play"
     CardFileKind.PDF -> "View"
-    CardFileKind.IMAGE -> "Open"
+    CardFileKind.IMAGE, CardFileKind.AUDIO -> "Open"
     CardFileKind.OTHER -> null
 }
 
 /** A picture this small also shows a thumbnail on the card; a larger one waits for Open. */
 fun cardFileShowsThumbnail(file: CardFile): Boolean = file.kind == CardFileKind.IMAGE && file.size <= CARD_FILE_THUMBNAIL_BYTES
+
+/** An audio file shows an inline player under its row on the card (ppm/187). */
+fun cardFileShowsAudioPlayer(file: CardFile): Boolean = file.kind == CardFileKind.AUDIO
 
 /**
  * The largest picture the viewer reads whole to show (the web shows any; a phone's memory does not

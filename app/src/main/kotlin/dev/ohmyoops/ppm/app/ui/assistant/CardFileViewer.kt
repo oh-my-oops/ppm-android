@@ -71,7 +71,9 @@ import dev.ohmyoops.ppm.state.assistant.cardFilePlaying
 import dev.ohmyoops.ppm.state.assistant.cardFileQualityToggle
 import dev.ohmyoops.ppm.state.assistant.cardFileSubtitle
 import dev.ohmyoops.ppm.state.assistant.cardFileViewStates
+import dev.ohmyoops.ppm.state.media.CARD_AUDIO_FAILURE_LINE
 import dev.ohmyoops.ppm.state.media.CARD_VIDEO_FAILURE_LINE
+import dev.ohmyoops.ppm.state.media.MediaKind
 import dev.ohmyoops.ppm.state.media.MediaSource
 import dev.ohmyoops.ppm.state.media.VideoQuality
 import dev.ohmyoops.ppm.state.media.readVideoQuality
@@ -158,6 +160,10 @@ internal fun CardFileViewer(model: AppModel, api: ApiClient, id: String, onClose
                             api, remember(state.file.id) { MediaSource.cardFile(state.file.id, state.file.name) },
                             Modifier.fillMaxSize().testTag("card-file-video"), smooth = playing == VideoQuality.SMOOTH,
                         ) { _, _ -> WhiteLines(CARD_VIDEO_FAILURE_LINE, alert = true) }
+                        CardFileKind.AUDIO -> MediaFilePlayer(
+                            api, remember(state.file.id) { MediaSource.cardFile(state.file.id, state.file.name, MediaKind.AUDIO) },
+                            Modifier.fillMaxSize().testTag("card-file-audio-viewer"),
+                        ) { _, _ -> WhiteLines(CARD_AUDIO_FAILURE_LINE, alert = true) }
                         CardFileKind.IMAGE -> CardFileImage(api, state.file)
                         CardFileKind.PDF -> CardFilePdf(api, state.file)
                         CardFileKind.OTHER -> WhiteLines("This file has no preview in the browser.", "Use Download to save it.")

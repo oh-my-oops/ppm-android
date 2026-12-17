@@ -153,8 +153,9 @@ class MediaPlaybackController internal constructor(
         if (!accepts(id)) return
         if (current.mode == MediaMode.NATIVE && current.source?.cardFileId != null) {
             // A card's copy is what PPM stored: there is nothing to probe or transcode.
+            val line = if (current.source?.kind == MediaKind.AUDIO) CARD_AUDIO_FAILURE_LINE else CARD_VIDEO_FAILURE_LINE
             mutable.value = current.copy(mode = MediaMode.UNSUPPORTED, playback = null, playing = false, waiting = false,
-                error = MediaPlaybackError(CARD_VIDEO_FAILURE_LINE, httpStatus))
+                error = MediaPlaybackError(line, httpStatus))
         } else if (current.mode == MediaMode.NATIVE && current.source?.kind == MediaKind.VIDEO) {
             mutable.value = current.copy(nativeFallback = true)
             startProbe()
@@ -257,8 +258,9 @@ class MediaPlaybackController internal constructor(
 
     private fun issueNative() {
         val source = current.source ?: return
+        val smoothCard = current.smooth && source.cardFileId != null && source.kind == MediaKind.VIDEO
         mutable.value = current.copy(mode = MediaMode.NATIVE, error = null, waiting = true, playing = false,
-            playback = MediaPlayback(++playbackId, backend.raw(source, current.smooth && source.cardFileId != null), MediaMode.NATIVE,
+            playback = MediaPlayback(++playbackId, backend.raw(source, smoothCard), MediaMode.NATIVE,
                 initialPositionSeconds = current.positionSeconds))
     }
 
@@ -337,6 +339,9 @@ class MediaPlaybackController internal constructor(
 
 /** What a card's video says when this device cannot play the copy PPM kept. */
 const val CARD_VIDEO_FAILURE_LINE = "This video cannot be played here. Use Download to save it."
+
+/** What a card's audio says when this device cannot play the copy PPM kept. */
+const val CARD_AUDIO_FAILURE_LINE = "This audio cannot be played here. Use Download to save it."
 
 /** Web clampSeek: leave half a second before EOF, including native seeks. */
 fun clampMediaSeek(seconds: Double, duration: Double?): Double =

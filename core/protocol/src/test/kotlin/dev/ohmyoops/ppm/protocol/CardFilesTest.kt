@@ -54,6 +54,19 @@ class CardFilesTest {
     }
 
     @Test
+    fun `an audio card file is read as AUDIO with its MIME type`() {
+        val files = card(
+            """{"files":[
+              |{"id":"$id","name":"take-3.wav","size":1200000,"kind":"audio","mime":"audio/wav","sha256":"a1"},
+              |{"id":"${id.reversed()}","name":"voice.ogg","size":48000,"kind":"audio","mime":"audio/ogg","sha256":"a2"}]}""".trimMargin(),
+        ).payload.files
+        assertEquals(2, files.size)
+        assertEquals(CardFile(id, "take-3.wav", 1200000, CardFileKind.AUDIO, "audio/wav", "a1"), files[0])
+        assertEquals(CardFileKind.AUDIO, files[1].kind)
+        assertEquals("audio/ogg", files[1].mime)
+    }
+
+    @Test
     fun `sizes read as a card shows them`() {
         assertEquals("90 B", formatCardFileSize(90))
         assertEquals("812 KB", formatCardFileSize(812 * 1024 + 100))

@@ -40,6 +40,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import dev.ohmyoops.ppm.design.CssSides
@@ -53,11 +54,13 @@ import dev.ohmyoops.ppm.design.cssBorder
 import dev.ohmyoops.ppm.design.cssScrollY
 import dev.ohmyoops.ppm.design.ppmClickable
 import dev.ohmyoops.ppm.design.ppmText
+import dev.ohmyoops.ppm.design.webTitle
 import dev.ohmyoops.ppm.state.BashPartial
 import dev.ohmyoops.ppm.state.ChatViewMode
 import dev.ohmyoops.ppm.state.ShellTokens
 import dev.ohmyoops.ppm.state.ToolRowRules
 import dev.ohmyoops.ppm.state.ToolRowRules.Status
+import dev.ohmyoops.ppm.state.commandTitle
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonElement
 
@@ -185,7 +188,7 @@ internal fun ToolRowView(
                         rowText.copy(color = tokens.text2.color),
                     )
                 } else {
-                    ToolSummaryLine(toolName, input, Modifier)
+                    ToolSummaryLine(toolName, input, Modifier, quietName = true)
                 }
             }
             if (exitCode != null && exitCode != 0) {
@@ -321,10 +324,25 @@ internal fun BashBlockView(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                BasicText(toolName, style = rowText.copy(color = tokens.text2.color))
-                Box(Modifier.weight(1f)) {
-                    if (!description.isNullOrEmpty()) TruncatedText(AnnotatedString(description), linkText.copy(color = tokens.text3.color))
+                val said = description?.trim()?.takeIf { it.isNotEmpty() }
+                val title = remember(said, command) { said ?: commandTitle(command) }
+                val header = buildAnnotatedString {
+                    append(toolName)
+                    if (title != null) {
+                        append(" ")
+                        withStyle(SpanStyle(color = tokens.text.color, fontWeight = FontWeight.Medium)) { append(title) }
+                    }
                 }
+                BasicText(
+                    header,
+                    Modifier
+                        .weight(1f)
+                        .then(if (title != null) Modifier.testTag(if (said != null) "bash-title-description" else "bash-title-command") else Modifier)
+                        .then(if (title != null && said == null) Modifier.webTitle("Named by PPM from the command: the AI gave no description") else Modifier),
+                    style = rowText.copy(color = tokens.text2.color),
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 if (background) BasicText("in background", style = ppmText(10f).copy(color = tokens.text3.color))
                 if (canMove) {
                     SmallLink(
