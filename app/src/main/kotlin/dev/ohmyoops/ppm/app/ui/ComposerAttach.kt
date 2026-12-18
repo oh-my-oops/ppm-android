@@ -81,6 +81,7 @@ import dev.ohmyoops.ppm.app.onEveryTap
 import dev.ohmyoops.ppm.design.ColorsFade
 import dev.ohmyoops.ppm.design.FontKind
 import dev.ohmyoops.ppm.design.GalleryImage
+import dev.ohmyoops.ppm.design.ImageViewer
 import dev.ohmyoops.ppm.design.LocalImageViewer
 import dev.ohmyoops.ppm.design.LocalPpmTokens
 import dev.ohmyoops.ppm.design.ProductIcon
@@ -352,22 +353,7 @@ fun AttachmentChips(
     if (attachments.isEmpty() && extra == null) return
     var expandedId by remember { mutableStateOf<String?>(null) }
     val viewer = LocalImageViewer.current
-    fun preview(attachment: ComposerAttachment) {
-        val pictures = attachments.filter { it.previewable }
-        val index = pictures.indexOfFirst { it.id == attachment.id }
-        if (viewer == null || index < 0) return
-        viewer.show(
-            pictures.map { picture ->
-                GalleryImage("composer:${picture.id}", picture.name) {
-                    // The copy in the box now: a reduced one may have taken the picked one's place.
-                    val current = attachments.firstOrNull { it.id == picture.id } ?: return@GalleryImage null
-                    val file = current.file ?: return@GalleryImage null
-                    withContext(Dispatchers.IO) { runCatching { ViewerImage(current.name, file.readBytes(), current.mediaType) }.getOrNull() }
-                }
-            },
-            index,
-        )
-    }
+    fun preview(attachment: ComposerAttachment) = openComposerPreview(viewer, attachments, attachment.id)
     // The chip whose text is open, while it is still in the box.
     val opened = attachments.firstOrNull { it.id == expandedId }?.textContent?.takeIf { it.isNotEmpty() }
     Column(Modifier.fillMaxWidth().padding(start = inset, end = inset, top = 8.dp)) {
@@ -402,8 +388,29 @@ fun AttachmentChips(
     }
 }
 
+/**
+ * A tap on a picture waiting in the box (`attachment-chips.tsx`'s `previewUrl`): the lightbox opens on it,
+ * among the box's other pictures. The copy in the box now is read, as a reduced one may have taken the
+ * picked one's place. Nothing happens without a viewer or for a file that is not a picture this device can show.
+ */
+internal fun openComposerPreview(viewer: ImageViewer?, attachments: List<ComposerAttachment>, attachmentId: String) {
+    val pictures = attachments.filter { it.previewable }
+    val index = pictures.indexOfFirst { it.id == attachmentId }
+    if (viewer == null || index < 0) return
+    viewer.show(
+        pictures.map { picture ->
+            GalleryImage("composer:${picture.id}", picture.name) {
+                val current = attachments.firstOrNull { it.id == picture.id } ?: return@GalleryImage null
+                val file = current.file ?: return@GalleryImage null
+                withContext(Dispatchers.IO) { runCatching { ViewerImage(current.name, file.readBytes(), current.mediaType) }.getOrNull() }
+            }
+        },
+        index,
+    )
+}
+
 /** A picture this device can show: the web's `previewUrl`. */
-private val ComposerAttachment.previewable get() = thumbnail != null && file != null
+internal val ComposerAttachment.previewable get() = thumbnail != null && file != null
 
 /** What a tap on a chip's body does. */
 internal enum class ChipBodyAction { EXPAND, PREVIEW, NONE }

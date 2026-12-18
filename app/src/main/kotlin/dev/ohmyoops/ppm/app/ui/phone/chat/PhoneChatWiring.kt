@@ -55,6 +55,7 @@ import dev.ohmyoops.ppm.app.TextInputFocus
 import dev.ohmyoops.ppm.app.ui.rememberShellCodeActions
 import dev.ohmyoops.ppm.app.ui.AccountUsageSheet
 import dev.ohmyoops.ppm.app.ui.AntigravityUsagePanel
+import dev.ohmyoops.ppm.app.ui.previewable
 import dev.ohmyoops.ppm.app.ui.BottomSheet
 import dev.ohmyoops.ppm.app.ui.LocalResetClock
 import dev.ohmyoops.ppm.app.ui.designShotReader
@@ -257,7 +258,7 @@ internal fun phoneDraftAttachments(attachments: List<ComposerAttachment>): List<
         ComposerAttachment.Status.ERROR -> "Upload failed"
         ComposerAttachment.Status.READY -> a.file?.length()?.takeIf { it > 0 }?.let(::phoneFileSize) ?: "Ready"
     }
-    PhoneDraftAttachment(a.id, a.name, status, a.isImage)
+    PhoneDraftAttachment(a.id, a.name, status, a.isImage, previewable = a.previewable)
 }
 
 internal fun phoneFileSize(bytes: Long): String = when {

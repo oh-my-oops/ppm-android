@@ -44,6 +44,8 @@ import dev.ohmyoops.ppm.app.ui.ChatFindBar
 import dev.ohmyoops.ppm.app.ui.ChatSideQuestion
 import dev.ohmyoops.ppm.app.ui.ComposerPickerList
 import dev.ohmyoops.ppm.app.ui.VoiceMessageEffects
+import dev.ohmyoops.ppm.app.ui.openComposerPreview
+import dev.ohmyoops.ppm.design.LocalImageViewer
 import dev.ohmyoops.ppm.app.ui.voiceHolds
 import dev.ohmyoops.ppm.app.ui.ChatSessionSchedulesChip
 import dev.ohmyoops.ppm.app.ui.ConnectionChip
@@ -162,6 +164,7 @@ internal fun PhoneChatContent(
     // The ··· menu's View, Bookmarks and Export, in Session info; kept here so an export outlives the sheet.
     val moreExtras = if (chatTab != null) key(chatTab) { dev.ohmyoops.ppm.app.ui.rememberChatMoreExtras(model, chatTab) } else null
     val usageInfo = usage?.shown?.usage
+    val imageViewer = LocalImageViewer.current
 
     val fallbackDraft = remember { TextFieldState("") }
     val composerState = chatTab?.draft ?: fallbackDraft
@@ -440,6 +443,7 @@ internal fun PhoneChatContent(
                 },
                 attachments = phoneDraftAttachments(chatTab?.attachments.orEmpty()),
                 onRemoveAttachment = { id -> chatTab?.let { model.removeAttachment(it, id) } },
+                onOpenAttachment = { id -> chatTab?.let { openComposerPreview(imageViewer, it.attachments, id) } },
                 onOpenAttachSheet = if (chatTab != null) ({ showAttachSheet = true }) else null,
                 // The box pasted into keeps its focus, so the keyboard stays as it was.
                 onPasteImages = chatTab?.let { tab -> { uris -> model.attach(context, tab, uris, raiseKeyboard = false) } },

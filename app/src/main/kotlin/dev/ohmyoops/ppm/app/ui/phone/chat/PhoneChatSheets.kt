@@ -290,6 +290,8 @@ data class PhoneDraftAttachment(
     val name: String,
     val sizeLabel: String,
     val isImage: Boolean = false,
+    /** A picture with a copy on this device: a tap opens it in the lightbox. */
+    val previewable: Boolean = false,
 )
 
 /**
@@ -300,6 +302,7 @@ fun PhoneAttachmentTray(
     attachments: List<PhoneDraftAttachment>,
     onRemove: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onOpen: (String) -> Unit = {},
 ) {
     if (attachments.isEmpty()) return
     val tokens = LocalPpmTokens.current
@@ -318,6 +321,12 @@ fun PhoneAttachmentTray(
                     .clip(cardShape)
                     .background(tokens.panel2.color)
                     .cssBorder(tokens.border.color, cardShape)
+                    .ppmClickable(
+                        enabled = item.previewable,
+                        shape = cardShape,
+                        onClickLabel = "Preview ${item.name}",
+                        onClick = { onOpen(item.id) },
+                    )
                     .padding(start = 10.dp, end = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),

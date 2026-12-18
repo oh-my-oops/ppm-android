@@ -188,6 +188,7 @@ fun PhoneChatScreen(
     onCancelReplyEdit: () -> Unit = {},
     attachments: List<PhoneDraftAttachment> = emptyList(),
     onRemoveAttachment: (String) -> Unit = {},
+    onOpenAttachment: (String) -> Unit = {},
     /** Null hides Attach (no chat yet to attach to). */
     onOpenAttachSheet: (() -> Unit)? = null,
     /** Pictures the keyboard or Paste hands the box, to attach; null leaves the box taking text only (no chat yet to attach to). */
@@ -479,6 +480,7 @@ fun PhoneChatScreen(
                                 PhoneAttachmentTray(
                                     attachments = attachments,
                                     onRemove = onRemoveAttachment,
+                                    onOpen = onOpenAttachment,
                                 )
                                 voiceMessageContent?.invoke()
                             }
