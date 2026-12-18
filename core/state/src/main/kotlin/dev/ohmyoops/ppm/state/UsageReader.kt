@@ -35,12 +35,6 @@ data class UsageSnapshot(val scope: UsageScope, val usage: UsageInfo, val fetche
 }
 
 /**
- * What a chip on [providerId] may read from this snapshot: another provider's reading (an Antigravity
- * account's name on a Claude chat, ppm/219) is nothing, never a name or a figure for this chat.
- */
-fun UsageSnapshot?.readingFor(providerId: String): UsageInfo? = this?.takeIf { it.scope.providerId == providerId }?.usage
-
-/**
  * The readings every chat on one server shares (use-usage.ts's module cache), and when each was
  * seeded from a `/chat/prepare`. Main thread only.
  */

@@ -105,7 +105,6 @@ import dev.ohmyoops.ppm.protocol.ProviderInfo
 import dev.ohmyoops.ppm.protocol.ReplyReference
 import dev.ohmyoops.ppm.protocol.TurnOptions
 import dev.ohmyoops.ppm.state.NextOffers
-import dev.ohmyoops.ppm.state.readingFor
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.first
 import dev.ohmyoops.ppm.state.ChatController
@@ -162,7 +161,7 @@ internal fun PhoneChatContent(
     val usage = if (chatTab != null && chatState != null) key(chatTab) { rememberPhoneChatUsage(model, chatTab, chatState) } else null
     // The ··· menu's View, Bookmarks and Export, in Session info; kept here so an export outlives the sheet.
     val moreExtras = if (chatTab != null) key(chatTab) { dev.ohmyoops.ppm.app.ui.rememberChatMoreExtras(model, chatTab) } else null
-    val usageInfo = usage?.shown.readingFor(chatTab?.providerId ?: "claude")
+    val usageInfo = usage?.shown?.usage
 
     val fallbackDraft = remember { TextFieldState("") }
     val composerState = chatTab?.draft ?: fallbackDraft
