@@ -102,14 +102,14 @@ class MarkdownTest {
     }
 
     /** The first lines [source] makes, set as a reply sets them. */
-    private fun annotated(source: String, edge: TextUnit, uriHandler: UriHandler = ignore, tabs: ChatTabs? = null): AnnotatedString {
+    private fun annotated(source: String, edge: TextUnit, uriHandler: UriHandler = ignore, tabs: ChatTabs? = null, sessions: ChatSessionOpener? = null): AnnotatedString {
         fun first(box: HtmlBox): LinesBox? = when (box) {
             is LinesBox -> box
             is FlowBox -> box.children.firstNotNullOfOrNull(::first)
             else -> null
         }
         val lines = first(HtmlBoxes.build(MarkdownHtml.render(source, rawHtml = true), MarkdownStyle.chat))!!
-        return lines.text.annotated(lines.style, MarkdownStyle.chat, BuiltInThemes.auroraDark.tokens, uriHandler, edge, tabs)
+        return lines.text.annotated(lines.style, MarkdownStyle.chat, BuiltInThemes.auroraDark.tokens, uriHandler, edge, tabs, sessionOpener = sessions)
     }
 
     private fun assertInline(source: String, text: String, vararg spans: Span) {
@@ -254,6 +254,38 @@ class MarkdownTest {
         assertNotNull(link.linkInteractionListener)
         link.linkInteractionListener!!.onClick(link)
         assertEquals(listOf("https://ppm.dev/x"), opened)
+    }
+
+    @Test
+    fun `a link to another PPM chat opens that chat, and any other link is left as it was`() {
+        val chats = mutableListOf<ChatSessionTarget>()
+        val urls = mutableListOf<String>()
+        val handler = object : UriHandler {
+            override fun openUri(uri: String) {
+                urls += uri
+            }
+        }
+        fun tap(source: String) {
+            val text = annotated(source, 1.em, handler, sessions = ChatSessionOpener { chats += it })
+            val link = text.getLinkAnnotations(0, text.length).single().item as LinkAnnotation.Url
+            link.linkInteractionListener!!.onClick(link)
+        }
+        // What an AI writes for "chat b7b88951": the app's own path, no origin.
+        tap("[chat b7b88951](/project/nxsys-workspace/chat/claude/b7b88951-fe1d-41b4-91c3-6bc9cf8577fc)")
+        tap("[codex](/project/my%20proj/chat/codex/abc123)")
+        assertEquals(
+            listOf(
+                ChatSessionTarget("nxsys-workspace", "claude", "b7b88951-fe1d-41b4-91c3-6bc9cf8577fc", ""),
+                ChatSessionTarget("my proj", "codex", "abc123", ""),
+            ),
+            chats,
+        )
+        assertTrue(urls.isEmpty())
+        // An outside page still goes to the system; a path that is not a chat's opens nothing.
+        tap("[ppm](https://ppm.dev/project/x/chat/claude/1)")
+        tap("[docs](/project/x/files/a)")
+        assertEquals(2, chats.size)
+        assertEquals(listOf("https://ppm.dev/project/x/chat/claude/1"), urls)
     }
 
     @Test
