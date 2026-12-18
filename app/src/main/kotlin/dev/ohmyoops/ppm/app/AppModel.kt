@@ -5241,9 +5241,21 @@ class ChatTab(val tabId: String, session: SessionInfo?, val project: String, pro
     var session by mutableStateOf(session)
         private set
 
-    /** Where its messages go: the session's provider, or before one the tab's. */
-    var providerId by mutableStateOf(providerId)
-        private set
+    private var providerState by mutableStateOf(session?.providerId?.takeIf { it.isNotEmpty() } ?: providerId)
+
+    /**
+     * Where its messages go: the session's provider, or before one the tab's. A tab holding a session
+     * is on that session's provider, whatever it was told. Another provider is another set of accounts,
+     * so [servingAccount] goes with the old one: a chip must not name an account of a provider the chat
+     * is not on.
+     */
+    var providerId: String
+        get() = providerState
+        private set(value) {
+            if (value == providerState) return
+            providerState = value
+            servingAccount = null
+        }
 
     var controller by mutableStateOf<ChatController?>(null)
         internal set

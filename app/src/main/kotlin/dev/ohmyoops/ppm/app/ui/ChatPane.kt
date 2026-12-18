@@ -259,7 +259,7 @@ fun ChatPane(
     }
     val usageSnapshot by usageReader.snapshot.collectAsState()
     val usageLoading by usageReader.loading.collectAsState()
-    val usage = usageReader.shown(usageScope, usageSnapshot)
+    val usage = usageReader.shown(usageScope, usageSnapshot)?.takeIf { it.scope.providerId == tab.providerId }
     val paneScope = rememberCoroutineScope()
     // The stream's report of who served is the second writer of the serving account, taken once
     // each: a later turn's report, even of the same account, outranks a pick made since. Rotation
