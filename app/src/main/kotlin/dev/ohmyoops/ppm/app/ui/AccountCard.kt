@@ -51,6 +51,9 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -81,19 +84,21 @@ import dev.ohmyoops.ppm.design.ppmText
 import dev.ohmyoops.ppm.design.rememberHover
 import dev.ohmyoops.ppm.protocol.AccountInfo
 import dev.ohmyoops.ppm.protocol.AccountUsageEntry
+import dev.ohmyoops.ppm.protocol.DailyGuard
 import dev.ohmyoops.ppm.protocol.LimitBucket
-import dev.ohmyoops.ppm.state.DailyGuardState
+import dev.ohmyoops.ppm.state.CapsView
+import dev.ohmyoops.ppm.state.CardUsageRow
+import dev.ohmyoops.ppm.state.claudeUsageRows
+import dev.ohmyoops.ppm.state.dailyGuardLines
 import dev.ohmyoops.ppm.state.UsageTone
 import dev.ohmyoops.ppm.state.claudeTokenNote
 import dev.ohmyoops.ppm.state.currentClaudeUsage
-import dev.ohmyoops.ppm.state.isWindowOver
 import dev.ohmyoops.ppm.state.formatExpiry
 import dev.ohmyoops.ppm.state.formatLastUpdated
 import dev.ohmyoops.ppm.state.formatResetTime
 import dev.ohmyoops.ppm.state.isClaudeUsageStale
 import dev.ohmyoops.ppm.state.isExpired
 import dev.ohmyoops.ppm.state.isoMillis
-import dev.ohmyoops.ppm.state.scopedBucketLabel
 import dev.ohmyoops.ppm.state.tokenStatus
 import dev.ohmyoops.ppm.state.usagePercent
 
@@ -112,9 +117,11 @@ fun ThemeTokens.tone(tone: UsageTone): Rgba = when (tone) {
 private val FlashFade = tween<Color>(500, easing = FastOutSlowInEasing)
 
 /**
- * One account as the chat's usage panel shows it (account-card.tsx, dense): its name and badges,
- * the Use button and the on/off switch beside them, its windows, a weekly-only Codex account's
- * Daily guard, its free resets ([resetCreditAction], a section of their own at the bottom), and a
+ * One account as every provider shows it (account-card.tsx, dense), in one order: its name and
+ * badges, the Use button and the on/off switch beside them, its windows ([rows], Claude's own
+ * unless a provider hands over its own), its usage caps ([capsViews], read only), the Daily guard
+ * the server reports for an account with a weekly window, its free resets ([resetCreditAction], a
+ * section of their own at the bottom), and a
  * footer of the facts worth acting on — when the figures were read and when the sign-in ends. An expired account, or one
  * whose sign-in was refused, is dimmed; the expired one also loses its switch.
  *
@@ -139,9 +146,18 @@ fun AccountCard(
     planLabel: String? = null,
     reauthHint: String? = null,
     onReauth: ((id: String) -> Unit)? = null,
-    dailyGuard: CardDailyGuard? = null,
+    dailyGuard: DailyGuard? = null,
     onDailyGuardToggle: (() -> Unit)? = null,
     dailyGuardToggling: Boolean = false,
+    /** The windows to draw; null is a Claude account's own, read from [entry]. */
+    rows: List<CardUsageRow>? = null,
+    capsViews: List<CapsView> = emptyList(),
+    /** A line under the name (an e-mail) and a small outlined tag beside it (where the login lives). */
+    subtitle: String? = null,
+    typeLabel: String? = null,
+    toggleTag: String? = null,
+    typeLabelTag: String? = null,
+    planLabelTag: String? = null,
     resetCreditAction: (@Composable () -> Unit)? = null,
     staleUsageHint: String? = null,
     now: Long = System.currentTimeMillis(),
@@ -149,7 +165,7 @@ fun AccountCard(
     val tokens = LocalPpmTokens.current
     // A window whose reset has passed has restarted (ppm/125); the numbers of one read long ago are dimmed.
     val usage = currentClaudeUsage(entry.usage, now)
-    val readLongAgo = isClaudeUsageStale(usage.lastFetchedAt, now)
+    val readLongAgo = if (rows == null) isClaudeUsageStale(usage.lastFetchedAt, now) else staleUsageHint != null
     val cannotRenew = claudeTokenNote(accountInfo, now)?.takeIf { !it.needsSignIn }
     val status = accountInfo?.status ?: entry.accountStatus
     val isExpired = accountInfo?.isExpired(now) == true
@@ -165,6 +181,7 @@ fun AccountCard(
         else -> unselectableReason
     }
     val shape = RoundedCornerShape(8.dp)
+    val shownRows = rows ?: if (usage.hasBuckets) claudeUsageRows(entry.usage, now) else emptyList()
     // Tailwind writes `/10` and `/40` after `/5` and `/30`, so a flash outranks being active.
     val fill by animateColorAsState(
         when {
@@ -215,34 +232,39 @@ fun AccountCard(
             } else if (needsReauth) {
                 ReauthChip("Sign in again", onReauth?.let { { it(entry.accountId) } })
             }
+            capsViews.firstOrNull { it.name == null && it.chip != null }?.let { CapChip(it.chip!!, it.chipWarning) }
             if (!entry.isOAuth && !isExpired) BasicText("API key", hint, style = ppmText(10f, lineHeight = 15f).copy(color = tokens.text3.color), maxLines = 1, softWrap = false)
+            typeLabel?.let {
+                val outline = RoundedCornerShape(4.dp)
+                BasicText(
+                    it.uppercase(),
+                    Modifier.cssBorder(tokens.border.color, outline).padding(horizontal = 4.dp).let { m -> if (typeLabelTag != null) m.testTag(typeLabelTag) else m },
+                    style = ppmText(10f, lineHeight = 15f).copy(color = tokens.text3.color, letterSpacing = 0.25.sp),
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
             planLabel?.let {
                 // `uppercase tracking-wide`: 0.025em.
-                BasicText(it.uppercase(), hint, style = ppmText(10f, lineHeight = 15f).copy(color = tokens.text3.color, letterSpacing = 0.25.sp), maxLines = 1, softWrap = false)
+                BasicText(it.uppercase(), hint.let { m -> if (planLabelTag != null) m.testTag(planLabelTag) else m }, style = ppmText(10f, lineHeight = 15f).copy(color = tokens.text3.color, letterSpacing = 0.25.sp), maxLines = 1, softWrap = false)
             }
             // `flex items-center gap-0.5 shrink-0`, there even when empty, so its gap still counts.
             Box {
                 if (!isExpired && onToggle != null) {
-                    PpmSwitch(
-                        checked = status != "disabled",
-                        enabled = !toggling && status != "cooldown",
-                        onChange = { onToggle(entry.accountId, status) },
-                    )
+                    Box(if (toggleTag != null) Modifier.testTag(toggleTag) else Modifier) {
+                        PpmSwitch(
+                            checked = status != "disabled",
+                            enabled = !toggling && status != "cooldown",
+                            onChange = { onToggle(entry.accountId, status) },
+                        )
+                    }
                 }
             }
         }
-        if (usage.hasBuckets) {
+        subtitle?.let { BasicText(it, gap, style = ppmText(10f, lineHeight = 15f).copy(color = tokens.text3.color), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        if (shownRows.isNotEmpty()) {
             Column(gap.alpha(if (readLongAgo) 0.5f else 1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                // `usage` has its over windows already reset to 0; the raw reading still knows which were over.
-                val raw = entry.usage
-                fun unknown(bucket: LimitBucket?) = readLongAgo && bucket != null && isWindowOver(bucket, now)
-                AccountBucketRow("5-Hour Session", usage.session, now, unknown(raw.session))
-                AccountBucketRow("Weekly", usage.weekly, now, unknown(raw.weekly))
-                AccountBucketRow("Weekly (Opus)", usage.weeklyOpus, now, unknown(raw.weeklyOpus))
-                AccountBucketRow("Weekly (Sonnet)", usage.weeklySonnet, now, unknown(raw.weeklySonnet))
-                usage.weeklyScoped.forEachIndexed { i, scoped ->
-                    AccountBucketRow(scopedBucketLabel(scoped.label), scoped, now, unknown(raw.weeklyScoped.getOrNull(i)))
-                }
+                for (row in shownRows) AccountUsageBar(row.label, row.pct, row.reset)
             }
         } else {
             BasicText(
@@ -251,6 +273,7 @@ fun AccountCard(
                 style = ppmText(12f, lineHeight = 16f).copy(color = tokens.text3.color),
             )
         }
+        capsViews.filterNot { it.isEmpty }.takeIf { it.isNotEmpty() }?.let { CapsBlock(it, gap) }
         dailyGuard?.let { DailyGuardBox(it, onDailyGuardToggle, dailyGuardToggling, gap) }
         // The account's free resets, last above the footer, so cards side by side line up.
         resetCreditAction?.let { Box(gap.fillMaxWidth()) { it() } }
@@ -282,28 +305,27 @@ fun AccountCard(
     }
 }
 
-/** A weekly-only Codex account's Daily guard (`dailyGuard`): whether it is on, and where the week stands. */
-data class CardDailyGuard(val enabled: Boolean, val state: DailyGuardState)
-
 /**
  * Daily guard (`flex min-h-12 items-center justify-between gap-3 rounded-md border px-2.5 py-1.5`):
- * its title and help mark over today's share of the week, and its switch on the right. Red, with
- * what is used against the cap, once the guard is on and today's share is spent.
+ * its title and help mark over today's share of the week, and its switch on the right. The same
+ * block for Claude, Codex and Antigravity, drawn from the server's reading and never worked out
+ * here: red, with what is used against the cap, once the guard is on and holding turns back (for
+ * Antigravity: any model group; each has a line of its own).
  */
 @Composable
-private fun DailyGuardBox(guard: CardDailyGuard, onToggle: (() -> Unit)?, toggling: Boolean, modifier: Modifier) {
+internal fun DailyGuardBox(guard: DailyGuard, onToggle: (() -> Unit)?, toggling: Boolean, modifier: Modifier = Modifier) {
     val tokens = LocalPpmTokens.current
-    val blocked = guard.enabled && guard.state.blocked
+    val held = guard.held
     val shape = RoundedCornerShape(8.dp)
-    val cap = (guard.state.cap * 100).roundToInt()
     Row(
         modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .clip(shape)
-            .background((if (blocked) tokens.error.opacity(0.05) else tokens.panel.opacity(0.4)).color)
-            .cssBorder((if (blocked) tokens.error.opacity(0.4) else tokens.border.opacity(0.5)).color, shape)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .background((if (held) tokens.error.opacity(0.05) else tokens.panel.opacity(0.4)).color)
+            .cssBorder((if (held) tokens.error.opacity(0.4) else tokens.border.opacity(0.5)).color, shape)
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .testTag(if (held) "daily-guard-held" else "daily-guard"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -311,19 +333,72 @@ private fun DailyGuardBox(guard: CardDailyGuard, onToggle: (() -> Unit)?, toggli
         // under it runs past the column a word at a time, as the web's do.
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             ShrinkRow(6.dp, between = false) {
-                BasicText("Daily guard", style = ppmText(12f, FontWeight.Medium, lineHeight = 16f).copy(color = (if (blocked) tokens.error else tokens.text2).color))
+                BasicText("Daily guard", style = ppmText(12f, FontWeight.Medium, lineHeight = 16f).copy(color = (if (held) tokens.error else tokens.text2).color))
                 // The help mark's tooltip waits for 13a; its `cursor-help` and hover colour do not.
                 val hover = rememberHover(instant = true)
                 Box(Modifier.pointerHoverIcon(WebCursor.Help).hoverable(hover.source)) {
                     PpmIcon(ProductIcon.CircleHelp, 14.dp, tokens.text.mix(tokens.text3, hover.lit.toDouble()).color)
                 }
             }
-            CssWrapText(
-                if (blocked) "${(guard.state.used * 100).roundToInt()}% used / $cap% daily cap. New turns paused." else "Weekday ${guard.state.day}/5, $cap% daily cap",
-                ppmText(10f, lineHeight = 15f).copy(color = (if (blocked) tokens.error else tokens.text3).color, fontFeatureSettings = "tnum"),
-            )
+            for (line in dailyGuardLines(guard)) {
+                CssWrapText(
+                    line.text,
+                    ppmText(10f, lineHeight = 15f).copy(color = (if (line.held) tokens.error else tokens.text3).color, fontFeatureSettings = "tnum"),
+                )
+            }
         }
-        if (onToggle != null) PpmSwitch(checked = guard.enabled, enabled = !toggling, onChange = onToggle)
+        if (onToggle != null) Box(Modifier.testTag("daily-guard-toggle")) { PpmSwitch(checked = guard.enabled, enabled = !toggling, onChange = onToggle) }
+    }
+}
+
+/** "Cap reached · 95%" beside the name (red), or "Cap not checked" (amber): `CapReachedChip`. */
+@Composable
+private fun CapChip(text: String, warning: Boolean) {
+    val tokens = LocalPpmTokens.current
+    val color = if (warning) tokens.warning else tokens.error
+    val shape = CircleShape
+    BasicText(
+        text,
+        Modifier
+            .clip(shape)
+            .background(color.opacity(0.1).color)
+            .cssBorder(color.opacity(0.4).color, shape)
+            .padding(horizontal = 6.dp)
+            .testTag(if (warning) "cap-unchecked-chip" else "cap-reached-chip"),
+        style = ppmText(10f, FontWeight.Medium, lineHeight = 15f).copy(color = color.color),
+        maxLines = 1,
+        softWrap = false,
+    )
+}
+
+/**
+ * The caps under the bars (`AccountUsageCapsRow`), read only: why the account is held back, caps
+ * the server cannot check, what today spent against the daily caps, and the caps themselves. An
+ * Antigravity account has one group of these per model group, each under its name and chip.
+ */
+@Composable
+internal fun CapsBlock(views: List<CapsView>, modifier: Modifier = Modifier) {
+    val tokens = LocalPpmTokens.current
+    Column(modifier.fillMaxWidth().testTag("account-usage-caps"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (view in views) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                view.name?.let { name ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        BasicText(name, style = ppmText(11f, FontWeight.Medium, lineHeight = 16f).copy(color = tokens.text2.color))
+                        view.chip?.let { CapChip(it, view.chipWarning) }
+                    }
+                }
+                view.heldBack?.let { BasicText(it, Modifier.testTag("cap-held-back"), style = ppmText(12f, lineHeight = 16f).copy(color = tokens.error.color)) }
+                for (line in view.unchecked) BasicText(line, Modifier.testTag("cap-unchecked"), style = ppmText(12f, lineHeight = 16f).copy(color = tokens.warning.color))
+                view.today?.let { BasicText(it, Modifier.testTag("cap-daily-used"), style = ppmText(12f, lineHeight = 16f).copy(color = tokens.text2.color)) }
+                view.summary?.let {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.testTag("cap-summary")) {
+                        PpmIcon(ProductIcon.Gauge, 14.dp, tokens.text3.color)
+                        BasicText("Usage caps $it", style = ppmText(12f, lineHeight = 16f).copy(color = tokens.text2.color, fontFeatureSettings = "tnum"))
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -609,7 +684,7 @@ private fun CssWrapText(text: String, style: TextStyle, modifier: Modifier = Mod
     val measurer = rememberTextMeasurer()
     val laidOut = remember { mutableStateOf<TextLayoutResult?>(null) }
     val policy = remember(text, style, measurer) { CssWrapPolicy(text, style, measurer) { laidOut.value = it } }
-    Layout(modifier.drawBehind { laidOut.value?.let { drawText(it) } }, policy)
+    Layout(modifier.semantics { this.text = AnnotatedString(text) }.drawBehind { laidOut.value?.let { drawText(it) } }, policy)
 }
 
 private class CssWrapPolicy(

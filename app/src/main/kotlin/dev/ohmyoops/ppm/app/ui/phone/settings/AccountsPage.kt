@@ -4,7 +4,9 @@ import dev.ohmyoops.ppm.app.ui.AccountFocus
 import dev.ohmyoops.ppm.app.ui.AccountFocusRequest
 import dev.ohmyoops.ppm.app.ui.AccountReveal
 import dev.ohmyoops.ppm.app.ui.ClaudeLimitResetsButton
+import dev.ohmyoops.ppm.app.ui.CapsBlock
 import dev.ohmyoops.ppm.app.ui.CodexResetCreditButton
+import dev.ohmyoops.ppm.app.ui.DailyGuardBox
 import dev.ohmyoops.ppm.app.ui.rememberAccountReveal
 import dev.ohmyoops.ppm.client.spendClaudeLimitReset
 import dev.ohmyoops.ppm.client.spendCodexResetCredit
@@ -79,9 +81,12 @@ import dev.ohmyoops.ppm.client.codexStartDeviceLogin
 import dev.ohmyoops.ppm.client.codexSubmitBrowserCallback
 import dev.ohmyoops.ppm.client.codexUsages
 import dev.ohmyoops.ppm.client.renameAccount
+import dev.ohmyoops.ppm.client.setAccountDailyGuard
 import dev.ohmyoops.ppm.client.setAccountStatus
 import dev.ohmyoops.ppm.client.setAntigravityAccountStatus
+import dev.ohmyoops.ppm.client.setAntigravityDailyGuard
 import dev.ohmyoops.ppm.client.setCodexAccountStatus
+import dev.ohmyoops.ppm.client.setCodexDailyGuard
 import dev.ohmyoops.ppm.design.FontKind
 import dev.ohmyoops.ppm.design.LocalPpmTokens
 import dev.ohmyoops.ppm.design.PpmIcon
@@ -93,10 +98,16 @@ import dev.ohmyoops.ppm.design.kit.Sheet
 import dev.ohmyoops.ppm.design.ppmClickable
 import dev.ohmyoops.ppm.design.ppmText
 import dev.ohmyoops.ppm.protocol.AntigravityAccount
+import dev.ohmyoops.ppm.protocol.DailyGuard
 import dev.ohmyoops.ppm.protocol.UsageInfo
 import dev.ohmyoops.ppm.protocol.array
 import dev.ohmyoops.ppm.protocol.get
+import dev.ohmyoops.ppm.state.AGY_CAP_WINDOWS
+import dev.ohmyoops.ppm.state.CapsView
 import dev.ohmyoops.ppm.state.ClaudeCardView
+import dev.ohmyoops.ppm.state.capsView
+import dev.ohmyoops.ppm.state.claudeCapWindows
+import dev.ohmyoops.ppm.state.codexCapWindows
 import dev.ohmyoops.ppm.state.claudeCardView
 import dev.ohmyoops.ppm.state.codexPlanLabel
 import dev.ohmyoops.ppm.state.antigravityBucketRows
@@ -140,12 +151,31 @@ data class PhoneUsageMeterItem(
     val resetHint: String? = null,
 )
 
-/** Builds the phone Claude account card's meters: 5-hour session, 7-day weekly, then any per-model limits. */
-internal fun claudePhoneMeters(view: ClaudeCardView): List<PhoneUsageMeterItem> = buildList {
-    add(PhoneUsageMeterItem("5-hour session", view.sessionPercent, view.sessionReset))
-    add(PhoneUsageMeterItem("7-day weekly", view.weeklyPercent, view.weeklyReset))
+/**
+ * Builds the phone Claude account card's meters: 5-hour session, 7-day weekly, then any per-model limits.
+ * A window the account does not report has no meter ([hasSession], [hasWeekly]), as on the other providers' cards.
+ */
+internal fun claudePhoneMeters(view: ClaudeCardView, hasSession: Boolean = true, hasWeekly: Boolean = true): List<PhoneUsageMeterItem> = buildList {
+    if (hasSession) add(PhoneUsageMeterItem("5-hour session", view.sessionPercent, view.sessionReset))
+    if (hasWeekly) add(PhoneUsageMeterItem("7-day weekly", view.weeklyPercent, view.weeklyReset))
     for (scoped in view.scopedBuckets) {
         add(PhoneUsageMeterItem(scoped.label, scoped.percent, scoped.reset))
+    }
+}
+
+/**
+ * A Codex account's meters in the phone's words: the windows the plan reports, a window at 0 % included. A read that
+ * returned nothing at all keeps both, with dashes, so the card does not lose its height (`codex-usage-rows.tsx`).
+ */
+internal fun codexPhoneMeters(usage: UsageInfo?, now: Long): List<PhoneUsageMeterItem> {
+    val session = usage?.session
+    val weekly = usage?.weekly
+    if (session == null && weekly == null) {
+        return listOf(PhoneUsageMeterItem("5-hour session", null), PhoneUsageMeterItem("7-day weekly", null))
+    }
+    return buildList {
+        session?.let { add(PhoneUsageMeterItem("5-hour session", usagePercent(it.utilization), formatResetTime(it, now))) }
+        weekly?.let { add(PhoneUsageMeterItem("7-day weekly", usagePercent(it.utilization), formatResetTime(it, now))) }
     }
 }
 
@@ -170,6 +200,10 @@ data class PhoneAccountCardData(
     /** The meters' numbers were read long ago and are drawn dimmed; [usageUpdated] says how long ago ("18h 29m ago"). */
     val usageStale: Boolean = false,
     val usageUpdated: String? = null,
+    /** The server's Daily guard reading; null for an account with no weekly window, which shows no block and no switch. */
+    val dailyGuard: DailyGuard? = null,
+    /** What the card says about the account's usage caps, read only; an Antigravity account has one per model group. */
+    val capsViews: List<CapsView> = emptyList(),
 ) {
     val isEnabled: Boolean
         get() = status != "disabled"
@@ -204,6 +238,7 @@ fun PhoneAccountsPage(
     var refreshing by remember { mutableStateOf(false) }
     var statusMsg by remember { mutableStateOf<String?>(null) }
     var isError by remember { mutableStateOf(false) }
+    var guardTogglingId by remember { mutableStateOf<String?>(null) }
 
     // Sign-in flow states
     var oauthFlow by remember { mutableStateOf<OAuthCodeFlowStart?>(null) }
@@ -235,7 +270,9 @@ fun PhoneAccountsPage(
                         view.tokenNote?.needsSignIn == true,
                     renameCurrent = entry.accountLabel.orEmpty(),
                     limitResets = entry.usage.limitResets,
-                    meters = claudePhoneMeters(view),
+                    meters = claudePhoneMeters(view, hasSession = entry.usage.session != null, hasWeekly = entry.usage.weekly != null),
+                    dailyGuard = entry.usage.dailyGuard,
+                    capsViews = listOf(capsView(null, info?.caps?.caps, info?.caps?.state, claudeCapWindows(entry.usage, info?.caps?.caps), now)),
                     tokenNote = view.tokenNote?.text,
                     usageStale = view.stale,
                     usageUpdated = view.updatedAgo,
@@ -246,8 +283,6 @@ fun PhoneAccountsPage(
             val codexUsageMap = runCatching { client.codexUsages() }.getOrDefault(emptyMap())
             codexCards = codexAccs.mapIndexed { idx, acc ->
                 val u = codexUsageMap[acc.id]
-                val sPct = u?.session?.let { usagePercent(it.utilization) } ?: 0
-                val wPct = u?.weekly?.let { usagePercent(it.utilization) } ?: 0
                 PhoneAccountCardData(
                     id = acc.id,
                     provider = "codex",
@@ -258,10 +293,9 @@ fun PhoneAccountsPage(
                     isActive = idx == 0 && acc.status == "active",
                     needsSignIn = acc.status == "expired" || acc.status == "error" || acc.signedOut,
                     codexUsage = u ?: UsageInfo(),
-                    meters = listOf(
-                        PhoneUsageMeterItem("5-hour window", sPct, formatResetTime(u?.session, now)),
-                        PhoneUsageMeterItem("7-day window", wPct, formatResetTime(u?.weekly, now)),
-                    ),
+                    meters = codexPhoneMeters(u, now),
+                    dailyGuard = u?.dailyGuard,
+                    capsViews = listOf(capsView(null, acc.caps.caps, acc.caps.state, codexCapWindows(u ?: UsageInfo()), now)),
                 )
             }
 
@@ -283,6 +317,11 @@ fun PhoneAccountsPage(
                     // Each quota group's week, then its five hours, as the Antigravity app lays them out.
                     meters = antigravityBucketRows(u, showUnread = true).map { (label, b) ->
                         PhoneUsageMeterItem(label, b?.let { usagePercent(it.utilization) }, b?.let { formatResetTime(it, now) })
+                    },
+                    dailyGuard = u.dailyGuard,
+                    capsViews = listOf("gemini" to "Gemini", "claudeGpt" to "Claude & GPT").map { (key, name) ->
+                        val group = acc.groupCaps[key]
+                        capsView(name, group?.caps, group?.state, AGY_CAP_WINDOWS, now)
                     },
                 )
             }
@@ -377,6 +416,29 @@ fun PhoneAccountsPage(
                         isError = true
                         statusMsg = t.message ?: "Failed to update account"
                         reloadAll()
+                    }
+                }
+            },
+            guardTogglingId = guardTogglingId,
+            onToggleDailyGuard = { card, enabled ->
+                val client = api ?: return@PhoneAccountsContent
+                guardTogglingId = card.id
+                scope.launch {
+                    try {
+                        // The switch writes the account's flag; the server then answers the guard it works out at the read.
+                        when (card.provider) {
+                            "claude" -> client.setAccountDailyGuard(card.id, !enabled)
+                            "codex" -> client.setCodexDailyGuard(card.id, !enabled)
+                            "antigravity" -> client.setAntigravityDailyGuard(card.id, !enabled)
+                        }
+                        reloadAll()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (t: Throwable) {
+                        isError = true
+                        statusMsg = t.message ?: "Could not change Daily guard"
+                    } finally {
+                        guardTogglingId = null
                     }
                 }
             },
@@ -523,6 +585,9 @@ fun PhoneAccountsContent(
     codexDeviceCode: String? = null,
     codexVerificationUrl: String? = null,
     onToggleAccount: (PhoneAccountCardData, Boolean) -> Unit,
+    /** A card's Daily guard switch, with the state it is in now; [guardTogglingId] is the account whose write is out. */
+    onToggleDailyGuard: (PhoneAccountCardData, enabled: Boolean) -> Unit = { _, _ -> },
+    guardTogglingId: String? = null,
     onDeleteAccount: (PhoneAccountCardData) -> Unit,
     onStartSignIn: (provider: String, method: String) -> Unit = { _, _ -> },
     onSubmitCodeOrKey: (provider: String, mode: String, value: String, label: String?) -> Unit = { _, _, _, _ -> },
@@ -611,6 +676,8 @@ fun PhoneAccountsContent(
                 PhoneAccountCard(
                     card = card,
                     onToggle = { enabled -> onToggleAccount(card, enabled) },
+                    onToggleDailyGuard = card.dailyGuard?.let { guard -> { onToggleDailyGuard(card, guard.enabled) } },
+                    guardToggling = guardTogglingId == card.id,
                     onOpenSignIn = { signInSheetOpen = true },
                     onOpenMenu = { menuCard = card },
                     reveal = rememberAccountReveal(focus, card.id),
@@ -779,6 +846,8 @@ fun PhoneAccountsContent(
 private fun PhoneAccountCard(
     card: PhoneAccountCardData,
     onToggle: (Boolean) -> Unit,
+    onToggleDailyGuard: (() -> Unit)?,
+    guardToggling: Boolean,
     onOpenSignIn: () -> Unit,
     onOpenMenu: () -> Unit,
     reveal: AccountReveal? = null,
@@ -975,6 +1044,10 @@ private fun PhoneAccountCard(
                 }
             }
         }
+
+        // Under the bars, in the order of every provider's card: caps, then the Daily guard.
+        card.capsViews.filterNot { it.isEmpty }.takeIf { it.isNotEmpty() }?.let { CapsBlock(it) }
+        card.dailyGuard?.let { DailyGuardBox(it, onToggleDailyGuard, guardToggling) }
 
         // The account's free resets, a section of its own at the bottom of the card.
         resets?.invoke()

@@ -305,14 +305,14 @@ class AntigravityUiTest {
         }
 
         // Default account shows ~/.gemini badge and hides Sign in again / Delete
-        composeRule.onNodeWithText("~/.gemini").assertIsDisplayed()
+        composeRule.onNodeWithText("~/.GEMINI").assertIsDisplayed()
         composeRule.onNodeWithText("local@example.com").assertIsDisplayed()
         composeRule.onNodeWithTag("antigravity-relogin-default").assertDoesNotExist()
         composeRule.onNodeWithTag("antigravity-delete-default").assertDoesNotExist()
         composeRule.onNodeWithTag("antigravity-stale-default").assertDoesNotExist()
 
         // Isolated account shows Google badge, scoped bar, stale warning, and action buttons
-        composeRule.onNodeWithText("Google").assertIsDisplayed()
+        composeRule.onNodeWithText("GOOGLE").assertIsDisplayed()
         composeRule.onNodeWithText("work@example.com").assertIsDisplayed()
         composeRule.onNodeWithText("Claude · 5-Hour").assertIsDisplayed()
         composeRule.onNodeWithTag("antigravity-stale-acc-google").assertIsDisplayed()

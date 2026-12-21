@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -95,8 +96,10 @@ import dev.ohmyoops.ppm.client.mcpDeleteServer
 import dev.ohmyoops.ppm.client.mcpImportFromClaude
 import dev.ohmyoops.ppm.client.mcpListServers
 import dev.ohmyoops.ppm.client.mcpUpdateServer
+import dev.ohmyoops.ppm.client.setAccountDailyGuard
 import dev.ohmyoops.ppm.client.setAccountStatus
 import dev.ohmyoops.ppm.client.setAntigravityAccountStatus
+import dev.ohmyoops.ppm.client.setAntigravityDailyGuard
 import dev.ohmyoops.ppm.client.setCodexAccountStatus
 import dev.ohmyoops.ppm.client.setCodexDailyGuard
 import dev.ohmyoops.ppm.client.updateAiSettings
@@ -119,7 +122,12 @@ import dev.ohmyoops.ppm.protocol.string
 import dev.ohmyoops.ppm.state.codexPlanLabel
 import dev.ohmyoops.ppm.state.antigravityBucketRows
 import dev.ohmyoops.ppm.state.currentAntigravityUsage
-import dev.ohmyoops.ppm.state.dailyGuardState
+import dev.ohmyoops.ppm.state.AGY_CAP_WINDOWS
+import dev.ohmyoops.ppm.state.antigravityUsageRows
+import dev.ohmyoops.ppm.state.capsView
+import dev.ohmyoops.ppm.state.claudeCapWindows
+import dev.ohmyoops.ppm.state.codexCapWindows
+import dev.ohmyoops.ppm.state.codexUsageRows
 import dev.ohmyoops.ppm.state.formatLastUpdated
 import dev.ohmyoops.ppm.state.formatResetTime
 import dev.ohmyoops.ppm.state.isAntigravityUsageStale
@@ -401,6 +409,7 @@ private fun ClaudeAccountsPane(model: AppModel, focus: AccountFocusRequest? = nu
     var statusMsg by remember { mutableStateOf<String?>(null) }
     var isError by remember { mutableStateOf(false) }
     var togglingId by remember { mutableStateOf<String?>(null) }
+    var guardTogglingId by remember { mutableStateOf<String?>(null) }
 
     // Dialog states
     var oauthFlow by remember { mutableStateOf<OAuthCodeFlowStart?>(null) }
@@ -434,6 +443,23 @@ private fun ClaudeAccountsPane(model: AppModel, focus: AccountFocusRequest? = nu
 
     LaunchedEffect(api) {
         if (api != null) reload() else loading = false
+    }
+
+    // The switch writes the account's flag; the card then reads the guard again, since the server works it out at every read.
+    fun toggleGuard(id: String, enabled: Boolean) {
+        val client = api ?: return
+        guardTogglingId = id
+        scope.launch {
+            try {
+                client.setAccountDailyGuard(id, !enabled)
+                reload()
+            } catch (t: Throwable) {
+                isError = true
+                statusMsg = t.message ?: "Could not change Daily guard"
+            } finally {
+                guardTogglingId = null
+            }
+        }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -530,6 +556,12 @@ private fun ClaudeAccountsPane(model: AppModel, focus: AccountFocusRequest? = nu
                     accountInfo = info,
                     layout = AccountCardLayout.Grid,
                     flash = reveal.flash,
+                    dailyGuard = entry.usage.dailyGuard,
+                    onDailyGuardToggle = entry.usage.dailyGuard?.let { guard -> { toggleGuard(entry.accountId, guard.enabled) } },
+                    dailyGuardToggling = guardTogglingId == entry.accountId,
+                    capsViews = listOf(
+                        capsView(null, info?.caps?.caps, info?.caps?.state, claudeCapWindows(entry.usage, info?.caps?.caps)),
+                    ),
                     resetCreditAction = {
                         val label = entry.accountLabel ?: entry.accountId.take(8)
                         ClaudeLimitResetsButton(
@@ -1112,6 +1144,7 @@ private fun CodexAccountsPane(model: AppModel, focus: AccountFocusRequest? = nul
     var showAddKeyDialog by remember { mutableStateOf(false) }
     var showBackupDialog by remember { mutableStateOf(false) }
     var deletingAccount by remember { mutableStateOf<CodexAccount?>(null) }
+    var guardTogglingId by remember { mutableStateOf<String?>(null) }
 
     suspend fun reload() {
         val client = api ?: return
@@ -1280,7 +1313,7 @@ private fun CodexAccountsPane(model: AppModel, focus: AccountFocusRequest? = nul
         val now = System.currentTimeMillis()
         for (account in accounts) {
             val u = usages[account.id] ?: UsageInfo()
-            val guard = if (u.session == null) dailyGuardState(u.weekly, now) else null
+            val guard = u.dailyGuard
             val shape = RoundedCornerShape(10.dp)
             val reveal = rememberAccountReveal(focus, account.id)
             Column(
@@ -1301,17 +1334,32 @@ private fun CodexAccountsPane(model: AppModel, focus: AccountFocusRequest? = nul
                         account.type != "apiKey",
                         AccountUsage(session = u.session, weekly = u.weekly),
                     ),
+                    now = now,
                     isActive = false,
                     accountInfo = null,
                     layout = AccountCardLayout.Grid,
                     planLabel = codexPlanLabel(account.planType),
-                    dailyGuard = guard?.let { CardDailyGuard(account.dailyGuardEnabled, it) },
-                    onDailyGuardToggle = guard?.let {
+                    rows = codexUsageRows(u, now),
+                    capsViews = listOf(capsView(null, account.caps.caps, account.caps.state, codexCapWindows(u), now)),
+                    // The switch is the server's own reading (`dailyGuard.enabled`, read with Codex's default), not the record's flag.
+                    dailyGuard = guard,
+                    dailyGuardToggling = guardTogglingId == account.id,
+                    onDailyGuardToggle = guard?.let { g ->
                         {
-                            val client = api ?: return@let
-                            scope.launch {
-                                runCatching { client.setCodexDailyGuard(account.id, !account.dailyGuardEnabled) }
-                                reload()
+                            val client = api
+                            if (client != null) {
+                                guardTogglingId = account.id
+                                scope.launch {
+                                    try {
+                                        client.setCodexDailyGuard(account.id, !g.enabled)
+                                        reload()
+                                    } catch (t: Throwable) {
+                                        isError = true
+                                        statusMsg = t.message ?: "Could not change Daily guard"
+                                    } finally {
+                                        guardTogglingId = null
+                                    }
+                                }
                             }
                         }
                     },
@@ -1630,6 +1678,7 @@ private fun AntigravityAccountsPane(model: AppModel) {
     var refreshing by remember { mutableStateOf(false) }
     var statusMsg by remember { mutableStateOf<String?>(null) }
     var isError by remember { mutableStateOf(false) }
+    var guardTogglingId by remember { mutableStateOf<String?>(null) }
 
     // Add / Re-login dialog state
     var showAddDialog by remember { mutableStateOf(false) }
@@ -1744,6 +1793,22 @@ private fun AntigravityAccountsPane(model: AppModel) {
                     isError = true
                     statusMsg = t.message ?: "Failed to update account."
                     reload()
+                }
+            }
+        },
+        guardTogglingId = guardTogglingId,
+        onToggleDailyGuard = { account, enabled ->
+            val client = api ?: return@AntigravityAccountsContent
+            guardTogglingId = account.id
+            scope.launch {
+                try {
+                    client.setAntigravityDailyGuard(account.id, !enabled)
+                    reload()
+                } catch (t: Throwable) {
+                    isError = true
+                    statusMsg = t.message ?: "Could not change Daily guard"
+                } finally {
+                    guardTogglingId = null
                 }
             }
         },
@@ -1871,6 +1936,9 @@ internal fun AntigravityAccountsContent(
     onRefresh: () -> Unit = {},
     onSelectStrategy: (String) -> Unit = {},
     onToggleAccount: (AntigravityAccount) -> Unit = {},
+    /** The account's Daily guard switch, with the state it is in now; [guardTogglingId] is the account whose write is out. */
+    onToggleDailyGuard: (AntigravityAccount, enabled: Boolean) -> Unit = { _, _ -> },
+    guardTogglingId: String? = null,
     onDeleteAccount: (AntigravityAccount) -> Unit = {},
     onOpenAddAccount: () -> Unit = {},
     onOpenRelogin: (AntigravityAccount) -> Unit = {},
@@ -2004,118 +2072,77 @@ internal fun AntigravityAccountsContent(
         for (account in accounts) {
             val u = currentAntigravityUsage(usages[account.id] ?: UsageInfo(), now)
             val cardShape = RoundedCornerShape(10.dp)
-            val badgeShape = RoundedCornerShape(999.dp)
-            val disabled = account.status == "disabled"
+            val stale = u.lastFetchedAt != null && isAntigravityUsageStale(u.lastFetchedAt, now)
+            val guard = u.dailyGuard
 
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .alpha(if (disabled) 0.6f else 1f)
                     .clip(cardShape)
                     .background(tokens.panel.color)
                     .cssBorder(tokens.border.color, cardShape)
-                    .padding(12.dp)
+                    .padding(10.dp)
                     .testTag("antigravity-account-card-${account.id}"),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                FlowRow(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    itemVerticalAlignment = Alignment.CenterVertically,
-                ) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                        itemVerticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        BasicText(
-                            account.label,
-                            style = ppmText(13f, FontWeight.SemiBold, lineHeight = 18f).copy(color = tokens.text.color),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (!account.email.isNullOrEmpty() && account.email != account.label) {
-                            BasicText(
-                                account.email!!,
-                                style = ppmText(11f, lineHeight = 16f).copy(color = tokens.text3.color),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        Box(
-                            Modifier
-                                .clip(badgeShape)
-                                .background(tokens.panel2.color)
-                                .padding(horizontal = 8.dp, vertical = 2.dp)
-                                .testTag("antigravity-source-${account.id}"),
-                        ) {
-                            BasicText(
-                                if (account.isDefault) "~/.gemini" else "Google",
-                                style = ppmText(10f, FontWeight.Medium).copy(color = tokens.text3.color),
-                            )
-                        }
-                        if (!account.planType.isNullOrEmpty()) {
-                            Box(
-                                Modifier
-                                    .clip(badgeShape)
-                                    .background(tokens.accent.opacity(0.1).color)
-                                    .padding(horizontal = 8.dp, vertical = 2.dp)
-                                    .testTag("antigravity-plan-${account.id}"),
-                            ) {
-                                BasicText(
-                                    account.planType!!,
-                                    style = ppmText(10f, FontWeight.Medium).copy(color = tokens.accent.color),
-                                )
-                            }
-                        }
-                    }
+                AccountCard(
+                    entry = AccountUsageEntry(
+                        accountId = account.id,
+                        accountLabel = account.label,
+                        accountStatus = account.status,
+                        isOAuth = true,
+                        usage = AccountUsage(lastFetchedAt = u.lastFetchedAt),
+                    ),
+                    isActive = false,
+                    accountInfo = null,
+                    layout = AccountCardLayout.Grid,
+                    // The card takes its rows' own height; a bounded page must not spread them out.
+                    modifier = Modifier.wrapContentHeight(unbounded = true),
+                    now = now,
+                    planLabel = account.planType?.takeIf { it.isNotEmpty() },
+                    subtitle = account.email?.takeIf { it.isNotEmpty() && it != account.label },
+                    typeLabel = if (account.isDefault) "~/.gemini" else "Google",
+                    typeLabelTag = "antigravity-source-${account.id}",
+                    planLabelTag = "antigravity-plan-${account.id}",
+                    toggleTag = "antigravity-toggle-${account.id}",
+                    onToggle = if (enabled) ({ _, _ -> onToggleAccount(account) }) else null,
+                    rows = antigravityUsageRows(u, now),
+                    staleUsageHint = if (stale) ANTIGRAVITY_STALE_HINT else null,
+                    // One caps row per model group, as the Antigravity app counts them.
+                    capsViews = listOf("gemini" to "Gemini", "claudeGpt" to "Claude & GPT").map { (key, name) ->
+                        val group = account.groupCaps[key]
+                        capsView(name, group?.caps, group?.state, AGY_CAP_WINDOWS, now)
+                    },
+                    dailyGuard = guard,
+                    dailyGuardToggling = guardTogglingId == account.id,
+                    onDailyGuardToggle = if (enabled && guard != null) ({ onToggleDailyGuard(account, guard.enabled) }) else null,
+                )
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Box(Modifier.testTag("antigravity-toggle-${account.id}")) {
-                            PpmSwitch(checked = !disabled, enabled = enabled) {
-                                onToggleAccount(account)
-                            }
-                        }
-                        if (!account.isDefault) {
-                            SettingsButton(
-                                label = "Sign in again",
-                                enabled = enabled,
-                                modifier = Modifier.testTag("antigravity-relogin-${account.id}"),
-                                onClick = { onOpenRelogin(account) },
-                            )
-                            SettingsButton(
-                                label = "Delete",
-                                danger = true,
-                                enabled = enabled,
-                                modifier = Modifier.testTag("antigravity-delete-${account.id}"),
-                                onClick = { onDeleteAccount(account) },
-                            )
-                        }
-                    }
-                }
-
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    // As the Antigravity app lays them out: each group's week, then its five hours.
-                    for ((label, b) in antigravityBucketRows(u, showUnread = true)) {
-                        AccountUsageBar(
-                            label = label,
-                            pct = b?.let { usagePercent(it.utilization) },
-                            reset = b?.let { formatResetTime(it, now) },
-                        )
-                    }
-                }
-
-                if (u.lastFetchedAt != null && isAntigravityUsageStale(u.lastFetchedAt, now)) {
+                if (stale) {
                     val fetchedMs = isoMillis(u.lastFetchedAt!!) ?: now
                     BasicText(
                         "Last read ${formatLastUpdated(fetchedMs, now)}. Neither agy nor the Antigravity app has answered since.",
                         style = ppmText(11f, lineHeight = 16f).copy(color = tokens.warning.color),
                         modifier = Modifier.testTag("antigravity-stale-${account.id}"),
                     )
+                }
+
+                if (!account.isDefault) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SettingsButton(
+                            label = "Sign in again",
+                            enabled = enabled,
+                            modifier = Modifier.testTag("antigravity-relogin-${account.id}"),
+                            onClick = { onOpenRelogin(account) },
+                        )
+                        SettingsButton(
+                            label = "Delete",
+                            danger = true,
+                            enabled = enabled,
+                            modifier = Modifier.testTag("antigravity-delete-${account.id}"),
+                            onClick = { onDeleteAccount(account) },
+                        )
+                    }
                 }
             }
         }
