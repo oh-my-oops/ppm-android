@@ -25,6 +25,8 @@ data class AccountInfo(
     val profileEmail: String? = null,
     val organizationType: String? = null,
     val organizationName: String? = null,
+    /** `usageCaps` and `capState` of the record: the caps the card names and the server's verdict on them. */
+    val caps: AccountCaps = AccountCaps(),
 ) {
     companion object {
         fun from(value: JsonElement?): AccountInfo? {
@@ -46,6 +48,7 @@ data class AccountInfo(
                 profileEmail = profileAccount["email"].string,
                 organizationType = profileOrg["organization_type"].string,
                 organizationName = profileOrg["name"].string,
+                caps = AccountCaps.from(value),
             )
         }
     }
@@ -61,6 +64,8 @@ data class AccountUsage(
     val weeklyScoped: List<LimitBucket> = emptyList(),
     /** Claude's free limit resets the account holds. */
     val limitResets: ClaudeLimitResets? = null,
+    /** The server's Daily guard reading; absent when the account reports no weekly window. */
+    val dailyGuard: DailyGuard? = null,
 ) {
     val hasBuckets: Boolean
         get() = session != null || weekly != null || weeklyOpus != null || weeklySonnet != null || weeklyScoped.isNotEmpty()
@@ -74,6 +79,7 @@ data class AccountUsage(
             weeklySonnet = LimitBucket.from(value["weeklySonnet"]),
             weeklyScoped = value["weeklyScoped"].array.orEmpty().mapNotNull(LimitBucket::from),
             limitResets = ClaudeLimitResets.from(value["limitResets"]),
+            dailyGuard = DailyGuard.from(value["dailyGuard"]),
         )
     }
 }
@@ -112,6 +118,7 @@ data class CodexAccount(
     val dailyGuardEnabled: Boolean,
     /** The server saw this account's login refused (revoked or expired). Live, not stored. */
     val signedOut: Boolean,
+    val caps: AccountCaps = AccountCaps(),
 ) {
     companion object {
         fun from(value: JsonElement?): CodexAccount? {
@@ -124,6 +131,7 @@ data class CodexAccount(
                 status = value["status"].string ?: "active",
                 dailyGuardEnabled = value["dailyGuardEnabled"].bool == true,
                 signedOut = value["signedOut"].bool == true,
+                caps = AccountCaps.from(value),
             )
         }
     }
@@ -141,6 +149,8 @@ data class AntigravityAccount(
     val home: String = "",
     val status: String = "active",
     val addedAt: String = "",
+    /** Caps and their verdict per model group, by `gemini` / `claudeGpt`. */
+    val groupCaps: Map<String, AccountCaps> = emptyMap(),
 ) {
     val isDefault: Boolean
         get() = id == DEFAULT_ID
@@ -162,6 +172,7 @@ data class AntigravityAccount(
                 home = value["home"].string.orEmpty(),
                 status = value["status"].string ?: "active",
                 addedAt = value["addedAt"].string.orEmpty(),
+                groupCaps = AccountCaps.groupsFrom(value),
             )
         }
     }

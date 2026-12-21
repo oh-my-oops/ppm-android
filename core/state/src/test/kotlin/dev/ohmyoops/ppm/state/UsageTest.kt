@@ -164,19 +164,11 @@ class UsageTest {
     }
 
     @Test
-    fun `codex plans, the daily guard and a free reset follow the shared rules`() {
+    fun `codex plans and a free reset follow the shared rules`() {
         assertEquals("ChatGPT Team", codexPlanLabel(" Team "))
         assertEquals("ChatGPT Business", codexPlanLabel("self_serve_business_prolite"))
         assertEquals("mystery", codexPlanLabel("mystery"))
         assertNull(codexPlanLabel(" "))
-
-        // A week that resets Saturday 2026-10-31 10:00 UTC started Saturday the 24th: slot 0 is a
-        // Saturday, so on Monday the 26th at noon (slot 2) one weekday has begun.
-        val weekly = bucket(0.3, "2026-10-31T10:00:00Z", window = 168.0)
-        val monday = Instant.parse("2026-10-26T12:00:00Z").toEpochMilli()
-        assertEquals(DailyGuardState(day = 1, cap = 0.2, used = 0.3, blocked = true), dailyGuardState(weekly, monday))
-        assertNull(dailyGuardState(bucket(0.3, "2026-10-31T10:00:00Z", window = 5.0), monday))
-        assertNull(dailyGuardState(weekly, Instant.parse("2026-11-01T00:00:00Z").toEpochMilli()))
 
         val credits = ResetCredits(2, null, null, null)
         assertTrue(canUseResetCredit(UsageInfo(session = bucket(1.0), resetCredits = credits)))

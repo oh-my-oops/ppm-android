@@ -285,31 +285,6 @@ fun codexPlanLabel(planType: String?): String? {
     }
 }
 
-/** Where a weekly-only Codex account stands against its weekday allowance (`DailyGuardState`). */
-data class DailyGuardState(val day: Int, val cap: Double, val used: Double, val blocked: Boolean)
-
-/**
- * `dailyGuardState`: five weekday envelopes over a 168-hour window, in 24-hour slots counted from
- * the reset and named by their UTC weekday; null for any other window, or one already reset.
- */
-fun dailyGuardState(bucket: LimitBucket?, now: Long): DailyGuardState? {
-    if (bucket == null || bucket.windowHours != 168.0) return null
-    val resetsAt = isoMillis(bucket.resetsAt) ?: return null
-    if (resetsAt <= now) return null
-    val startedAt = resetsAt - 7 * DAY_MILLIS
-    if (now < startedAt) return null
-    val elapsedSlot = minOf(6L, (now - startedAt) / DAY_MILLIS)
-    var day = 0
-    for (slot in 0..elapsedSlot) {
-        val weekday = Instant.ofEpochMilli(startedAt + slot * DAY_MILLIS).atZone(java.time.ZoneOffset.UTC).dayOfWeek
-        if (weekday != java.time.DayOfWeek.SATURDAY && weekday != java.time.DayOfWeek.SUNDAY) day++
-    }
-    val cap = day / 5.0
-    return DailyGuardState(day, cap, bucket.utilization, bucket.utilization >= cap)
-}
-
-private const val DAY_MILLIS = 24L * 60 * 60 * 1000
-
 /** A limit is reached right now (`usageLimitReached`). */
 fun usageLimitReached(usage: UsageInfo): Boolean = atCap(usage.session?.utilization) || atCap(usage.weekly?.utilization)
 

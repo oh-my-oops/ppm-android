@@ -75,6 +75,8 @@ data class UsageInfo(
     val activeAccountId: String? = null,
     val activeAccountLabel: String? = null,
     val lastFetchedAt: String? = null,
+    /** The server's Daily guard reading; absent when the account reports no weekly window. */
+    val dailyGuard: DailyGuard? = null,
 ) {
     companion object {
         fun from(value: JsonElement?): UsageInfo? {
@@ -95,6 +97,7 @@ data class UsageInfo(
                 activeAccountId = value["activeAccountId"].string,
                 activeAccountLabel = value["activeAccountLabel"].string,
                 lastFetchedAt = value["lastFetchedAt"].string,
+                dailyGuard = DailyGuard.from(value["dailyGuard"]),
             )
         }
     }

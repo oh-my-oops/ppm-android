@@ -79,6 +79,11 @@ suspend fun ApiClient.renameAccount(id: String, label: String) {
     call("PATCH", "/api/accounts/${ApiClient.escape(id)}", body = buildJsonObject { put("label", label) })
 }
 
+/** `PATCH /api/accounts/:id {dailyGuardEnabled}`: a Claude account's Daily guard switch (ppm/232). */
+suspend fun ApiClient.setAccountDailyGuard(id: String, enabled: Boolean) {
+    call("PATCH", "/api/accounts/${ApiClient.escape(id)}", body = buildJsonObject { put("dailyGuardEnabled", enabled) })
+}
+
 /** `GET /api/codex-accounts`: the Codex accounts PPM manages; none means chats run on `~/.codex`. */
 suspend fun ApiClient.codexAccounts(): List<CodexAccount> =
     call("GET", "/api/codex-accounts")["accounts"].array.orEmpty().mapNotNull(CodexAccount::from)
@@ -130,3 +135,7 @@ suspend fun ApiClient.antigravityUsages(): Map<String, UsageInfo> =
 /** `PATCH /api/antigravity-accounts/:id {status}`: switches an Antigravity account on or off and returns the updated account. */
 suspend fun ApiClient.setAntigravityAccountStatus(id: String, status: String): AntigravityAccount? =
     AntigravityAccount.from(call("PATCH", "/api/antigravity-accounts/${ApiClient.escape(id)}", body = buildJsonObject { put("status", status) }))
+
+/** `PATCH /api/antigravity-accounts/:id {dailyGuardEnabled}`: an Antigravity account's Daily guard switch (ppm/232), which holds every model group it has a weekly window for. */
+suspend fun ApiClient.setAntigravityDailyGuard(id: String, enabled: Boolean): AntigravityAccount? =
+    AntigravityAccount.from(call("PATCH", "/api/antigravity-accounts/${ApiClient.escape(id)}", body = buildJsonObject { put("dailyGuardEnabled", enabled) }))
