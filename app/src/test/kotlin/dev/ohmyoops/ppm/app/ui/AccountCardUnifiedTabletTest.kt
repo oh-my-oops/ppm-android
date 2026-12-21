@@ -2,6 +2,8 @@ package dev.ohmyoops.ppm.app.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -73,7 +75,8 @@ class AccountCardUnifiedTabletTest {
         val tokens = LocalPpmTokens.current
         val shape = RoundedCornerShape(10.dp)
         Column(
-            Modifier.fillMaxWidth().padding(16.dp).clip(shape).background(tokens.panel.color).cssBorder(tokens.border.color, shape).padding(10.dp),
+            // Scrolls like the real page: a bounded height would spread the first card over the screen.
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp).clip(shape).background(tokens.panel.color).cssBorder(tokens.border.color, shape).padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) { content() }
     }
