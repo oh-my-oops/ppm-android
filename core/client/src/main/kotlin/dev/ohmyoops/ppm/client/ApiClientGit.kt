@@ -14,9 +14,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import okhttp3.OkHttpClient
 import java.io.IOException
-import java.util.concurrent.TimeUnit
 
 /** One repository under a project. [relative] is `.` when it is the project folder itself. */
 data class GitRepo(val path: String, val name: String, val relative: String)
@@ -1102,12 +1100,9 @@ suspend fun ApiClient.gitBranchDiff(
     }
     val path = "/api/project/${ApiClient.escape(project)}/git/branch-diff"
     // Refs and the working tree move under an unchanged URL: never join a request sent before they did.
-    val client = if (uncommitted == true) worktreeDiffClient else PpmHttp.getClient
+    val client = if (uncommitted == true) PpmHttp.longGetClient else PpmHttp.getClient
     return BranchDiff.from(send(client, request("GET", path, query)))
 }
-
-/** The server gives git 30 s and then says why it failed: wait longer than that to hear it. */
-private val worktreeDiffClient: OkHttpClient by lazy { PpmHttp.client.newBuilder().readTimeout(45, TimeUnit.SECONDS).build() }
 
 suspend fun ApiClient.gitGraph(
     project: String,

@@ -3,6 +3,7 @@ package dev.ohmyoops.ppm.state.git
 import dev.ohmyoops.ppm.client.BranchDiffFile
 import dev.ohmyoops.ppm.client.GitBranch
 import dev.ohmyoops.ppm.client.KeyValueStore
+import dev.ohmyoops.ppm.protocol.string
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -48,7 +49,7 @@ object BranchReviewState {
 
     /** A tab's metadata string; null when absent, empty or not a string. */
     fun text(metadata: JsonObject, key: String): String? =
-        (metadata[key] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotEmpty() }
+        metadata[key].string?.takeIf { it.isNotEmpty() }
 
     fun isReviewed(state: Map<String, String>, file: BranchDiffFile): Boolean =
         state[file.path] == file.blob

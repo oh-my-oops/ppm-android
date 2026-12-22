@@ -72,6 +72,7 @@ class BranchReviewTabsUiTest {
     @Volatile private var mode = "new"
     @Volatile private var checkedOut = "feat/x"
     @Volatile private var branchesFail = false
+    @Volatile private var diffsFail = false
     @Volatile private var diffDelayMs = 0L
     @Volatile private var container = false
 
@@ -96,6 +97,7 @@ class BranchReviewTabsUiTest {
                     }
                     url.encodedPath.endsWith("/git/branch-diff") -> {
                         diffs += url.encodedQuery.orEmpty()
+                        if (diffsFail) return MockResponse.Builder().code(500).body("""{"ok":false,"error":"no diff"}""").build()
                         val asked = url.queryParameter("uncommitted")
                         val field = when {
                             asked == null || mode == "old" -> ""
@@ -306,6 +308,35 @@ class BranchReviewTabsUiTest {
         assertEquals("nothing is read off screen", 1, diffs.size)
         onUi { onScreen = true }
         await { diffs.size == 2 }
+    }
+
+    @Test
+    fun `a tab whose read failed reads again when it is back on screen`() {
+        workspace(mobile = false)
+        show(open("main", "feat/x", uncommitted = true), mobile = false)
+        await { diffs.size == 1 && has("branch-review-uncommitted") }
+        diffsFail = true
+        model.notifyGitChanged("demo")
+        await { has("branch-review-error") }
+        onUi { onScreen = false }
+        composeRule.waitForIdle()
+        diffsFail = false
+        val asked = diffs.size
+        onUi { onScreen = true }
+        await { diffs.size > asked && !has("branch-review-error") }
+    }
+
+    @Test
+    fun `the socket coming back reads the working tree once`() {
+        workspace(mobile = false)
+        AppModel::class.java.getDeclaredMethod("startEvents", ApiClient::class.java).apply { isAccessible = true }.invoke(model, model.api)
+        show(open("main", "feat/x", uncommitted = true), mobile = false)
+        await { diffs.size == 1 && has("branch-review-uncommitted") }
+        settle()
+        onUi { model.events!!.onReady!!.invoke() }
+        await { diffs.size == 2 }
+        settle()
+        assertEquals(2, diffs.size)
     }
 
     @Test

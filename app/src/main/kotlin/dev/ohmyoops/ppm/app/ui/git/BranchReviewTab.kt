@@ -254,7 +254,8 @@ fun BranchReviewBody(
     }
     // Back on screen, or the socket back up: edits made meanwhile were never announced here.
     LaunchedEffect(visible) {
-        if (visible && followsEdits && loaded != null) edits.trySend(Unit)
+        // A read that failed left nothing loaded: it is retried too.
+        if (visible && followsEdits && (loaded != null || error != null)) edits.trySend(Unit)
     }
     LaunchedEffect(projectName, api) {
         model.eventsReadyEvents.collect {
@@ -721,6 +722,23 @@ private const val EDIT_RELOAD_DELAY_MS = 500L
 /** Under this a header line cannot hold the pair and the progress without cutting the branch names to nothing. */
 private val NARROW_HEADER = 560.dp
 
+/** The 16dp tick square of this screen: the header's box and each file's. */
+@Composable
+private fun TickBox(checked: Boolean) {
+    val tokens = LocalPpmTokens.current
+    val shape = RoundedCornerShape(4.dp)
+    Box(
+        modifier = Modifier
+            .size(16.dp)
+            .clip(shape)
+            .background(if (checked) tokens.accent.color else Color.Transparent)
+            .cssBorder(if (checked) tokens.accent.color else tokens.border.color, shape),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (checked) PpmIcon(ProductIcon.Check, size = 11.dp, tint = tokens.accentFg.color)
+    }
+}
+
 @Composable
 private fun UncommittedCheckbox(checked: Boolean, onChange: (Boolean) -> Unit) {
     val tokens = LocalPpmTokens.current
@@ -733,17 +751,7 @@ private fun UncommittedCheckbox(checked: Boolean, onChange: (Boolean) -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        val shape = RoundedCornerShape(4.dp)
-        Box(
-            modifier = Modifier
-                .size(16.dp)
-                .clip(shape)
-                .background(if (checked) tokens.accent.color else Color.Transparent)
-                .cssBorder(if (checked) tokens.accent.color else tokens.border.color, shape),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (checked) PpmIcon(ProductIcon.Check, size = 11.dp, tint = tokens.accentFg.color)
-        }
+        TickBox(checked)
         BasicText(
             text = "Include uncommitted changes",
             style = PpmFont.sans(12, lineHeight = 16, color = tokens.text2.color),
@@ -847,19 +855,7 @@ internal fun BranchReviewTreeRow(
                 .testTag("branch-review-check-${file.path}"),
             contentAlignment = Alignment.Center,
         ) {
-            val cbShape = RoundedCornerShape(4.dp)
-            Box(
-                modifier = Modifier
-                    .size(16.dp)
-                    .clip(cbShape)
-                    .background(if (done) tokens.accent.color else Color.Transparent)
-                    .cssBorder(if (done) tokens.accent.color else tokens.border.color, cbShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (done) {
-                    PpmIcon(ProductIcon.Check, size = 11.dp, tint = tokens.accentFg.color)
-                }
-            }
+            TickBox(done)
         }
 
         FileIcon(node.name, size = 14.dp)

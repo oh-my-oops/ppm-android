@@ -99,6 +99,12 @@ object PpmHttp {
         .readTimeout(GET_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .build()
 
+    /**
+     * For a GET the server itself gives up to 30 s of work (a content search, a working-tree diff):
+     * longer than [getClient] waits, so the server's answer arrives.
+     */
+    internal val longGetClient: OkHttpClient by lazy { client.newBuilder().readTimeout(45, TimeUnit.SECONDS).build() }
+
     /** An event stream must not time out between frames. */
     val streamClient: OkHttpClient = client.newBuilder()
         .readTimeout(120, TimeUnit.SECONDS)

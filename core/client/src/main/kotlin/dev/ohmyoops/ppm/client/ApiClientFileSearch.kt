@@ -12,16 +12,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
-import java.util.concurrent.TimeUnit
-
-/**
- * The search host answers within 30 s (`TIME_LIMIT_MS`) and the route allows 40, longer than the
- * shared GET client's 30 s: this one waits 45. Cancelling the call aborts the server's search.
- */
-private val searchClient: OkHttpClient by lazy { PpmHttp.client.newBuilder().readTimeout(45, TimeUnit.SECONDS).build() }
 
 /**
  * `GET /files/search` (`search-client.ts` `searchUrl`). The bounded content search, never the
@@ -61,7 +53,7 @@ private suspend fun ApiClient.searchHostCall(
 ): JsonElement {
     val request = request(method, path, query, body?.toString()?.toRequestBody("application/json".toMediaType()))
     val response = try {
-        searchClient.newCall(request).await()
+        PpmHttp.longGetClient.newCall(request).await()
     } catch (error: IOException) {
         throw PpmError.Unreachable(describe(error))
     }
