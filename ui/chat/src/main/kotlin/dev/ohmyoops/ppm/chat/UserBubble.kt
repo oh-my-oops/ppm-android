@@ -58,6 +58,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -103,6 +104,7 @@ import dev.ohmyoops.ppm.design.rememberHover
 import dev.ohmyoops.ppm.protocol.ChatMessageBlocks
 import dev.ohmyoops.ppm.protocol.ParsedUserMessage
 import dev.ohmyoops.ppm.protocol.ReplyReference
+import dev.ohmyoops.ppm.protocol.UserWordsReference
 import dev.ohmyoops.ppm.protocol.VersionGroup
 import java.time.Instant
 import kotlin.math.ceil
@@ -238,6 +240,8 @@ internal fun UserBubble(
         val stroke = (if (system) tokens.border.opacity(0.4) else tokens.accentWashBorder).let { tokens.accent.opacity(0.4).mix(it, editing.toDouble()) }
         CssColumn(bubble.background(fill.color, shape).cssBorder(stroke.color, shape).padding(horizontal = 12.dp), top = 8.dp, bottom = 8.dp) {
             parsed.replyTo?.let { ReplyCard(it, replies.jump(it), Modifier.padding(bottom = 8.dp)) }
+            // PPM forwarded these words from one of the Assistant's cards; the block itself is not shown.
+            parsed.userWords?.let { UserWordsSource(it, parsed.cardContext?.title) }
             // Drawn from the message's own block: no request, and the same size on every render.
             parsed.turnRefs?.takeIf { it.isNotEmpty() }?.let { TurnRefChipRow(it) }
             // The task PPM attached (the chat was opened from it, or the task was picked on Telegram).
@@ -289,6 +293,26 @@ internal fun UserBubble(
                 edits?.onFork?.let { ActionButton(ProductIcon.RotateCcw, "Fork", "Retry from this message (fork into a new tab)", onClick = it) }
                 LocalTurnLinkItem.current?.id?.let { RewindCodeButton(it, edits?.onFork) }
             }
+        }
+    }
+}
+
+/** Where forwarded words came from, and the title of the card they answer (`data-user-words`). */
+@Composable
+private fun UserWordsSource(words: UserWordsReference, cardTitle: String?) {
+    val tokens = LocalPpmTokens.current
+    val what = if (words.choice != null) "Your choice" else if (words.ok) "Your OK" else "Your words"
+    val where = if (words.channel == "telegram") "on Telegram" else "in PPM"
+    CssColumn(bottom = 2.dp) {
+        BasicText("$what, forwarded from a PPM Assistant card $where", style = ppmText(11f, lineHeight = 11f * SM_LINE).copy(color = tokens.text3.color))
+    }
+    if (cardTitle == null) return
+    val line = tokens.accentWashBorder.color
+    CssColumn(top = 4.dp, bottom = 4.dp) {
+        SelectionContainer(
+            Modifier.testTag("user-words-card-title").drawBehind { drawRect(line, size = Size(2.dp.toPx(), size.height)) }.padding(start = 10.dp),
+        ) {
+            BasicText(cardTitle, style = ppmText(12f, FontWeight.Medium, lineHeight = 16f).copy(color = tokens.text2.color))
         }
     }
 }

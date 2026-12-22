@@ -28,6 +28,10 @@ data class ParsedUserMessage(
     val scheduleRun: ScheduleRunReference? = null,
     /** The PPM tasks the message is about (`taskRefs`), as chips. */
     val taskRefs: List<TaskReference>? = null,
+    /** Set when PPM forwarded the user's own words from a PPM Assistant card. */
+    val userWords: UserWordsReference? = null,
+    /** The card those words answer, as the user saw it. */
+    val cardContext: CardContextReference? = null,
 ) {
     data class SystemTag(val name: String, val label: String, val content: String) {
         /** The text of `<[tag]>…</[tag]>` inside, such as a task notification's `status`; null when absent or blank. */
@@ -64,14 +68,17 @@ data class ParsedUserMessage(
             var (command, afterCommand) = commandTags(cleanText)
             // A scheduled slash command as Claude Code records it: its run block rides in the command's args.
             var scheduleRun = decoded.scheduleRun
-            if (scheduleRun == null && command?.args != null && decoded.fromSession == null) {
+            if (scheduleRun == null && command?.args != null && decoded.fromSession == null && decoded.userWords == null) {
                 scheduleRun = scheduleRunInCommandRecord(decoded.content)
                 if (scheduleRun != null) command = command.copy(args = ChatScheduleRun.decodeInCommandArgs(command.args!!).args.ifEmpty { null })
             }
             val (agent, body) = agentTag(afterCommand)
             val args = command?.args
             val text = if (args != null) (if (body.isNotEmpty()) "$args\n\n$body" else args) else body
-            return ParsedUserMessage(decoded.replyTo, files, text, body, tags, command, blocks, idePath, agent, decoded.turnRefs, decoded.fromSession, scheduleRun, decoded.taskRefs)
+            return ParsedUserMessage(
+                decoded.replyTo, files, text, body, tags, command, blocks, idePath, agent, decoded.turnRefs, decoded.fromSession, scheduleRun,
+                decoded.taskRefs, decoded.userWords, decoded.cardContext,
+            )
         }
 
         /**

@@ -42,14 +42,14 @@ object ChatTaskRefs {
     private const val DISPLAY_PREFIX = "Display data for the user's chip (base64; the same facts as above, nothing more to read here): "
     private val URGENCIES = listOf("now", "today", "week", "later")
     private val URGENCY_TEXT = mapOf("now" to "Now", "today" to "Today", "week" to "This week", "later" to "Later")
-    private val TASK_ID = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", RegexOption.IGNORE_CASE)
+    internal val TASK_ID = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", RegexOption.IGNORE_CASE)
     private val YMD = Regex("^\\d{4}-\\d{2}-\\d{2}$")
     private val LINE_BREAKS = Regex("[\\u0000-\\u001f\\u007f\\u2028\\u2029]")
     private val LINK = Regex("^https?://[^\\s<>\"]+$")
     private val BASE64 = Regex("^[A-Za-z0-9+/]*={0,2}$")
     private val KEYS = setOf("version", "taskId", "ref", "number", "projectName", "title", "status", "urgency", "due", "link")
 
-    private fun line(v: JsonElement?, max: Int): String? {
+    internal fun line(v: JsonElement?, max: Int): String? {
         val s = (v as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null
         if (s.isBlank() || s.codePointCount(0, s.length) > max || LINE_BREAKS.containsMatchIn(s)) return null
         return s

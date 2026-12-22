@@ -158,7 +158,7 @@ object ChatFromSession {
      */
     fun decodeFromMessage(content: String): FromSessionReference? = ChatMessageBlocks.decode(content).fromSession
 
-    private fun escapeUnsafeJson(json: String): String = buildString(json.length) {
+    internal fun escapeUnsafeJson(json: String): String = buildString(json.length) {
         for (c in json) when (c) {
             '<' -> append("\\u003c")
             '>' -> append("\\u003e")
@@ -358,6 +358,10 @@ object ChatMessageBlocks {
         val taskRefs: List<TaskReference>? = null,
         /** Hints the server attached to a voice message sent as heard; never shown as the user's words. */
         val voiceHints: VoiceHints? = null,
+        /** Set when PPM forwarded the user's own words from a card; never with another session as sender. */
+        val userWords: UserWordsReference? = null,
+        /** The card those words answer, when PPM sent it with them; only ever with [userWords] naming it. */
+        val cardContext: CardContextReference? = null,
     )
 
     fun decode(content: String): Decoded {
@@ -365,11 +369,22 @@ object ChatMessageBlocks {
         val refs = ChatTurnRefs.decode(reply.content)
         val tasks = ChatTaskRefs.decode(refs.content)
         val from = ChatFromSession.decode(tasks.content)
-        // A schedule's run is never another session's message.
-        val run = if (from.fromSession != null) ChatScheduleRun.Decoded(from.content, null) else ChatScheduleRun.decode(from.content)
-        // Voice hints ride only on a message the user sent themself: no other sender, no run.
-        val hints = if (from.fromSession != null || run.scheduleRun != null) ChatVoiceHints.Decoded(run.content, null) else ChatVoiceHints.decode(run.content)
-        return Decoded(hints.content, reply.replyTo, refs.turnRefs, from.fromSession, run.scheduleRun, tasks.taskRefs, hints.voiceHints)
+        // The user's forwarded words are never another session's message. The card's block rides right
+        // after theirs and counts only beside words naming the same card; otherwise both stay as they were.
+        val card = if (from.fromSession != null) null else ChatCardContext.decode(from.content)
+        val paired = card?.cardContext?.let { context ->
+            ChatUserWords.decode(card.content).takeIf { it.userWords?.cardId?.lowercase() == context.cardId }
+        }
+        val words = paired
+            ?: if (from.fromSession != null) ChatUserWords.Decoded(from.content, null) else ChatUserWords.decode(from.content)
+        // A schedule's run and voice hints ride only on a message nobody else sent or forwarded.
+        val sentByOther = from.fromSession != null || words.userWords != null
+        val run = if (sentByOther) ChatScheduleRun.Decoded(words.content, null) else ChatScheduleRun.decode(words.content)
+        val hints = if (sentByOther || run.scheduleRun != null) ChatVoiceHints.Decoded(run.content, null) else ChatVoiceHints.decode(run.content)
+        return Decoded(
+            hints.content, reply.replyTo, refs.turnRefs, from.fromSession, run.scheduleRun, tasks.taskRefs, hints.voiceHints,
+            words.userWords, card?.cardContext.takeIf { paired != null },
+        )
     }
 }
 
