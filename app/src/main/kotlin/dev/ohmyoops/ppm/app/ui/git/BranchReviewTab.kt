@@ -144,6 +144,8 @@ fun BranchReviewBody(
     val aiOpenAt = tab.metadata["aiOpenAt"]
 
     var error by remember(projectName, repo?.path) { mutableStateOf<String?>(null) }
+    // Kept apart from the diff's own error: a diff that loads must not hide that the branch list did not.
+    var branchesError by remember(projectName, repo?.path) { mutableStateOf<String?>(null) }
     var branchList by remember(projectName, repo?.path) { mutableStateOf<List<GitBranch>?>(null) }
     var branchesSettled by remember(projectName, repo?.path) { mutableStateOf(false) }
     // Whether the last read answered: an older list cannot say which branch is checked out now.
@@ -154,11 +156,12 @@ fun BranchReviewBody(
         try {
             branchList = client.gitBranches(projectName, repo, fresh = true)
             branchesRead = true
+            branchesError = null
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             branchesRead = false
-            error = model.describe(e)
+            branchesError = model.describe(e)
         }
         branchesSettled = true
     }
@@ -359,7 +362,7 @@ fun BranchReviewBody(
                     contentAlignment = Alignment.Center,
                 ) {
                     BasicText(
-                        text = if (error != null) "—" else branchReviewEmptyText(head, base, currentDiff?.uncommitted == true),
+                        text = if (error != null || (currentDiff == null && branchesError != null)) "—" else branchReviewEmptyText(head, base, currentDiff?.uncommitted == true),
                         style = PpmFont.sans(12, lineHeight = 16, color = tokens.text3.color).copy(textAlign = TextAlign.Center),
                     )
                 }
@@ -530,7 +533,7 @@ fun BranchReviewBody(
             }
         }
 
-        error?.let { err ->
+        (error ?: branchesError)?.let { err ->
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

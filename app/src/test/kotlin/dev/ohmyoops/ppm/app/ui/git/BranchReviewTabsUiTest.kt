@@ -271,7 +271,10 @@ class BranchReviewTabsUiTest {
         branchesFail = true
         workspace(mobile = false)
         show(open("main", "feat/x", uncommitted = true), mobile = false)
-        await { diffs.isNotEmpty() && has("branch-review-error") }
+        await { has("branch-review-file-a.txt") || has("git-diff-viewer") }
+        // The diff loaded; the failure stays on screen beside it.
+        settle()
+        assertTrue(has("branch-review-error"))
         assertTrue(diffs.none { "uncommitted" in it })
     }
 
