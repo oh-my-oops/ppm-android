@@ -65,6 +65,12 @@ data class AiSettings(
     }
 }
 
+/**
+ * What a Claude chat runs on when the settings name no model (`DEFAULT_CLAUDE_MODEL` of the web's
+ * `claude-models.ts`). A model list's first row is not it: the server orders the list by family.
+ */
+const val DEFAULT_CLAUDE_MODEL = "claude-opus-5-5"
+
 /** One provider's entry (`AIProviderSettings`). Anything the server did not send, or sent as null, is null. */
 data class AiProviderSettings(
     val type: String? = null,

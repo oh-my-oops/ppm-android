@@ -61,6 +61,7 @@ import dev.ohmyoops.ppm.design.ppmText
 import dev.ohmyoops.ppm.protocol.AiProviderSettings
 import dev.ohmyoops.ppm.protocol.AiSettings
 import dev.ohmyoops.ppm.protocol.AiSettingsPatch
+import dev.ohmyoops.ppm.protocol.DEFAULT_CLAUDE_MODEL
 import dev.ohmyoops.ppm.protocol.ModelOption
 import dev.ohmyoops.ppm.protocol.ProviderProbeStatus
 import kotlinx.coroutines.CancellationException
@@ -264,7 +265,7 @@ fun PhoneAiProviderPage(
                 activeProvider = it
             },
             modelValue = if (isSdk) {
-                currentConfig?.model ?: models.firstOrNull()?.value ?: ""
+                currentConfig?.model ?: DEFAULT_CLAUDE_MODEL
             } else {
                 currentConfig?.model?.ifEmpty { null } ?: PHONE_DEFAULT_MODEL
             },

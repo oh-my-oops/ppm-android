@@ -78,6 +78,7 @@ import dev.ohmyoops.ppm.design.rememberHover
 import dev.ohmyoops.ppm.protocol.AiProviderSettings
 import dev.ohmyoops.ppm.protocol.AiSettings
 import dev.ohmyoops.ppm.protocol.AiSettingsPatch
+import dev.ohmyoops.ppm.protocol.DEFAULT_CLAUDE_MODEL
 import dev.ohmyoops.ppm.state.settings.MemoryGuardSettings
 import dev.ohmyoops.ppm.state.settings.ResumeRecoveryCopy
 import dev.ohmyoops.ppm.state.settings.recoversLostChats
@@ -455,7 +456,7 @@ private fun ProviderSettings(
             null
         }
         val sdkModel = if (isSdk) {
-            models.firstOrNull { it.value == (config?.model ?: models.firstOrNull()?.value) }
+            models.firstOrNull { it.value == (config?.model ?: DEFAULT_CLAUDE_MODEL) }
         } else {
             null
         }
@@ -464,7 +465,7 @@ private fun ProviderSettings(
             Field("Model", target) {
                 val options = models.map { SelectOption(it.value, it.label) }
                 SelectField(
-                    if (isSdk) config?.model ?: models.first().value else config?.model?.ifEmpty { null } ?: DEFAULT_MODEL,
+                    if (isSdk) config?.model ?: DEFAULT_CLAUDE_MODEL else config?.model?.ifEmpty { null } ?: DEFAULT_MODEL,
                     if (isSdk) options else listOf(SelectOption(DEFAULT_MODEL, ModelNames.autoModelLabel(models))) + options,
                     onValueChange = { picked ->
                         val nextModel = picked.takeUnless { v -> v == DEFAULT_MODEL }
