@@ -14,7 +14,9 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import okhttp3.OkHttpClient
 import java.io.IOException
+import java.util.concurrent.TimeUnit
 
 /** One repository under a project. [relative] is `.` when it is the project folder itself. */
 data class GitRepo(val path: String, val name: String, val relative: String)
@@ -597,6 +599,8 @@ data class BranchDiff(
     val headCommit: String,
     val omitted: Int,
     val files: List<BranchDiffFile>,
+    /** Whether [files] compare with the working tree. Null: the server did not say (no `uncommitted` asked, or an older server). */
+    val uncommitted: Boolean? = null,
 ) {
     companion object {
         fun from(json: JsonElement?): BranchDiff = BranchDiff(
@@ -607,6 +611,7 @@ data class BranchDiff(
             headCommit = json["headCommit"].string ?: "",
             omitted = json["omitted"].int ?: 0,
             files = json["files"].array.orEmpty().mapNotNull(BranchDiffFile::from),
+            uncommitted = json["uncommitted"].bool,
         )
     }
 }
@@ -1086,15 +1091,23 @@ suspend fun ApiClient.gitBranchDiff(
     head: String,
     mode: String = "three-dot",
     repo: GitRepo? = null,
+    uncommitted: Boolean? = null,
 ): BranchDiff {
     val query = buildList {
         add("base" to base)
         add("head" to head)
         if (mode != "three-dot") add("mode" to mode)
         addAll(gitRepoScope(repo))
+        if (uncommitted != null) add("uncommitted" to if (uncommitted) "1" else "0")
     }
-    return BranchDiff.from(call("GET", "/api/project/${ApiClient.escape(project)}/git/branch-diff", query))
+    val path = "/api/project/${ApiClient.escape(project)}/git/branch-diff"
+    // Refs and the working tree move under an unchanged URL: never join a request sent before they did.
+    val client = if (uncommitted == true) worktreeDiffClient else PpmHttp.getClient
+    return BranchDiff.from(send(client, request("GET", path, query)))
 }
+
+/** The server gives git 30 s and then says why it failed: wait longer than that to hear it. */
+private val worktreeDiffClient: OkHttpClient by lazy { PpmHttp.client.newBuilder().readTimeout(45, TimeUnit.SECONDS).build() }
 
 suspend fun ApiClient.gitGraph(
     project: String,
@@ -1113,6 +1126,8 @@ suspend fun ApiClient.gitFileFullDiff(
     ref2: String? = null,
     text: Boolean = false,
     repo: GitRepo? = null,
+    /** A side is the working file: ask again rather than join a request made before it changed. */
+    fresh: Boolean = false,
 ): FileFullDiff {
     val query = buildList {
         add("file" to file)
@@ -1121,7 +1136,9 @@ suspend fun ApiClient.gitFileFullDiff(
         if (text) add("text" to "1")
         addAll(gitRepoScope(repo))
     }
-    return FileFullDiff.from(call("GET", "/api/project/${ApiClient.escape(project)}/git/file-full-diff", query))
+    val path = "/api/project/${ApiClient.escape(project)}/git/file-full-diff"
+    val json = if (fresh) send(PpmHttp.getClient, request("GET", path, query)) else call("GET", path, query)
+    return FileFullDiff.from(json)
 }
 
 suspend fun ApiClient.gitDiff(
@@ -1248,9 +1265,17 @@ suspend fun ApiClient.gitRefs(project: String, repo: GitRepo? = null): List<GitR
     call("GET", "/api/project/${ApiClient.escape(project)}/git/refs", gitRepoScope(repo))
         .array.orEmpty().mapNotNull(GitRef::from)
 
-suspend fun ApiClient.gitBranches(project: String, repo: GitRepo? = null): List<GitBranch> =
-    call("GET", "/api/project/${ApiClient.escape(project)}/git/branches", gitRepoScope(repo))
-        .array.orEmpty().mapNotNull(GitBranch::from)
+suspend fun ApiClient.gitBranches(
+    project: String,
+    repo: GitRepo? = null,
+    /** Which branch is checked out matters now: never join a request sent before it could have changed. */
+    fresh: Boolean = false,
+): List<GitBranch> {
+    val path = "/api/project/${ApiClient.escape(project)}/git/branches"
+    val query = gitRepoScope(repo)
+    val json = if (fresh) send(PpmHttp.getClient, request("GET", path, query)) else call("GET", path, query)
+    return json.array.orEmpty().mapNotNull(GitBranch::from)
+}
 
 suspend fun ApiClient.gitCheckout(
     project: String,

@@ -9,6 +9,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -308,7 +309,7 @@ class AiTabsTest {
     }
 
     @Test
-    fun `Branch Review opens beside the chat on the pair asked for, and a later call moves the tab already open`() {
+    fun `Branch Review opens beside the chat, the same pair is focused again and another pair gets its own tab`() {
         val store = store()
         val review = TabOpenRequest.BranchReview("q1", "app", null, base = "main", head = "feat/x")
         val id = store.openAiBranchReviewTab(review, session)
@@ -316,22 +317,58 @@ class AiTabsTest {
         assertEquals(2, s.gridPanelIds.size)
         val tab = s.panels.getValue(s.gridPanelIds[1]).tab(id)!!
         assertEquals(Triple("branch-review", "Branch Review", "app"), Triple(tab.type, tab.title, tab.projectId))
-        assertEquals(meta("""{"projectName":"app","base":"main","head":"feat/x","aiOpenAt":5000}"""), tab.metadata.withoutStamp())
+        assertEquals(meta("""{"projectName":"app","base":"main","head":"feat/x","aiOpenAt":5000}"""), tab.metadata.withoutIds())
+        assertTrue(id.startsWith("branch-review:app:"))
         assertEquals("chat", s.panels.getValue(s.gridPanelIds[0]).activeTab?.type)
 
-        // The project's one Branch Review tab takes the new pair, whatever else its metadata holds.
-        store.updateTab(id) { it.copy(metadata = it.metadata.merged(mapOf("note" to JsonPrimitive("kept")))) }
+        // The same pair again: that tab, keeping its box.
+        store.updateTab(id) { it.copy(metadata = it.metadata.merged(mapOf("uncommitted" to JsonPrimitive(true)))) }
         now = 6_000L
-        assertEquals(id, store.openAiBranchReviewTab(review.copy(requestId = "q2", base = "develop", head = "feat/y"), session))
-        assertEquals(2, store.state.value.gridPanelIds.size)
+        assertEquals(id, store.openAiBranchReviewTab(review.copy(requestId = "q2"), session))
         assertEquals(
-            meta("""{"projectName":"app","base":"develop","head":"feat/y","aiOpenAt":6000,"note":"kept"}"""),
-            store.state.value.panelOf(id)!!.tab(id)!!.metadata.withoutStamp(),
+            meta("""{"projectName":"app","base":"main","head":"feat/x","aiOpenAt":6000,"uncommitted":true}"""),
+            store.state.value.panelOf(id)!!.tab(id)!!.metadata.withoutIds(),
         )
+
+        // Another pair: a new tab, the first one untouched.
+        val other = store.openAiBranchReviewTab(review.copy(requestId = "q3", base = "develop", head = "feat/y"), session)
+        assertNotEquals(id, other)
+        assertEquals("feat/x", store.state.value.panelOf(id)!!.tab(id)!!.metaString("head"))
+        assertEquals("feat/y", store.state.value.panelOf(other)!!.tab(other)!!.metaString("head"))
+    }
+
+    @Test
+    fun `the same pair in another repository is another comparison`() {
+        val store = store()
+        val review = TabOpenRequest.BranchReview("q1", "app", "/w/app/api", base = "main", head = "feat/x")
+        val id = store.openAiBranchReviewTab(review, session)
+        assertEquals("/w/app/api", store.state.value.panelOf(id)!!.tab(id)!!.metaString("repo"))
+        assertNotEquals(id, store.openAiBranchReviewTab(review.copy(requestId = "q2", repo = "/w/app/web"), session))
+        assertNotEquals(id, store.openAiBranchReviewTab(review.copy(requestId = "q3", repo = null), session))
+        assertEquals(id, store.openAiBranchReviewTab(review.copy(requestId = "q4"), session))
+    }
+
+    @Test
+    fun `Review branch focuses the tab of the same pair, else opens one, and unfinished tabs do not pile up`() {
+        val store = store()
+        val id = store.openBranchReview("app", null, "main", "feat/x", "main ← feat/x")
+        val other = store.openBranchReview("app", null, "main", "feat/y", "main ← feat/y")
+        assertNotEquals(id, other)
+        assertEquals(id, store.openBranchReview("app", null, "main", "feat/x", "main ← feat/x"))
+
+        // Only one branch: no base to compare with. A second press lands on the same tab.
+        val unfinished = store.openBranchReview("app", null, "", "main", BRANCH_REVIEW_TITLE)
+        assertNotEquals(id, unfinished)
+        assertEquals(unfinished, store.openBranchReview("app", null, "", "main", BRANCH_REVIEW_TITLE))
+        // Another repository's unfinished tab is its own.
+        assertNotEquals(unfinished, store.openBranchReview("app", "/w/app/api", "", "", BRANCH_REVIEW_TITLE))
     }
 
     /** The store stamps every tab it shows. */
     private fun JsonObject.withoutStamp() = JsonObject(filterKeys { it != "lastActiveAt" })
+
+    /** Without the stamp and the comparison's random id. */
+    private fun JsonObject.withoutIds() = JsonObject(filterKeys { it != "lastActiveAt" && it != "reviewId" })
 
     private val app = "https://ppm.tail1234.ts.net".toHttpUrl()
 
@@ -357,22 +394,5 @@ class AiTabsTest {
         assertEquals("devbox:8443", previewTitle(0, "https://devbox:8443/x"))
         assertEquals("[::1]:3000", previewTitle(null, "http://[::1]:3000/"))
         assertEquals("not a url", previewTitle(null, "not a url"))
-    }
-
-    @Test
-    fun `Branch Review keeps the repository the server named on its own tab, and a later call naming none drops it`() {
-        val store = store()
-        val review = TabOpenRequest.BranchReview("q1", "app", "/w/app/api", base = "main", head = "feat/x")
-        val id = store.openAiBranchReviewTab(review, session)
-        assertEquals(
-            meta("""{"projectName":"app","base":"main","head":"feat/x","repo":"/w/app/api","aiOpenAt":5000}"""),
-            store.state.value.panelOf(id)!!.tab(id)!!.metadata.withoutStamp(),
-        )
-        now = 6_000L
-        store.openAiBranchReviewTab(review.copy(requestId = "q2", repo = null), session)
-        assertEquals(
-            meta("""{"projectName":"app","base":"main","head":"feat/x","aiOpenAt":6000}"""),
-            store.state.value.panelOf(id)!!.tab(id)!!.metadata.withoutStamp(),
-        )
     }
 }

@@ -33,6 +33,7 @@ import dev.ohmyoops.ppm.client.createTag
 import dev.ohmyoops.ppm.client.deleteSession
 import dev.ohmyoops.ppm.client.deleteSessions
 import dev.ohmyoops.ppm.client.deleteTag
+import dev.ohmyoops.ppm.client.gitBranches
 import dev.ohmyoops.ppm.client.gitRepos
 import dev.ohmyoops.ppm.client.gitStatus
 import dev.ohmyoops.ppm.client.keybindings
@@ -169,7 +170,11 @@ import dev.ohmyoops.ppm.state.workspace.BulkClose
 import dev.ohmyoops.ppm.state.workspace.bulkCloseIds
 import dev.ohmyoops.ppm.state.workspace.tabHoldsUnsavedWork
 import dev.ohmyoops.ppm.state.workspace.visibleTabs
+import dev.ohmyoops.ppm.state.git.BranchReviewState
+import dev.ohmyoops.ppm.state.git.GitRepoScope
+import dev.ohmyoops.ppm.state.workspace.BRANCH_REVIEW_TITLE
 import dev.ohmyoops.ppm.state.workspace.openAiBranchReviewTab
+import dev.ohmyoops.ppm.state.workspace.openBranchReview
 import dev.ohmyoops.ppm.state.workspace.openAiQueryTab
 import dev.ohmyoops.ppm.state.workspace.openAiTab
 import dev.ohmyoops.ppm.state.workspace.openAiUrlTab
@@ -202,6 +207,7 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import dev.ohmyoops.ppm.client.GitRepo
 import kotlinx.coroutines.plus
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -1311,6 +1317,10 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
 
     /** The projects PPM just wrote to a repository of (`git:changed`). */
     private val gitChanged = MutableSharedFlow<String>(extraBufferCapacity = 16)
+    private val eventsReady = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    /** The global socket is up again: whatever changed while it was down was never said. */
+    val eventsReadyEvents: kotlinx.coroutines.flow.SharedFlow<Unit> get() = eventsReady
     val gitChangedEvents: kotlinx.coroutines.flow.SharedFlow<String> get() = gitChanged
     /** `file:changed` as (project, path): a viewer that reads a file without a document (the xlsx preview) follows its own file. */
     private val fileChanged = MutableSharedFlow<Pair<String, String?>>(extraBufferCapacity = 16)
@@ -2053,6 +2063,7 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
         // Whatever changed while the socket was down — another device renamed, pinned or
         // started a chat — was never delivered.
         events.onReady = {
+            eventsReady.tryEmit(Unit)
             scope.launch { refreshSessions(quiet = true) }
             // Pushes missed while the socket was down, or a server that restarted and keeps no list.
             for (chat in chats.values) chat.sessionChanges?.reconnected()
@@ -3098,19 +3109,75 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
         }
     }
 
+    /** Projects whose "Review branch…" is still reading the repository. */
+    private val openingBranchReview = mutableSetOf<String>()
+
+    /** What "Review branch…" compares: [repo] is null while it is not known which repository that is. */
+    private data class DefaultComparison(val repo: GitRepo?, val container: Boolean, val base: String = "", val head: String = "")
+
+    /**
+     * "Review branch…": opens, or focuses, main or master against the current branch in Source
+     * Control's repository. A read slower than [BRANCH_REVIEW_OPEN_WAIT_MS] opens an unfinished
+     * tab, which fills the pair in itself.
+     */
     fun openBranchReviewTab(project: String) {
-        withWorkspace { store ->
-            store.openTab(
-                NewTab(
-                    type = "branch-review",
-                    title = "Review branch",
-                    projectId = project,
-                    metadata = buildJsonObject {
-                        put("projectName", project)
-                    },
-                ),
-            )
+        if (!openingBranchReview.add(project)) return
+        scope.launch {
+            val note = ErrorToastMessage("Opening Branch Review…", kind = ErrorToastMessage.Kind.PLAIN, persistent = true)
+            val feedback = launch {
+                delay(250)
+                toast(note)
+            }
+            try {
+                // Its own job: giving up on the wait must not cancel the repository list others wait for.
+                val read = scope.async { readDefaultComparison(project) }
+                val found = withTimeoutOrNull(BRANCH_REVIEW_OPEN_WAIT_MS) { read.await() } ?: knownRepository(project)
+                if (selectedProject != project) return@launch
+                val repo = found.repo?.takeIf { found.container }
+                val title = if (found.repo != null && found.base.isNotEmpty() && found.head.isNotEmpty()) {
+                    BranchReviewState.title(found.base, found.head, repo?.relative)
+                } else {
+                    BRANCH_REVIEW_TITLE
+                }
+                withWorkspace { store ->
+                    showOpenedTab(store.openBranchReview(project, repo?.path, found.base, found.head, title))
+                }
+            } finally {
+                feedback.cancel()
+                dismissToast(note)
+                openingBranchReview.remove(project)
+            }
         }
+    }
+
+    private fun knownRepository(project: String): DefaultComparison {
+        val discovery = gitDiscovery[project] ?: return DefaultComparison(null, false)
+        return DefaultComparison(GitRepoScope.resolveRepo(discovery, gitChosenRepoPath[project]), !discovery.rootIsRepo)
+    }
+
+    private suspend fun readDefaultComparison(project: String): DefaultComparison {
+        loadGitRepos(project)
+        val known = knownRepository(project)
+        val repo = known.repo ?: return known
+        val branches = api?.let { client -> quietly { client.gitBranches(project, repo, fresh = true) } } ?: return known
+        val head = branches.firstOrNull { it.current }?.name.orEmpty()
+        return known.copy(base = BranchReviewState.defaultBase(branches, head), head = head)
+    }
+
+    /** "New comparison": a copy of the one in [source], to change without losing it. */
+    fun openBranchReviewCopy(source: WorkspaceTab, title: String, metadata: JsonObject) {
+        withWorkspace { store ->
+            // Beside its source; a floating window has no tab bar to open into.
+            val panel = store.state.value.gridPanelIds.firstOrNull { id ->
+                store.state.value.panels[id]?.tabs?.any { it.id == source.id } == true
+            }
+            showOpenedTab(store.openTab(NewTab("branch-review", title, source.projectId, metadata), panel))
+        }
+    }
+
+    /** A phone follows its own tab history, so a tab opened from inside another has to be asked for. */
+    private fun showOpenedTab(tabId: String) {
+        if (tabId.isNotEmpty() && !wide) requestPhoneVisit(tabId)
     }
 
     fun openWorkspaceTab(
@@ -6160,3 +6227,6 @@ data class BackgroundOutputRequest(val tabId: String, val shellId: String)
 
 /** The MCP server a sign-in is open on, and the flow that signs in to it — none for a claude.ai connector. */
 class McpSignIn(val serverName: String, val flow: McpSignInFlow?)
+
+/** How long "Review branch…" waits for the repository before opening an unfinished tab. */
+private const val BRANCH_REVIEW_OPEN_WAIT_MS = 2_000L

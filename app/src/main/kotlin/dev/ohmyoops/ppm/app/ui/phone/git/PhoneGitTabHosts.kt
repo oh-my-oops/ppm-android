@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
@@ -32,7 +33,8 @@ private const val GIT_GRAPH_OPEN_WAIT_MS = 10_000L
 @Composable
 fun PhoneGitTabBodyHost(model: AppModel, tab: WorkspaceTab) {
     Box(Modifier.fillMaxSize().testTag("phone-git-tab-body")) {
-        TabBody(model = model, tab = tab)
+        // Two comparisons are two bodies: neither may inherit what the other had loaded.
+        key(tab.id) { TabBody(model = model, tab = tab) }
     }
 }
 
@@ -83,9 +85,7 @@ fun rememberPhoneGitTabActions(
             }
         },
         historyLabel = if (gitGraphAvailable) "Open Git Graph" else "View Git Log",
-        onOpenBranchReview = {
-            model.openBranchReviewTab(project)
-            showActive()
-        },
+        // The model asks for the tab to be shown once it has read what to compare.
+        onOpenBranchReview = { model.openBranchReviewTab(project) },
     )
 }

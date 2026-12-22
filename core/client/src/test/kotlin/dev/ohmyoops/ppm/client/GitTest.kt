@@ -1,6 +1,11 @@
 package dev.ohmyoops.ppm.client
 
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.Dispatchers
+import java.util.concurrent.TimeUnit
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import org.junit.Assert.assertEquals
@@ -411,5 +416,53 @@ class GitTest {
         // drop returns {} on the server and succeeds
         val dropRes = api.gitStashAction("s4-git", "drop", 0, "abc1234")
         assertTrue(dropRes.indexRestored)
+    }
+
+    private val branchDiff = """{"base":"main","head":"dev","mode":"three-dot","mergeBase":"1","headCommit":"2","omitted":0,"files":[]}"""
+
+    @Test
+    fun `branch-diff sends uncommitted only when asked, and says whether the server answered it`() = withServer(
+        ok(branchDiff),
+        ok(branchDiff.dropLast(1) + ""","uncommitted":false}"""),
+        ok(branchDiff.dropLast(1) + ""","uncommitted":true}"""),
+    ) { server, api ->
+        assertNull("an older server has no field", api.gitBranchDiff("w", "main", "dev").uncommitted)
+        assertEquals(false, api.gitBranchDiff("w", "main", "dev", uncommitted = false).uncommitted)
+        assertEquals(true, api.gitBranchDiff("w", "main", "dev", uncommitted = true).uncommitted)
+        assertEquals("/api/project/w/git/branch-diff?base=main&head=dev", server.takeRequest().target)
+        assertEquals("/api/project/w/git/branch-diff?base=main&head=dev&uncommitted=0", server.takeRequest().target)
+        assertEquals("/api/project/w/git/branch-diff?base=main&head=dev&uncommitted=1", server.takeRequest().target)
+    }
+
+    /** The first answer is slow: a read that joined it would come back with what was on disk before. */
+    private fun slow(data: String) = MockResponse.Builder().body("""{"ok":true,"data":$data}""").headersDelay(1, TimeUnit.SECONDS).build()
+
+    @Test
+    fun `a working-tree read never joins one already in flight`() = withServer(
+        slow(branchDiff.dropLast(1) + ""","uncommitted":true,"omitted":1}"""),
+        ok(branchDiff.dropLast(1) + ""","uncommitted":true,"omitted":2}"""),
+    ) { server, api ->
+        coroutineScope {
+            val first = async { api.gitBranchDiff("w", "main", "dev", uncommitted = true) }
+            withContext(Dispatchers.IO) { server.takeRequest() }
+            val second = async { api.gitBranchDiff("w", "main", "dev", uncommitted = true) }
+            assertEquals(setOf(1, 2), setOf(first.await().omitted, second.await().omitted))
+            assertEquals(2, server.requestCount)
+        }
+    }
+
+    private fun content(text: String) = """{"original":"","modified":"$text","binary":false,"originalSize":1,"modifiedSize":1}"""
+
+    @Test
+    fun `a fresh read of a working file never joins one already in flight`() = withServer(
+        slow(content("before")),
+        ok(content("after")),
+    ) { server, api ->
+        coroutineScope {
+            val first = async { api.gitFileFullDiff("w", "a.txt", "abc", fresh = true) }
+            withContext(Dispatchers.IO) { server.takeRequest() }
+            assertEquals("after", api.gitFileFullDiff("w", "a.txt", "abc", fresh = true).modified)
+            assertEquals("before", first.await().modified)
+        }
     }
 }

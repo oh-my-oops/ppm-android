@@ -112,6 +112,11 @@ fun GitDiffViewer(
     inlineOriginal: String? = null,
     inlineModified: String? = null,
     modifier: Modifier = Modifier,
+    /**
+     * Set while the new side is the working file: a new value reads it again, keeping what is
+     * shown (and where it is scrolled) until the answer is in.
+     */
+    workingTreeRevision: String? = null,
 ) {
     val tokens = LocalPpmTokens.current
     val mobile = LocalPpmMobile.current
@@ -147,14 +152,14 @@ fun GitDiffViewer(
         else GitRepoScope.fileGitScope(discovery, filePath)
     }
 
-    LaunchedEffect(projectName, filePath, ref1, ref2, file1, file2, isInline, openAsText, discovery, selectedRepo?.path, api) {
+    LaunchedEffect(projectName, filePath, ref1, ref2, file1, file2, isInline, openAsText, discovery, selectedRepo?.path, api, workingTreeRevision) {
         if (isInline) {
             loading = false
             return@LaunchedEffect
         }
         val client = api ?: return@LaunchedEffect
         val proj = projectName ?: return@LaunchedEffect
-        loading = true
+        if (workingTreeRevision == null || fullFileDiff == null) loading = true
         error = null
 
         try {
@@ -182,6 +187,7 @@ fun GitDiffViewer(
                         ref2 = ref2,
                         text = openAsText,
                         repo = scope.repo,
+                        fresh = workingTreeRevision != null,
                     )
                     fileContents = null
                     diffText = null
@@ -279,6 +285,7 @@ fun GitDiffViewer(
                         originalSize = full.originalSize,
                         modifiedSize = full.modifiedSize,
                         onOpenAnyway = { openAsText = true },
+                        workingTreeRevision = workingTreeRevision,
                     )
                 }
             }
@@ -705,6 +712,7 @@ private fun BinaryImagePreview(
     originalSize: Long?,
     modifiedSize: Long?,
     onOpenAnyway: () -> Unit,
+    workingTreeRevision: String? = null,
 ) {
     val tokens = LocalPpmTokens.current
     val mobile = LocalPpmMobile.current
@@ -725,7 +733,7 @@ private fun BinaryImagePreview(
         var bitmap by remember(projectName, repoFilePath, repo?.path, ref1, ref2, isOriginal) { mutableStateOf<ImageBitmap?>(null) }
         var failed by remember(projectName, repoFilePath, repo?.path, ref1, ref2, isOriginal) { mutableStateOf(false) }
 
-        LaunchedEffect(projectName, repoFilePath, projectFilePath, repo?.path, ref1, ref2, isOriginal, api) {
+        LaunchedEffect(projectName, repoFilePath, projectFilePath, repo?.path, ref1, ref2, isOriginal, api, workingTreeRevision) {
             val client = api ?: return@LaunchedEffect
             failed = false
             try {

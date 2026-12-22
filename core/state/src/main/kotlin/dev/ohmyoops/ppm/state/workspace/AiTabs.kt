@@ -2,6 +2,7 @@ package dev.ohmyoops.ppm.state.workspace
 
 import dev.ohmyoops.ppm.client.FsStat
 import dev.ohmyoops.ppm.protocol.TabOpenRequest
+import dev.ohmyoops.ppm.state.git.BranchReviewState
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
@@ -214,35 +215,28 @@ fun WorkspaceStore.openAiQueryTab(query: kotlinx.serialization.json.JsonObject, 
 }
 
 /**
- * Opens Branch Review beside the chat showing [sessionId] on the refs `open_branch_review` checked
- * (`openAiBranchReviewTab`), or points the one already open there: a project has one Branch Review
- * tab, and the tab takes `base`/`head` from its metadata whenever `aiOpenAt` moves. In a project
- * folder holding several repositories the server named one; it goes in the tab's metadata as
- * `repo`, which scopes that tab alone and leaves the repository the user chose for Source Control
- * as it was. Throws, with what to tell the AI, when there is nowhere to open it.
+ * Opens Branch Review beside the chat showing [sessionId] on the comparison `open_branch_review`
+ * checked (`openAiBranchReviewTab`): the tab already comparing that pair in that repository is
+ * focused and reads it again (`aiOpenAt`), else a new tab opens. A tab comparing anything else is
+ * never repointed. Throws, with what to tell the AI, when there is nowhere to open it.
  */
 fun WorkspaceStore.openAiBranchReviewTab(request: TabOpenRequest.BranchReview, sessionId: String): String {
     val st = state.value
     val placement = chooseAiTabPlacement(st.grid, st.panels, st.focusedPanelId, mobile, sessionId) { tab ->
-        tab.type == "branch-review" && (tab.metadata["projectName"] as? JsonPrimitive)?.let { it.isString && it.content == request.projectName } == true
+        tab.type == "branch-review" &&
+            BranchReviewState.matches(tab.metadata, request.projectName, request.repo, request.base, request.head)
     } ?: throw IllegalStateException("PPM has no panel to open the tab in")
-    val view = mapOf<String, JsonElement?>(
-        "base" to JsonPrimitive(request.base),
-        "head" to JsonPrimitive(request.head),
-        // None named: a pin an earlier call left goes, as the web's `repo: undefined` drops it.
-        "repo" to request.repo?.let(::JsonPrimitive),
-        "aiOpenAt" to JsonPrimitive(clock()),
-    )
+    val opened = mapOf<String, JsonElement?>("aiOpenAt" to JsonPrimitive(clock()))
     return when (placement) {
         is AiTabPlacement.Open -> {
-            val metadata = buildJsonObject { put("projectName", request.projectName) }.merged(view)
-            val tabId = openTab(NewTab("branch-review", "Branch Review", request.projectName, metadata), placement.panelId)
+            val metadata = branchReviewMetadata(request.projectName, request.repo, request.base, request.head).merged(opened)
+            val tabId = openTab(NewTab("branch-review", BRANCH_REVIEW_TITLE, request.projectName, metadata), placement.panelId)
             if (tabId.isEmpty()) throw IllegalStateException("PPM could not open the tab")
             if (placement.split) splitPanel(SplitDirection.Right, tabId, placement.panelId)
             tabId
         }
-        is AiTabPlacement.Focus -> placement.tabId.also { reviewAgain(it, placement, view) }
-        is AiTabPlacement.Move -> placement.tabId.also { reviewAgain(it, placement, view) }
+        is AiTabPlacement.Focus -> placement.tabId.also { reviewAgain(it, placement, opened) }
+        is AiTabPlacement.Move -> placement.tabId.also { reviewAgain(it, placement, opened) }
     }
 }
 

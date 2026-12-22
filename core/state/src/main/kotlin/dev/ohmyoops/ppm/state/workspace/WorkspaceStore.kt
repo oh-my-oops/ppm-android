@@ -777,7 +777,7 @@ class WorkspaceStore(
     }
 
     /** A tab found open in a window is only shown once that window comes forward, out of the dock if need be. */
-    private fun raiseWindowOf(panelId: String) {
+    internal fun raiseWindowOf(panelId: String) {
         windowIdFromPanelId(panelId)?.let { windows?.focus(it) }
     }
 

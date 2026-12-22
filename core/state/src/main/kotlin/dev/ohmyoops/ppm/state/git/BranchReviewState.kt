@@ -30,8 +30,25 @@ object BranchReviewState {
     const val MAX_REMEMBERED = 20
 
     /** Keyed by ref names so progress survives new commits; per-file validity is decided by blob id. */
-    fun reviewKey(projectName: String, base: String, head: String): String =
-        "$PREFIX:$projectName:$base:$head"
+    fun reviewKey(projectName: String, base: String, head: String, repoRelative: String? = null): String =
+        if (repoRelative == null || repoRelative == ".") "$PREFIX:$projectName:$base:$head"
+        else "$PREFIX:$projectName@$repoRelative:$base:$head"
+
+    /** A comparison's tab title; [repoRelative] only in a project folder that is not itself a repository. */
+    fun title(base: String, head: String, repoRelative: String? = null): String =
+        "$base ← $head" + (repoRelative?.let { " · $it" } ?: "")
+
+    /**
+     * Whether a tab holding [metadata] is the comparison of [base] and [head] in [repo] (null: the
+     * project is the repository). A tab with no pair yet is never one.
+     */
+    fun matches(metadata: JsonObject, project: String, repo: String?, base: String, head: String): Boolean =
+        base.isNotEmpty() && head.isNotEmpty() && text(metadata, "projectName") == project &&
+            text(metadata, "repo") == repo && text(metadata, "base") == base && text(metadata, "head") == head
+
+    /** A tab's metadata string; null when absent, empty or not a string. */
+    fun text(metadata: JsonObject, key: String): String? =
+        (metadata[key] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotEmpty() }
 
     fun isReviewed(state: Map<String, String>, file: BranchDiffFile): Boolean =
         state[file.path] == file.blob
@@ -48,9 +65,9 @@ object BranchReviewState {
         files: List<BranchDiffFile>,
         reviewed: Boolean,
     ): Map<String, String> {
-        if (!reviewed) return emptyMap()
         val next = LinkedHashMap(state)
-        for (file in files) next[file.path] = file.blob
+        // Only the listed rows: another comparison of the same branches may keep ticks of its own here.
+        for (file in files) if (reviewed) next[file.path] = file.blob else next.remove(file.path)
         return next
     }
 
@@ -166,13 +183,32 @@ object BranchReviewState {
 
 /** Device-local store for Branch Review progress (`ppm:branch-review:*`). */
 class BranchReviewStore(private val store: KeyValueStore) {
-    fun loadReviewed(key: String): Map<String, String> =
-        BranchReviewState.decodeReviewed(store.get(key))
+    /**
+     * [legacyKey] is where a repository under a container folder kept its ticks before the key named
+     * the repository; it is read only while [key] has never been written.
+     */
+    fun loadReviewed(key: String, legacyKey: String? = null): Map<String, String> =
+        BranchReviewState.decodeReviewed(store.get(key) ?: legacyKey?.let(store::get))
 
-    fun saveReviewed(key: String, state: Map<String, String>) {
+    /**
+     * Applies [change] to what is stored now, not to what a tab last read: two tabs can share a key.
+     * A key with a [legacyKey] is kept even when emptied, so cleared ticks do not come back.
+     */
+    fun update(
+        key: String,
+        legacyKey: String? = null,
+        change: (Map<String, String>) -> Map<String, String>,
+    ): Map<String, String> {
+        val current = loadReviewed(key, legacyKey)
+        val next = change(current)
+        if (next != current) saveReviewed(key, next, keepEmpty = legacyKey != null)
+        return next
+    }
+
+    fun saveReviewed(key: String, state: Map<String, String>, keepEmpty: Boolean = false) {
         try {
             val currentRecent = BranchReviewState.decodeRecent(store.get(BranchReviewState.RECENT_KEY))
-            if (state.isEmpty()) {
+            if (state.isEmpty() && !keepEmpty) {
                 store.put(key, null)
                 val kept = currentRecent.filter { it != key }
                 store.put(BranchReviewState.RECENT_KEY, BranchReviewState.encodeRecent(kept))

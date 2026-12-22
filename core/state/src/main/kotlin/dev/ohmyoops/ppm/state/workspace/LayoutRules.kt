@@ -128,7 +128,9 @@ fun deriveTabId(type: String, metadata: JsonObject, randomId: () -> String = ::w
             !m("file1").isNullOrEmpty() && !m("file2").isNullOrEmpty() -> "git-diff:compare:${m("file1")}↔${m("file2")}"
             else -> "git-diff:${m("filePath") ?: "unknown"}"
         }
-        "branch-review" -> "branch-review:${m("projectName") ?: "unknown"}"
+        // One tab per comparison; a tab saved before comparisons had ids keeps the one it has.
+        "branch-review" -> "branch-review:${m("projectName") ?: "unknown"}" +
+            m("reviewId").orEmpty().let { if (it.isEmpty()) "" else ":$it" }
         "session-review" -> "session-review:${m("projectName") ?: "unknown"}:${m("sessionId") ?: "unknown"}"
         "git-review" -> "git-review:${m("projectName") ?: "unknown"}"
         "conflict-editor" -> "conflict-editor:${m("filePath") ?: "unknown"}"
