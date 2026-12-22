@@ -454,8 +454,10 @@ class GitStatusPanelTest {
             compose.waitUntil(5_000) {
                 synchronized(recordedMethodsAndTargets) { recordedMethodsAndTargets.any { it.second.endsWith("/git/discard") } }
             }
+            // The skipped file's warning is raised last. The panel's coroutine resumes off the test thread here,
+            // so the Undo toast alone can be read before the warning is up.
             compose.waitUntil(5_000) {
-                model.toasts.any { it.message.title == "Discarded changes to Partial.kt" }
+                model.toasts.any { it.message.title.contains("could not be kept") }
             }
             val toasts = model.toasts.map { it.message }
             assertTrue("Expected Undo toast 'Discarded changes to Partial.kt', got $toasts", toasts.any { it.title == "Discarded changes to Partial.kt" && it.action?.label == "Undo" })
