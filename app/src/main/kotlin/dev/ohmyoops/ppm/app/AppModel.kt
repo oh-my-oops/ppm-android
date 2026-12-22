@@ -4032,7 +4032,7 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
         if (projectName != selectedProject) {
             val plan = planChatOpen(projectName, selectedProject, mobile = !wide || windows == null)
             if (plan == ChatOpenPlan.ASSISTANT) return assistant.open(canonical, resolvedProvider)
-            if (projects.none { it.name == projectName }) return
+            if (projects.none { it.name == projectName }) return toast(ErrorToastMessage("No project named $projectName"))
             if (plan == ChatOpenPlan.WINDOW) {
                 // At the window cap the chat still opens: the screen switches to its project instead.
                 return openChatInWindow(projectName, canonical, resolvedProvider, resolvedTitle) {
