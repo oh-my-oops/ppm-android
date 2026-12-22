@@ -26,6 +26,7 @@ import dev.ohmyoops.ppm.app.ui.writeVoiceSample
 import dev.ohmyoops.ppm.app.ui.assistant.ScriptedAssistantServer
 import dev.ohmyoops.ppm.app.withComposeActivity
 import dev.ohmyoops.ppm.design.BuiltInThemes
+import dev.ohmyoops.ppm.design.PpmLog
 import dev.ohmyoops.ppm.design.PpmThemeProvider
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -192,6 +193,33 @@ abstract class VoiceReplySettingsUiTest(private val mobile: Boolean) {
         assertFalse("the half-written file is deleted", written!!.exists())
         assertTrue(samplesOnDisk().isEmpty())
         assertTrue("nothing plays", made.isEmpty())
+    }
+
+    @Test
+    fun aSampleWhoseWriteFails_isGoneBeforeTheMessageShows() {
+        server.route("POST /api/speech/tts/preview", "\"sample\"")
+        writeVoiceSample = { file, bytes ->
+            file.writeBytes(bytes.copyOf(bytes.size / 2))
+            throw IOException("No space left on device")
+        }
+        show(INSTALLED)
+        // Every toast is logged as it goes up, on the thread that raised it: what is on disk then.
+        var onDiskWhenShown: List<String>? = null
+        val before = PpmLog.sink
+        PpmLog.sink = object : PpmLog.Sink {
+            override fun line(priority: Int, tag: String, message: String, error: Throwable?) {
+                if (tag == "toast") onDiskWhenShown = samplesOnDisk().map { it.name }
+            }
+
+            override fun renderError(where: String, message: String, error: Throwable?) = Unit
+        }
+        try {
+            click("Listen")
+            composeRule.waitUntil(5_000) { onDiskWhenShown != null }
+            assertEquals(emptyList<String>(), onDiskWhenShown)
+        } finally {
+            PpmLog.sink = before
+        }
     }
 
     @Test

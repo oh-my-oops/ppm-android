@@ -202,6 +202,8 @@ internal fun VoiceReplySettings(model: AppModel) {
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
+                // Gone before the message is up: whoever reads it finds nothing left behind.
+                file?.delete()
                 model.toast(ErrorToastMessage("Could not read the sample", (error as? PpmError)?.message ?: error.message))
             } finally {
                 file?.delete()
