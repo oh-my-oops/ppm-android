@@ -22,7 +22,13 @@ class AppLinkedSessionMissingProjectTest {
 
         model.openLinkedSession("ghost", "s1", "claude", "Night plan")
 
-        assertEquals(listOf("No project named ghost"), model.toasts.map { it.message.title })
+        val said = "Project \"ghost\" is not in this PPM"
+        assertEquals(listOf(said), model.toasts.map { it.message.title })
         assertEquals("the screen stays where it was", "p", model.selectedProject)
+
+        model.toasts.clear()
+        model.openTurnRef("ghost", "claude", "s1", "t1", "Night plan")
+
+        assertEquals("a chip with a turn says the same, once", listOf(said), model.toasts.map { it.message.title })
     }
 }

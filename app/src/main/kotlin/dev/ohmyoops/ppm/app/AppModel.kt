@@ -3895,9 +3895,12 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
         chatJump = ChatJumpRequest(sessionId, null, null, monotonicMillis(), turnId)
     }
 
+    /** A chat named by a link or chip whose project this server does not have (`open-turn-ref.ts`). */
+    private fun toastProjectNotHere(projectName: String) = toast(ErrorToastMessage("Project \"$projectName\" is not in this PPM"))
+
     /** A turn chip or turn link (`openTurnRef`): its session's chat shown, then asked to bring the turn on screen. */
     fun openTurnRef(projectName: String, providerId: String, sessionId: String, turnId: String, title: String) {
-        if (projects.none { it.name == projectName }) return toast(ErrorToastMessage("Project \"$projectName\" is not in this PPM"))
+        if (projects.none { it.name == projectName }) return toastProjectNotHere(projectName)
         chatJump = ChatJumpRequest(sessionId, null, null, monotonicMillis(), turnId)
         openLinkedSession(projectName, sessionId, providerId, title)
     }
@@ -4032,7 +4035,7 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
         if (projectName != selectedProject) {
             val plan = planChatOpen(projectName, selectedProject, mobile = !wide || windows == null)
             if (plan == ChatOpenPlan.ASSISTANT) return assistant.open(canonical, resolvedProvider)
-            if (projects.none { it.name == projectName }) return toast(ErrorToastMessage("No project named $projectName"))
+            if (projects.none { it.name == projectName }) return toastProjectNotHere(projectName)
             if (plan == ChatOpenPlan.WINDOW) {
                 // At the window cap the chat still opens: the screen switches to its project instead.
                 return openChatInWindow(projectName, canonical, resolvedProvider, resolvedTitle) {
