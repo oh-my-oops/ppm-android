@@ -117,7 +117,9 @@ class DefaultPermissionModeFirstUiTest {
         }
         // The saved mode still reads on the row.
         composeRule.onNodeWithTag("phone-ai-provider-tab-claude").performClick()
-        composeRule.waitForIdle()
-        assertTrue(composeRule.onAllNodesWithText("Plan", substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+        // The row shows the default mode until the settings are read, which may still be on their way.
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithText("Plan", substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
     }
 }
