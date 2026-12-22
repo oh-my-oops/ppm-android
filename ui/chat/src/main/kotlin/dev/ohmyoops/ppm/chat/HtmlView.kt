@@ -254,6 +254,8 @@ internal fun RichText.annotated(
     checked: Map<String, dev.ohmyoops.ppm.protocol.LocatedPath.Found> = emptyMap(),
     /** A link the screen around the text opens itself ([LocalAppLinkHandler]): true when it did. */
     appLink: ((String) -> Boolean)? = null,
+    /** How a link to another PPM chat (`/project/<name>/chat/<provider>/<id>`) opens it. */
+    sessionOpener: ChatSessionOpener? = null,
     openPath: ((dev.ohmyoops.ppm.protocol.LocatedPath.Found, dev.ohmyoops.ppm.state.workspace.SourceLine?) -> Unit)? = null,
 ): AnnotatedString {
     val codeStarts = codes.mapTo(HashSet()) { it.start }
@@ -345,11 +347,14 @@ internal fun RichText.annotated(
         for (link in links) {
             val file = FileTargets.link(link.href)
             val open = FileTargets.url(link.href)
+            // A chat of this PPM, as the AI writes one (`/project/<name>/chat/<provider>/<id>`): no origin, so no page to open.
+            val chat = dev.ohmyoops.ppm.state.journal.parseJournalChatLink(link.href)
             addLink(
                 // `a:hover { text-decoration: underline }`.
                 LinkAnnotation.Url(open ?: link.href, TextLinkStyles(hoveredStyle = SpanStyle(textDecoration = TextDecoration.Underline))) {
                     when {
                         appLink?.invoke(link.href) == true -> Unit
+                        chat != null && sessionOpener != null -> sessionOpener.open(ChatSessionTarget(chat.project, chat.providerId, chat.sessionId, ""))
                         file != null -> tabs?.openFileOrSearch(file.path, file.line)
                         // No app may take the scheme; that is no crash.
                         open != null -> runCatching { uriHandler.openUri(open) }
@@ -412,8 +417,9 @@ private fun HtmlLines(box: LinesBox, drawing: HtmlDrawing, modifier: Modifier) {
     val pathLinks = LocalLocalPathLinks.current
     val project = LocalAgentSessionOpener.current?.identity?.projectName?.takeIf { it.isNotEmpty() && !dev.ohmyoops.ppm.protocol.isAssistantProject(it) }
     val appLink = LocalAppLinkHandler.current
-    val text = remember(box.text, block, base, tokens, uriHandler, tabs, edge, checked, pathLinks, project, appLink) {
-        box.text.annotated(block, base, tokens, uriHandler, edge, tabs, checked, appLink, pathLinks?.let { links -> { entry, line -> links.open(entry, line, project) } })
+    val sessionOpener = LocalChatSessionOpener.current
+    val text = remember(box.text, block, base, tokens, uriHandler, tabs, edge, checked, pathLinks, project, appLink, sessionOpener) {
+        box.text.annotated(block, base, tokens, uriHandler, edge, tabs, checked, appLink, sessionOpener, openPath = pathLinks?.let { links -> { entry, line -> links.open(entry, line, project) } })
     }
     val codes = remember(text) { text.getStringAnnotations(CODE_BOX, 0, text.length) }
     val files = remember(text) { text.getStringAnnotations(FILE_CODE, 0, text.length) }
