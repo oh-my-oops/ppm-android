@@ -198,7 +198,7 @@ internal fun UserBubble(
     val parsed = remember(content) { ParsedUserMessage.parse(content) }
     // Another session's AI sent it: its own bubble, with no Edit, Fork or Reply.
     parsed.fromSession?.let { from ->
-        FromSessionBubble(from, parsed.text, remember(content) { ChatMessageBlocks.decode(content).content }, parsed.turnRefs, timestamp, modifier)
+        FromSessionBubble(from, parsed.provenance, parsed.text, remember(content) { ChatMessageBlocks.decode(content).content }, parsed.turnRefs, timestamp, modifier)
         return
     }
     // A session schedule's prompt: PPM sent it on its own, so it is a line, not the person's bubble.

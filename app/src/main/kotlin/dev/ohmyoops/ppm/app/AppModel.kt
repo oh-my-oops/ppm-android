@@ -97,6 +97,7 @@ import dev.ohmyoops.ppm.protocol.TabOpenRequest
 import dev.ohmyoops.ppm.protocol.ThemeSelection
 import dev.ohmyoops.ppm.protocol.TurnOptions
 import dev.ohmyoops.ppm.protocol.double
+import dev.ohmyoops.ppm.protocol.isAssistantProject
 import dev.ohmyoops.ppm.protocol.sortedForList
 import dev.ohmyoops.ppm.protocol.string
 import dev.ohmyoops.ppm.state.AgentSessionFallbacks
@@ -3900,6 +3901,8 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
 
     /** A turn chip or turn link (`openTurnRef`): its session's chat shown, then asked to bring the turn on screen. */
     fun openTurnRef(projectName: String, providerId: String, sessionId: String, turnId: String, title: String) {
+        // An Assistant session belongs to no project: it opens in the Assistant itself.
+        if (isAssistantProject(projectName)) return openLinkedSession(projectName, sessionId, providerId, title)
         if (projects.none { it.name == projectName }) return toastProjectNotHere(projectName)
         chatJump = ChatJumpRequest(sessionId, null, null, monotonicMillis(), turnId)
         openLinkedSession(projectName, sessionId, providerId, title)

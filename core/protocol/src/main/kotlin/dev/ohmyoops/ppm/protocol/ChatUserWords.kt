@@ -41,10 +41,10 @@ data class CardContextReference(
 private fun codePoints(text: String) = text.codePointCount(0, text.length)
 
 /** A string as `escapeJson(JSON.stringify(text))` writes it. */
-private fun quoted(text: String): String = ChatFromSession.escapeUnsafeJson(buildString { appendJsString(text) })
+internal fun quoted(text: String): String = ChatFromSession.escapeUnsafeJson(buildString { appendJsString(text) })
 
 /** The inside of a trailing [start]…[end] block and the text before it, or null when there is none. */
-private fun trailingBlock(content: String, start: String, end: String): Pair<String, String>? {
+internal fun trailingBlock(content: String, start: String, end: String): Pair<String, String>? {
     if (!content.endsWith(end)) return null
     val at = content.lastIndexOf(start)
     if (at < 0) return null
@@ -70,7 +70,7 @@ object ChatUserWords {
     data class Decoded(val content: String, val userWords: UserWordsReference?)
 
     /** Already one line with single spaces, not empty, at most 200 code points. */
-    private fun isFlat(text: String) = text.isNotEmpty() && FromSessionReference.normalizeTitle(text) == text
+    internal fun isFlat(text: String) = text.isNotEmpty() && FromSessionReference.normalizeTitle(text) == text
 
     private fun validate(value: JsonElement?): UserWordsReference? {
         val o = value as? JsonObject ?: return null
@@ -146,7 +146,7 @@ object ChatCardContext {
     private val KEYS = setOf("version", "cardId", "kind", "title", "body", "tasks", "filedBy")
     private val TASK_KEYS = setOf("taskId", "ref", "sessionId", "title")
     private val KIND = Regex("^[a-z_]{1,40}$")
-    private val SESSION_ID = Regex("^[A-Za-z0-9_.:-]{1,200}$")
+    internal val SESSION_ID = Regex("^[A-Za-z0-9_.:-]{1,200}$")
 
     data class Decoded(val content: String, val cardContext: CardContextReference?)
 

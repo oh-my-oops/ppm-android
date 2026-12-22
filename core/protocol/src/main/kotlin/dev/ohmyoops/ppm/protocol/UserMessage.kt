@@ -32,6 +32,8 @@ data class ParsedUserMessage(
     val userWords: UserWordsReference? = null,
     /** The card those words answer, as the user saw it. */
     val cardContext: CardContextReference? = null,
+    /** How the PPM Assistant's turn that sent it started; only on its own messages. */
+    val provenance: AssistantProvenance? = null,
 ) {
     data class SystemTag(val name: String, val label: String, val content: String) {
         /** The text of `<[tag]>…</[tag]>` inside, such as a task notification's `status`; null when absent or blank. */
@@ -77,7 +79,7 @@ data class ParsedUserMessage(
             val text = if (args != null) (if (body.isNotEmpty()) "$args\n\n$body" else args) else body
             return ParsedUserMessage(
                 decoded.replyTo, files, text, body, tags, command, blocks, idePath, agent, decoded.turnRefs, decoded.fromSession, scheduleRun,
-                decoded.taskRefs, decoded.userWords, decoded.cardContext,
+                decoded.taskRefs, decoded.userWords, decoded.cardContext, decoded.provenance,
             )
         }
 

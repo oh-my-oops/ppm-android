@@ -4,6 +4,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -28,6 +29,16 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.time.Instant
+
+/** Every text on screen, without the invisible marks the bubble breaks its lines with. */
+internal fun ComposeTestRule.drawnText(): String {
+    waitForIdle()
+    return onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text), useUnmergedTree = true)
+        .fetchSemanticsNodes()
+        .flatMap { it.config[SemanticsProperties.Text] }
+        .joinToString("\n") { it.text }
+        .filterNot { it == '\u200B' || it == '\uFEFF' }
+}
 
 /**
  * Words forwarded from a PPM Assistant card (`message-user-bubble.tsx`): the text, a line saying
@@ -61,19 +72,9 @@ class UserWordsBubbleTest {
         assertEquals("Blue", clip.primaryClip!!.getItemAt(0).text.toString())
     }
 
-    /** Every text on screen, without the invisible marks the bubble breaks its lines with. */
-    private fun drawn(): String {
-        composeRule.waitForIdle()
-        return composeRule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text), useUnmergedTree = true)
-            .fetchSemanticsNodes()
-            .flatMap { it.config[SemanticsProperties.Text] }
-            .joinToString("\n") { it.text }
-            .filterNot { it == '\u200B' || it == '\uFEFF' }
-    }
+    private fun shows(text: String) = composeRule.drawnText().let { assertTrue("not shown: $text in\n$it", text in it) }
 
-    private fun shows(text: String) = drawn().let { assertTrue("not shown: $text in\n$it", text in it) }
-
-    private fun hides(text: String) = drawn().let { assertFalse("shown: $text in\n$it", text in it) }
+    private fun hides(text: String) = composeRule.drawnText().let { assertFalse("shown: $text in\n$it", text in it) }
 
     private fun cardChoice(mobile: Boolean) {
         bubble(mobile, "card")

@@ -44,6 +44,7 @@ import dev.ohmyoops.ppm.design.cssScrollY
 import dev.ohmyoops.ppm.design.ppmClickable
 import dev.ohmyoops.ppm.design.ppmText
 import dev.ohmyoops.ppm.design.rememberHover
+import dev.ohmyoops.ppm.protocol.AssistantProvenance
 import dev.ohmyoops.ppm.protocol.FromSessionReference
 import dev.ohmyoops.ppm.protocol.generated.TurnReference
 import java.time.Instant
@@ -70,6 +71,16 @@ val LocalChatSessionOpener = staticCompositionLocalOf<ChatSessionOpener?> { null
 @Composable
 private fun currentProject(): String? = LocalAgentSessionOpener.current?.identity?.projectName?.takeIf { it.isNotEmpty() }
 
+/** How the Assistant's turn behind a message started, as PPM recorded it (`provenanceLine`). */
+private fun provenanceLine(p: AssistantProvenance, name: String): String {
+    val started = when (p.startedBy) {
+        "user_ppm" -> "started by you in PPM"
+        "user_telegram" -> "started by you on Telegram"
+        else -> "started by PPM on a report"
+    }
+    return "Asked by $name · $started" + if (p.untrusted) " · other text in that turn" else ""
+}
+
 /**
  * A message another PPM session's AI sent into this chat (`from-session-bubble.tsx`): drawn apart
  * from the person's own bubbles — its own colours, on the left, headed with who sent it — and
@@ -79,6 +90,8 @@ private fun currentProject(): String? = LocalAgentSessionOpener.current?.identit
 @Composable
 internal fun FromSessionBubble(
     from: FromSessionReference,
+    /** How the PPM Assistant's turn that sent it started; only on the Assistant's messages. */
+    provenance: AssistantProvenance?,
     text: String,
     plainContent: String,
     turnRefs: List<TurnReference>?,
@@ -90,7 +103,11 @@ internal fun FromSessionBubble(
     val rad = tokens.rad.dp
     val shape = RoundedCornerShape(topStart = rad, topEnd = rad, bottomEnd = rad, bottomStart = 4.dp)
     val info = tokens.info
-    Column(modifier.fillMaxWidth().semantics { contentDescription = "From session ${from.title}" }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    // The PPM Assistant is named as such; its session opens in the Assistant, never in a project.
+    val assistant = from.kind == "assistant"
+    val assistantName = LocalAssistantName.current
+    val sender = if (assistant) assistantName else from.title
+    Column(modifier.fillMaxWidth().semantics { contentDescription = "From session $sender" }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         // `max-w-[85%]`, as wide as what it holds.
         Column(
             Modifier
@@ -108,17 +125,35 @@ internal fun FromSessionBubble(
                     .clip(RoundedCornerShape(6.dp))
                     .background(info.opacity(0.1 * hover.lit).color)
                     .then(if (opener != null) Modifier.ppmClickable(pressedColor = info.opacity(0.1).color, source = hover.source) { opener.open(target) } else Modifier)
-                    .semantics { contentDescription = if (from.turnId != null) "Open \"${from.title}\" at the turn that sent this" else "Open \"${from.title}\"" },
+                    .semantics {
+                        contentDescription = when {
+                            assistant -> "Open the PPM Assistant"
+                            from.turnId != null -> "Open \"${from.title}\" at the turn that sent this"
+                            else -> "Open \"${from.title}\""
+                        }
+                    },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 val xs = ppmText(12f, lineHeight = 16f).copy(color = info.color)
                 PpmIcon(ProductIcon.MessageSquare, 14.dp, info.color)
                 BasicText("From:", style = xs)
-                BasicText(from.title, Modifier.weight(1f, fill = false), xs.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                BasicText(sender, Modifier.weight(1f, fill = false), xs.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 BasicText("·", Modifier.alpha(0.7f), xs)
                 ProviderLogo(from.providerId, 16.dp, tokens.text.color)
                 BasicText(providerLabel(from.providerId), Modifier.alpha(0.8f), xs)
+            }
+            provenance?.let {
+                BasicText(
+                    provenanceLine(it, assistantName),
+                    // `-mt-1 mb-1`: up into the header's own height.
+                    Modifier.layout { measurable, constraints ->
+                        val placeable = measurable.measure(constraints)
+                        val up = 4.dp.roundToPx()
+                        layout(placeable.width, placeable.height - up) { placeable.place(0, -up) }
+                    }.padding(bottom = 4.dp),
+                    ppmText(12f, lineHeight = 16f).copy(color = tokens.text3.color),
+                )
             }
             if (!turnRefs.isNullOrEmpty()) TurnRefChipRow(turnRefs)
             // Folds like the person's own bubble; raw HTML off, as another session's AI wrote it.

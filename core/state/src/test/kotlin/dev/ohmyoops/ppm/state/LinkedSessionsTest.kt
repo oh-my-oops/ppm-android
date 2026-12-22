@@ -93,6 +93,21 @@ class LinkedSessionsTest {
     }
 
     @Test
+    fun `the PPM Assistant's message links no session, as this list could not open it`() {
+        val ref = FromSessionReference(
+            sessionId = "assistant-session-1",
+            providerId = "claude",
+            projectName = "__assistant__",
+            title = "PPM Assistant",
+            sentAt = "2026-12-20T07:08:09.010Z",
+            kind = "assistant",
+        )
+        val items = listOf(ChatItem("u1", ChatItem.Role.USER, listOf(ChatBlock.Text(ChatFromSession.encode("Status?", ref))), timestamp = null))
+
+        assertEquals(emptyList<String>(), collectLinkedSessions("me-session-1", emptyList(), items).map { it.sessionId })
+    }
+
+    @Test
     fun `lastMessageFrom keeps the latest message each session sent, ignoring own messages`() {
         val last = lastMessageFrom(
             listOf(

@@ -286,7 +286,7 @@ fun collectLinkedSessions(
         if (item.role == ChatItem.Role.USER) {
             val from = ChatFromSession.decodeFromMessage(item.text)
             // The PPM Assistant belongs to no project, so this list could not open it; its bubble does.
-            if (from != null) add(from.sessionId, SessionLinkRelation.MESSAGED, from.title, from.providerId, isoMillis(from.sentAt) ?: itemAt)
+            if (from != null && from.kind != "assistant") add(from.sessionId, SessionLinkRelation.MESSAGED, from.title, from.providerId, isoMillis(from.sentAt) ?: itemAt)
             continue
         }
         if (item.role != ChatItem.Role.ASSISTANT) continue
