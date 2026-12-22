@@ -4,6 +4,7 @@ import dev.ohmyoops.ppm.app.ui.AccountFocus
 import dev.ohmyoops.ppm.app.ui.AccountFocusRequest
 import dev.ohmyoops.ppm.app.ui.AccountReveal
 import dev.ohmyoops.ppm.app.ui.ClaudeLimitResetsButton
+import dev.ohmyoops.ppm.app.ui.AccountCapsEditor
 import dev.ohmyoops.ppm.app.ui.CapsBlock
 import dev.ohmyoops.ppm.app.ui.CodexResetCreditButton
 import dev.ohmyoops.ppm.app.ui.DailyGuardBox
@@ -84,7 +85,10 @@ import dev.ohmyoops.ppm.client.renameAccount
 import dev.ohmyoops.ppm.client.setAccountDailyGuard
 import dev.ohmyoops.ppm.client.setAccountStatus
 import dev.ohmyoops.ppm.client.setAntigravityAccountStatus
+import dev.ohmyoops.ppm.client.setAccountUsageCaps
 import dev.ohmyoops.ppm.client.setAntigravityDailyGuard
+import dev.ohmyoops.ppm.client.setAntigravityUsageCaps
+import dev.ohmyoops.ppm.client.setCodexUsageCaps
 import dev.ohmyoops.ppm.client.setCodexAccountStatus
 import dev.ohmyoops.ppm.client.setCodexDailyGuard
 import dev.ohmyoops.ppm.design.FontKind
@@ -103,6 +107,7 @@ import dev.ohmyoops.ppm.protocol.UsageInfo
 import dev.ohmyoops.ppm.protocol.array
 import dev.ohmyoops.ppm.protocol.get
 import dev.ohmyoops.ppm.state.AGY_CAP_WINDOWS
+import dev.ohmyoops.ppm.protocol.CapWindow
 import dev.ohmyoops.ppm.state.CapsView
 import dev.ohmyoops.ppm.state.ClaudeCardView
 import dev.ohmyoops.ppm.state.capsView
@@ -321,7 +326,7 @@ fun PhoneAccountsPage(
                     dailyGuard = u.dailyGuard,
                     capsViews = listOf("gemini" to "Gemini", "claudeGpt" to "Claude & GPT").map { (key, name) ->
                         val group = acc.groupCaps[key]
-                        capsView(name, group?.caps, group?.state, AGY_CAP_WINDOWS, now)
+                        capsView(name, group?.caps, group?.state, AGY_CAP_WINDOWS, now, group = key)
                     },
                 )
             }
@@ -440,6 +445,19 @@ fun PhoneAccountsPage(
                     } finally {
                         guardTogglingId = null
                     }
+                }
+            },
+            onSaveCaps = api?.let { client ->
+                { card, view, patch ->
+                    // Throws the server's reason, which the form shows while staying open.
+                    when (card.provider) {
+                        "claude" -> client.setAccountUsageCaps(card.id, patch)
+                        "codex" -> client.setCodexUsageCaps(card.id, patch)
+                        "antigravity" -> client.setAntigravityUsageCaps(card.id, view.group ?: error("No model group"), patch)
+                    }
+                    isError = false
+                    statusMsg = "Usage caps saved for ${card.label}."
+                    scope.launch { reloadAll() }
                 }
             },
             onRenameAccount = api?.let { client ->
@@ -593,6 +611,8 @@ fun PhoneAccountsContent(
     onSubmitCodeOrKey: (provider: String, mode: String, value: String, label: String?) -> Unit = { _, _, _, _ -> },
     modifier: Modifier = Modifier,
     onRenameAccount: (suspend (PhoneAccountCardData, String) -> Unit)? = null,
+    /** Saves the changed caps of one group of a card's [PhoneAccountCardData.capsViews] (ppm/236); null leaves the caps read only. */
+    onSaveCaps: (suspend (PhoneAccountCardData, CapsView, Map<CapWindow, Int?>) -> Unit)? = null,
     focus: AccountFocusRequest? = null,
     spendClaudeReset: (suspend (PhoneAccountCardData, ClaudeLimitResetGrant) -> String)? = null,
     spendCodexReset: (suspend (PhoneAccountCardData, CodexCredit) -> String)? = null,
@@ -603,6 +623,7 @@ fun PhoneAccountsContent(
     val tokens = LocalPpmTokens.current
     var menuCard by remember { mutableStateOf<PhoneAccountCardData?>(null) }
     var renameCard by remember { mutableStateOf<PhoneAccountCardData?>(null) }
+    var capsEdit by remember { mutableStateOf<Pair<PhoneAccountCardData, CapsView>?>(null) }
     var profileCard by remember { mutableStateOf<PhoneAccountCardData?>(null) }
     var confirmDeleteCard by remember { mutableStateOf<PhoneAccountCardData?>(null) }
     var signInSheetOpen by remember { mutableStateOf(false) }
@@ -678,6 +699,7 @@ fun PhoneAccountsContent(
                     onToggle = { enabled -> onToggleAccount(card, enabled) },
                     onToggleDailyGuard = card.dailyGuard?.let { guard -> { onToggleDailyGuard(card, guard.enabled) } },
                     guardToggling = guardTogglingId == card.id,
+                    onEditCaps = onSaveCaps?.let { { view -> capsEdit = card to view } },
                     onOpenSignIn = { signInSheetOpen = true },
                     onOpenMenu = { menuCard = card },
                     reveal = rememberAccountReveal(focus, card.id),
@@ -781,6 +803,17 @@ fun PhoneAccountsContent(
         }
     }
 
+    val editing = capsEdit
+    if (editing != null && onSaveCaps != null) {
+        AccountCapsEditor(
+            accountName = editing.first.label,
+            view = editing.second,
+            asSheet = true,
+            onSave = { patch -> onSaveCaps(editing.first, editing.second, patch); capsEdit = null },
+            onCancel = { capsEdit = null },
+        )
+    }
+
     val renaming = renameCard
     if (renaming != null && onRenameAccount != null) {
         PhoneAccountRenameSheet(
@@ -848,6 +881,7 @@ private fun PhoneAccountCard(
     onToggle: (Boolean) -> Unit,
     onToggleDailyGuard: (() -> Unit)?,
     guardToggling: Boolean,
+    onEditCaps: ((CapsView) -> Unit)?,
     onOpenSignIn: () -> Unit,
     onOpenMenu: () -> Unit,
     reveal: AccountReveal? = null,
@@ -1046,7 +1080,7 @@ private fun PhoneAccountCard(
         }
 
         // Under the bars, in the order of every provider's card: caps, then the Daily guard.
-        card.capsViews.filterNot { it.isEmpty }.takeIf { it.isNotEmpty() }?.let { CapsBlock(it) }
+        if (onEditCaps != null || card.capsViews.any { !it.isEmpty }) CapsBlock(card.capsViews, onEdit = onEditCaps)
         card.dailyGuard?.let { DailyGuardBox(it, onToggleDailyGuard, guardToggling) }
 
         // The account's free resets, a section of its own at the bottom of the card.

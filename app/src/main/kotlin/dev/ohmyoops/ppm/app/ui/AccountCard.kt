@@ -81,6 +81,7 @@ import dev.ohmyoops.ppm.design.cssBorderPx
 import dev.ohmyoops.ppm.design.ppmClickable
 import dev.ohmyoops.ppm.design.ppmShadow
 import dev.ohmyoops.ppm.design.ppmText
+import dev.ohmyoops.ppm.design.LocalPpmMobile
 import dev.ohmyoops.ppm.design.rememberHover
 import dev.ohmyoops.ppm.protocol.AccountInfo
 import dev.ohmyoops.ppm.protocol.AccountUsageEntry
@@ -119,7 +120,7 @@ private val FlashFade = tween<Color>(500, easing = FastOutSlowInEasing)
 /**
  * One account as every provider shows it (account-card.tsx, dense), in one order: its name and
  * badges, the Use button and the on/off switch beside them, its windows ([rows], Claude's own
- * unless a provider hands over its own), its usage caps ([capsViews], read only), the Daily guard
+ * unless a provider hands over its own), its usage caps ([capsViews], [onEditCaps] to set them), the Daily guard
  * the server reports for an account with a weekly window, its free resets ([resetCreditAction], a
  * section of their own at the bottom), and a
  * footer of the facts worth acting on — when the figures were read and when the sign-in ends. An expired account, or one
@@ -152,6 +153,8 @@ fun AccountCard(
     /** The windows to draw; null is a Claude account's own, read from [entry]. */
     rows: List<CardUsageRow>? = null,
     capsViews: List<CapsView> = emptyList(),
+    /** Opens the form that sets the caps of one group of [capsViews] (ppm/236); null leaves the caps read only. */
+    onEditCaps: ((CapsView) -> Unit)? = null,
     /** A line under the name (an e-mail) and a small outlined tag beside it (where the login lives). */
     subtitle: String? = null,
     typeLabel: String? = null,
@@ -273,7 +276,7 @@ fun AccountCard(
                 style = ppmText(12f, lineHeight = 16f).copy(color = tokens.text3.color),
             )
         }
-        capsViews.filterNot { it.isEmpty }.takeIf { it.isNotEmpty() }?.let { CapsBlock(it, gap) }
+        if (onEditCaps != null || capsViews.any { !it.isEmpty }) CapsBlock(capsViews, gap, onEditCaps)
         dailyGuard?.let { DailyGuardBox(it, onDailyGuardToggle, dailyGuardToggling, gap) }
         // The account's free resets, last above the footer, so cards side by side line up.
         resetCreditAction?.let { Box(gap.fillMaxWidth()) { it() } }
@@ -372,15 +375,18 @@ private fun CapChip(text: String, warning: Boolean) {
 }
 
 /**
- * The caps under the bars (`AccountUsageCapsRow`), read only: why the account is held back, caps
- * the server cannot check, what today spent against the daily caps, and the caps themselves. An
- * Antigravity account has one group of these per model group, each under its name and chip.
+ * The caps under the bars (`AccountUsageCapsRow`): why the account is held back, caps the server
+ * cannot check, what today spent against the daily caps, and the caps themselves. An Antigravity
+ * account has one group of these per model group, each under its name and chip. With [onEdit] each
+ * group ends in an Edit button (ppm/236), and a group with nothing to say still shows it, so a first
+ * cap can be set; without it the block is read only and a group with nothing to say is left out.
  */
 @Composable
-internal fun CapsBlock(views: List<CapsView>, modifier: Modifier = Modifier) {
+internal fun CapsBlock(views: List<CapsView>, modifier: Modifier = Modifier, onEdit: ((CapsView) -> Unit)? = null) {
     val tokens = LocalPpmTokens.current
     Column(modifier.fillMaxWidth().testTag("account-usage-caps"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        for (view in views) {
+        for ((index, view) in views.withIndex()) {
+            if (view.isEmpty && onEdit == null) continue
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 view.name?.let { name ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -391,14 +397,44 @@ internal fun CapsBlock(views: List<CapsView>, modifier: Modifier = Modifier) {
                 view.heldBack?.let { BasicText(it, Modifier.testTag("cap-held-back"), style = ppmText(12f, lineHeight = 16f).copy(color = tokens.error.color)) }
                 for (line in view.unchecked) BasicText(line, Modifier.testTag("cap-unchecked"), style = ppmText(12f, lineHeight = 16f).copy(color = tokens.warning.color))
                 view.today?.let { BasicText(it, Modifier.testTag("cap-daily-used"), style = ppmText(12f, lineHeight = 16f).copy(color = tokens.text2.color)) }
-                view.summary?.let {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.testTag("cap-summary")) {
-                        PpmIcon(ProductIcon.Gauge, 14.dp, tokens.text3.color)
-                        BasicText("Usage caps $it", style = ppmText(12f, lineHeight = 16f).copy(color = tokens.text2.color, fontFeatureSettings = "tnum"))
+                if (view.summary != null || onEdit != null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            Modifier.weight(1f).testTag("cap-summary"),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            PpmIcon(ProductIcon.Gauge, 14.dp, tokens.text3.color)
+                            CssWrapText(
+                                view.summary?.let { "Usage caps $it" } ?: "No usage caps",
+                                ppmText(12f, lineHeight = 16f).copy(color = (if (view.summary != null) tokens.text2 else tokens.text3).color, fontFeatureSettings = "tnum"),
+                            )
+                        }
+                        if (onEdit != null) EditCapsButton(onClick = { onEdit(view) }, modifier = Modifier.testTag("cap-edit-$index"))
                     }
                 }
             }
         }
+    }
+}
+
+/** "Edit caps": a small outlined button at the end of the caps line, 40 dp tall on a phone so a thumb can hit it. */
+@Composable
+private fun EditCapsButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val tokens = LocalPpmTokens.current
+    val shape = RoundedCornerShape(6.dp)
+    val hover = rememberHover()
+    Box(
+        modifier
+            .heightIn(min = if (LocalPpmMobile.current) 40.dp else 24.dp)
+            .clip(shape)
+            .pointerHoverIcon(WebCursor.Pointer)
+            .ppmClickable(pressedColor = tokens.panel2.color, hoverColor = tokens.panel2.color, shape = shape, source = hover.source, onClick = onClick)
+            .cssBorder(tokens.border.color, shape)
+            .padding(horizontal = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicText("Edit caps", style = ppmText(11f, FontWeight.Medium, lineHeight = 16f).copy(color = tokens.text2.color), maxLines = 1, softWrap = false)
     }
 }
 

@@ -97,6 +97,9 @@ import dev.ohmyoops.ppm.client.mcpImportFromClaude
 import dev.ohmyoops.ppm.client.mcpListServers
 import dev.ohmyoops.ppm.client.mcpUpdateServer
 import dev.ohmyoops.ppm.client.setAccountDailyGuard
+import dev.ohmyoops.ppm.client.setAccountUsageCaps
+import dev.ohmyoops.ppm.client.setAntigravityUsageCaps
+import dev.ohmyoops.ppm.client.setCodexUsageCaps
 import dev.ohmyoops.ppm.client.setAccountStatus
 import dev.ohmyoops.ppm.client.setAntigravityAccountStatus
 import dev.ohmyoops.ppm.client.setAntigravityDailyGuard
@@ -124,6 +127,8 @@ import dev.ohmyoops.ppm.state.antigravityBucketRows
 import dev.ohmyoops.ppm.state.currentAntigravityUsage
 import dev.ohmyoops.ppm.state.AGY_CAP_WINDOWS
 import dev.ohmyoops.ppm.state.antigravityUsageRows
+import dev.ohmyoops.ppm.protocol.CapWindow
+import dev.ohmyoops.ppm.state.CapsView
 import dev.ohmyoops.ppm.state.capsView
 import dev.ohmyoops.ppm.state.claudeCapWindows
 import dev.ohmyoops.ppm.state.codexCapWindows
@@ -410,6 +415,7 @@ private fun ClaudeAccountsPane(model: AppModel, focus: AccountFocusRequest? = nu
     var isError by remember { mutableStateOf(false) }
     var togglingId by remember { mutableStateOf<String?>(null) }
     var guardTogglingId by remember { mutableStateOf<String?>(null) }
+    var capsEdit by remember { mutableStateOf<CapsEditTarget?>(null) }
 
     // Dialog states
     var oauthFlow by remember { mutableStateOf<OAuthCodeFlowStart?>(null) }
@@ -562,6 +568,7 @@ private fun ClaudeAccountsPane(model: AppModel, focus: AccountFocusRequest? = nu
                     capsViews = listOf(
                         capsView(null, info?.caps?.caps, info?.caps?.state, claudeCapWindows(entry.usage, info?.caps?.caps)),
                     ),
+                    onEditCaps = api?.let { { view -> capsEdit = CapsEditTarget(entry.accountId, entry.accountLabel ?: entry.accountId.take(8), view) } },
                     resetCreditAction = {
                         val label = entry.accountLabel ?: entry.accountId.take(8)
                         ClaudeLimitResetsButton(
@@ -1065,6 +1072,23 @@ private fun ClaudeAccountsPane(model: AppModel, focus: AccountFocusRequest? = nu
         }
     }
 
+    capsEdit?.let { target ->
+        AccountCapsEditor(
+            accountName = target.label,
+            view = target.view,
+            asSheet = false,
+            onSave = { patch ->
+                val client = api ?: error("Not connected")
+                client.setAccountUsageCaps(target.id, patch)
+                isError = false
+                statusMsg = "Usage caps saved for ${target.label}."
+                capsEdit = null
+                scope.launch { reload() }
+            },
+            onCancel = { capsEdit = null },
+        )
+    }
+
     // Usage History Dialog
     historyAccount?.let { acc ->
         Dialog(onDismissRequest = { historyAccount = null }) {
@@ -1145,6 +1169,7 @@ private fun CodexAccountsPane(model: AppModel, focus: AccountFocusRequest? = nul
     var showBackupDialog by remember { mutableStateOf(false) }
     var deletingAccount by remember { mutableStateOf<CodexAccount?>(null) }
     var guardTogglingId by remember { mutableStateOf<String?>(null) }
+    var capsEdit by remember { mutableStateOf<CapsEditTarget?>(null) }
 
     suspend fun reload() {
         val client = api ?: return
@@ -1341,6 +1366,7 @@ private fun CodexAccountsPane(model: AppModel, focus: AccountFocusRequest? = nul
                     planLabel = codexPlanLabel(account.planType),
                     rows = codexUsageRows(u, now),
                     capsViews = listOf(capsView(null, account.caps.caps, account.caps.state, codexCapWindows(u), now)),
+                    onEditCaps = api?.let { { view -> capsEdit = CapsEditTarget(account.id, account.label, view) } },
                     // The switch is the server's own reading (`dailyGuard.enabled`, read with Codex's default), not the record's flag.
                     dailyGuard = guard,
                     dailyGuardToggling = guardTogglingId == account.id,
@@ -1397,6 +1423,23 @@ private fun CodexAccountsPane(model: AppModel, focus: AccountFocusRequest? = nul
                 }
             }
         }
+    }
+
+    capsEdit?.let { target ->
+        AccountCapsEditor(
+            accountName = target.label,
+            view = target.view,
+            asSheet = false,
+            onSave = { patch ->
+                val client = api ?: error("Not connected")
+                client.setCodexUsageCaps(target.id, patch)
+                isError = false
+                statusMsg = "Usage caps saved for ${target.label}."
+                capsEdit = null
+                scope.launch { reload() }
+            },
+            onCancel = { capsEdit = null },
+        )
     }
 
     // Device Login Dialog
@@ -1796,6 +1839,15 @@ private fun AntigravityAccountsPane(model: AppModel) {
                 }
             }
         },
+        onSaveCaps = api?.let { client ->
+            { account, view, patch ->
+                // Throws the server's reason, which the form shows while staying open.
+                client.setAntigravityUsageCaps(account.id, view.group ?: error("No model group"), patch)
+                isError = false
+                statusMsg = "Usage caps saved for ${account.label}."
+                scope.launch { reload() }
+            }
+        },
         guardTogglingId = guardTogglingId,
         onToggleDailyGuard = { account, enabled ->
             val client = api ?: return@AntigravityAccountsContent
@@ -1939,6 +1991,8 @@ internal fun AntigravityAccountsContent(
     /** The account's Daily guard switch, with the state it is in now; [guardTogglingId] is the account whose write is out. */
     onToggleDailyGuard: (AntigravityAccount, enabled: Boolean) -> Unit = { _, _ -> },
     guardTogglingId: String? = null,
+    /** Saves the changed caps of one model group of an account's card (ppm/236); null leaves the caps read only. */
+    onSaveCaps: (suspend (AntigravityAccount, CapsView, Map<CapWindow, Int?>) -> Unit)? = null,
     onDeleteAccount: (AntigravityAccount) -> Unit = {},
     onOpenAddAccount: () -> Unit = {},
     onOpenRelogin: (AntigravityAccount) -> Unit = {},
@@ -1959,6 +2013,7 @@ internal fun AntigravityAccountsContent(
     now: Long = System.currentTimeMillis(),
 ) {
     val tokens = LocalPpmTokens.current
+    var capsEdit by remember { mutableStateOf<Pair<AntigravityAccount, CapsView>?>(null) }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         BasicText(
@@ -2111,8 +2166,9 @@ internal fun AntigravityAccountsContent(
                     // One caps row per model group, as the Antigravity app counts them.
                     capsViews = listOf("gemini" to "Gemini", "claudeGpt" to "Claude & GPT").map { (key, name) ->
                         val group = account.groupCaps[key]
-                        capsView(name, group?.caps, group?.state, AGY_CAP_WINDOWS, now)
+                        capsView(name, group?.caps, group?.state, AGY_CAP_WINDOWS, now, group = key)
                     },
+                    onEditCaps = onSaveCaps?.let { { view -> capsEdit = account to view } },
                     dailyGuard = guard,
                     dailyGuardToggling = guardTogglingId == account.id,
                     onDailyGuardToggle = if (enabled && guard != null) ({ onToggleDailyGuard(account, guard.enabled) }) else null,
@@ -2146,6 +2202,17 @@ internal fun AntigravityAccountsContent(
                 }
             }
         }
+    }
+
+    val editing = capsEdit
+    if (editing != null && onSaveCaps != null) {
+        AccountCapsEditor(
+            accountName = editing.first.label,
+            view = editing.second,
+            asSheet = false,
+            onSave = { patch -> onSaveCaps(editing.first, editing.second, patch); capsEdit = null },
+            onCancel = { capsEdit = null },
+        )
     }
 
     if (showAddDialog) {

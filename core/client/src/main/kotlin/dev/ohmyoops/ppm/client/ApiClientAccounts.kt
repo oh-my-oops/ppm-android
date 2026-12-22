@@ -4,6 +4,7 @@ import dev.ohmyoops.ppm.protocol.AccountInfo
 import dev.ohmyoops.ppm.protocol.AccountUsageEntry
 import dev.ohmyoops.ppm.protocol.AntigravityAccount
 import dev.ohmyoops.ppm.protocol.ClaudeLimitResetAnswer
+import dev.ohmyoops.ppm.protocol.CapWindow
 import dev.ohmyoops.ppm.protocol.CodexAccount
 import dev.ohmyoops.ppm.protocol.ContributingRange
 import dev.ohmyoops.ppm.protocol.UsageContributing
@@ -12,6 +13,7 @@ import dev.ohmyoops.ppm.protocol.array
 import dev.ohmyoops.ppm.protocol.get
 import dev.ohmyoops.ppm.protocol.obj
 import dev.ohmyoops.ppm.protocol.string
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -139,3 +141,40 @@ suspend fun ApiClient.setAntigravityAccountStatus(id: String, status: String): A
 /** `PATCH /api/antigravity-accounts/:id {dailyGuardEnabled}`: an Antigravity account's Daily guard switch (ppm/232), which holds every model group it has a weekly window for. */
 suspend fun ApiClient.setAntigravityDailyGuard(id: String, enabled: Boolean): AntigravityAccount? =
     AntigravityAccount.from(call("PATCH", "/api/antigravity-accounts/${ApiClient.escape(id)}", body = buildJsonObject { put("dailyGuardEnabled", enabled) }))
+
+/**
+ * A change to one set of usage caps (ppm/236): only the windows that changed, a whole percent each, or null to remove that
+ * cap (`UsageCapsPatch` in `shared/account-usage-caps.ts`). The server merges it window by window, so a window left out keeps
+ * what another device set. Never empty: there is nothing to send then.
+ */
+typealias UsageCapsPatch = Map<CapWindow, Int?>
+
+private fun capsBody(patch: UsageCapsPatch): JsonObject {
+    require(patch.isNotEmpty()) { "A usage caps change names at least one window." }
+    return buildJsonObject { patch.forEach { (window, percent) -> put(window.key, percent) } }
+}
+
+/** `PATCH /api/accounts/:id {usageCaps}`: a Claude account's caps. The server's refusal (400) is thrown with its own words. */
+suspend fun ApiClient.setAccountUsageCaps(id: String, patch: UsageCapsPatch) {
+    val caps = capsBody(patch)
+    call("PATCH", "/api/accounts/${ApiClient.escape(id)}", body = buildJsonObject { put("usageCaps", caps) })
+}
+
+/** `PATCH /api/codex-accounts/:id {usageCaps}`: a Codex account's caps. Sent alone: the route ignores a `status` beside it. */
+suspend fun ApiClient.setCodexUsageCaps(id: String, patch: UsageCapsPatch) {
+    val caps = capsBody(patch)
+    call("PATCH", "/api/codex-accounts/${ApiClient.escape(id)}", body = buildJsonObject { put("usageCaps", caps) })
+}
+
+/**
+ * `PATCH /api/antigravity-accounts/:id {usageCaps: {groups: {<group>: {…}}}}`: the caps of one model group ([group] is
+ * `gemini` or `claudeGpt`). One group per call, and never `null` or `{}` for it: that would clear the group.
+ */
+suspend fun ApiClient.setAntigravityUsageCaps(id: String, group: String, patch: UsageCapsPatch) {
+    val caps = capsBody(patch)
+    call(
+        "PATCH",
+        "/api/antigravity-accounts/${ApiClient.escape(id)}",
+        body = buildJsonObject { put("usageCaps", buildJsonObject { put("groups", buildJsonObject { put(group, caps) }) }) },
+    )
+}

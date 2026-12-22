@@ -72,13 +72,24 @@ data class CapsView(
     val today: String?,
     /** "5-hour 95% · Weekly 95%", null when nothing is capped. */
     val summary: String?,
+    /** What the Edit caps form needs (ppm/236): the windows this account has, its caps as the record carries them, and its Antigravity model group (`gemini`, `claudeGpt`; null for Claude and Codex). */
+    val windows: List<CapWindow> = emptyList(),
+    val caps: UsageCaps? = null,
+    val group: String? = null,
 ) {
-    /** Nothing to say: the row is left out. */
+    /** Nothing to say: the row is left out unless it carries the Edit button. */
     val isEmpty: Boolean
         get() = chip == null && heldBack == null && unchecked.isEmpty() && today == null && summary == null
 }
 
-fun capsView(name: String?, caps: UsageCaps?, state: CapState?, windows: List<CapWindow>, now: Long = System.currentTimeMillis()): CapsView {
+fun capsView(
+    name: String?,
+    caps: UsageCaps?,
+    state: CapState?,
+    windows: List<CapWindow>,
+    now: Long = System.currentTimeMillis(),
+    group: String? = null,
+): CapsView {
     val block = state?.blocked ?: state?.fableBlocked
     return CapsView(
         name = name,
@@ -88,5 +99,8 @@ fun capsView(name: String?, caps: UsageCaps?, state: CapState?, windows: List<Ca
         unchecked = capUncheckedLines(state),
         today = capTodayText(state),
         summary = capSummary(caps, windows),
+        windows = windows,
+        caps = caps,
+        group = group,
     )
 }
