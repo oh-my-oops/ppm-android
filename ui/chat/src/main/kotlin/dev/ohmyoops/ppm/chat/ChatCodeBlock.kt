@@ -256,10 +256,12 @@ internal fun ChatCodeBlock(
     // stays in view. Read while drawing only, so a scroll composes nothing again.
     var above by remember { mutableFloatStateOf(0f) }
     val barHeight = with(LocalDensity.current) { BAR_HEIGHT.toPx() }
+    // The bar rests under the block's border: stuck, it covers it, or a row of code shows over the bar.
+    val border = with(LocalDensity.current) { 1.dp.roundToPx() }
     val stick = if (long && choice.expanded) {
         Modifier.onGloballyPositioned { block ->
-            val hidden = block.boundsInRoot().top - block.positionInRoot().y
-            above = hidden.coerceIn(0f, (block.size.height - barHeight).coerceAtLeast(0f))
+            val hidden = block.boundsInRoot().top - block.positionInRoot().y - border
+            above = hidden.coerceIn(0f, (block.size.height - barHeight - 2 * border).coerceAtLeast(0f))
         }
     } else {
         Modifier

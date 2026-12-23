@@ -393,11 +393,15 @@ abstract class ChatCodeBlockUiTestBase(private val mobile: Boolean) {
         }
         composeRule.waitForIdle()
         press("Show ${401 - cap} more lines")
+        fun name() = composeRule.onNodeWithText("TypeScript", useUnmergedTree = true).assertIsDisplayed().getBoundsInRoot().top
+        // Where the bar's name stands in a block at rest: under the block's 1dp border.
+        val atRest = name() - composeRule.onNodeWithTag("chat-code-block", useUnmergedTree = true).getBoundsInRoot().top
         composeRule.runOnIdle { runBlocking { list.scrollToItem(0, 1_500) } }
         composeRule.waitForIdle()
         val listTop = composeRule.onNodeWithTag("list").getBoundsInRoot().top
-        fun barTop() = composeRule.onNodeWithText("TypeScript", useUnmergedTree = true).assertIsDisplayed().getBoundsInRoot().top - listTop
-        assertTrue("bar at ${barTop()}", barTop() >= 0.dp && barTop() < 45.dp)
+        // Stuck, no border is above the bar: it stands at the very top, with no row of code over it.
+        fun assertAtTheTop() = assertEquals((atRest - 1.dp).value, (name() - listTop).value, 0.5f)
+        assertAtTheTop()
 
         var composed = 0
         Composer.setTracer(object : CompositionTracer {
@@ -416,7 +420,7 @@ abstract class ChatCodeBlockUiTestBase(private val mobile: Boolean) {
             Composer.setTracer(null)
         }
         assertEquals(0, composed)
-        assertTrue("bar at ${barTop()}", barTop() >= 0.dp && barTop() < 45.dp)
+        assertAtTheTop()
     }
 
     @Test
