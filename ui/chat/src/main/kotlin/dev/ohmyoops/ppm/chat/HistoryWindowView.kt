@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -108,6 +109,7 @@ internal fun HistoryWindowOverlay(
     Box(modifier.fillMaxSize().background(tokens.bgSolid.color).testTag("history-window")) {
         // Its answers select in place, as the live chat's do.
         ChromeSelectionArea(list, Modifier.fillMaxSize()) {
+        CompositionLocalProvider(LocalMoveReading provides { px -> list.requestScrollToItem(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset + px) }) {
         LazyColumn(
             Modifier.fillMaxSize().semantics { contentDescription = "Earlier turns" },
             state = list,
@@ -128,6 +130,7 @@ internal fun HistoryWindowOverlay(
             if (view.loadingNewer) {
                 item(key = "history-window-newer") { WindowSpinner("Loading later turns", floating = false) }
             }
+        }
         }
         }
         if (view.loadingOlder) {

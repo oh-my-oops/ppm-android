@@ -29,6 +29,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -52,9 +53,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -63,6 +66,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
@@ -90,10 +94,12 @@ import dev.ohmyoops.ppm.design.cssBorder
 import dev.ohmyoops.ppm.design.lucideOutline
 import dev.ohmyoops.ppm.design.ppmClickable
 import dev.ohmyoops.ppm.design.ppmText
+import dev.ohmyoops.ppm.design.rememberChromeWrap
 import dev.ohmyoops.ppm.design.rememberCssExact
 import dev.ohmyoops.ppm.design.vector
 import dev.ohmyoops.ppm.state.ToolRowRules
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /** Markdown drawn by [MarkdownContent]: its fenced blocks get the chat's header bar (the web's `codeActions`). */
 internal val LocalChatCodeBlocks = staticCompositionLocalOf { false }
@@ -105,6 +111,42 @@ internal val LocalChatCodeBlocks = staticCompositionLocalOf { false }
 class CodeBlockHost(val chatId: String, val files: Boolean)
 
 val LocalCodeBlockHost = staticCompositionLocalOf<CodeBlockHost?> { null }
+
+/**
+ * Moves the list the blocks are in so many px on through its content; null where there is none to
+ * move. A block whose lines are wrapped or unwrapped moves it by what it gained above the line read.
+ */
+val LocalMoveReading = staticCompositionLocalOf<((Int) -> Unit)?> { null }
+
+/** What a press on Wrap finds the line under the bar from, as the block was last laid out. */
+private class CodeProbe {
+    var layout: ChromeTextLayout? = null
+    var text: LayoutCoordinates? = null
+    var block: LayoutCoordinates? = null
+
+    /** How far the list is to move once the block is composed the other way. */
+    var pending: Int? = null
+    val onLayout: (ChromeTextLayout) -> Unit = { layout = it }
+    val placed = Modifier.onPlaced { text = it }
+}
+
+/**
+ * How far the line [y] px down the text laid out as [layout] moves when it is broken as [wrapped]
+ * breaks it, or at its line ends alone where that is null. Past the last row, how far the end moves.
+ */
+private fun lineShift(layout: ChromeTextLayout, wrapped: TextLayoutResult?, y: Float): Int {
+    val result = layout.result
+    val starts = lineStarts(result.layoutInput.text.text)
+    val rows = if (y >= layout.height) {
+        (wrapped?.lineCount ?: starts.size) - result.lineCount
+    } else {
+        val row = layout.lineAt(y)
+        val found = starts.binarySearch(result.getLineStart(row))
+        val line = if (found >= 0) found else -found - 2
+        (wrapped?.getLineForOffset(starts[line]) ?: line) - row
+    }
+    return (rows * layout.exactHeight / result.lineCount).roundToInt()
+}
 
 private data class CodeBlockChoice(val expanded: Boolean = false, val wrap: Boolean = false)
 
@@ -230,7 +272,10 @@ internal fun ChatCodeBlock(
     val scroll = rememberScrollState()
     val overflows by remember { derivedStateOf { scroll.maxValue > 0 && scroll.maxValue != Int.MAX_VALUE } }
     val canWrap = choice.wrap || overflows
-    val toggleWrap = { choice = choice.copy(wrap = !choice.wrap) }
+    val move = LocalMoveReading.current
+    val probe = remember { CodeProbe() }
+    val chromeWrap = rememberChromeWrap()
+    val density = LocalDensity.current
 
     // "···" holds the rest on a phone that has a sheet to hold it; else every button is on the bar.
     val sheetHost = LocalTurnChanges.current?.takeIf { mobile }
@@ -260,11 +305,40 @@ internal fun ChatCodeBlock(
     val border = with(LocalDensity.current) { 1.dp.roundToPx() }
     val stick = if (long && choice.expanded) {
         Modifier.onGloballyPositioned { block ->
+            probe.block = block
             val hidden = block.boundsInRoot().top - block.positionInRoot().y - border
             above = hidden.coerceIn(0f, (block.size.height - barHeight - 2 * border).coerceAtLeast(0f))
         }
     } else {
         Modifier
+    }
+
+    // With the bar stuck, the rows gained or lost above it would slide another line under it.
+    fun shiftOnWrap(wrap: Boolean): Int? {
+        if (move == null || !long || !choice.expanded || above <= 0f) return null
+        val layout = probe.layout ?: return null
+        val text = probe.text?.takeIf { it.isAttached } ?: return null
+        val block = probe.block?.takeIf { it.isAttached } ?: return null
+        val wrapped = if (wrap) {
+            val pad = with(density) { (if (rows == null) PAD_H else GUTTER).roundToPx() + PAD_H.roundToPx() }
+            chromeWrap(layout, (scroll.viewportSize - pad).coerceAtLeast(0))
+        } else {
+            null
+        }
+        return lineShift(layout, wrapped, block.positionInRoot().y + above + barHeight - text.positionInRoot().y)
+    }
+    val toggleWrap = {
+        val wrap = !choice.wrap
+        // A second press before the first is drawn puts the block back: nothing to move.
+        probe.pending = if (probe.pending != null) null else shiftOnWrap(wrap)
+        choice = choice.copy(wrap = wrap)
+    }
+    // Before the list measures the block the other way, so that no frame shows another line.
+    SideEffect {
+        probe.pending?.let {
+            probe.pending = null
+            move?.invoke(it)
+        }
     }
 
     val shape = RoundedCornerShape(8.dp)
@@ -355,9 +429,9 @@ internal fun ChatCodeBlock(
                 .then(if (choice.wrap) Modifier else Modifier.horizontalScroll(scroll)),
         ) {
             if (rows == null) {
-                PlainCode(code, lang, starts, from, to, highlight && !streaming, choice.wrap)
+                PlainCode(code, lang, starts, from, to, highlight && !streaming, choice.wrap, probe)
             } else {
-                DiffCode(rows, file, from, to, highlight && !streaming, choice.wrap, inks)
+                DiffCode(rows, file, from, to, highlight && !streaming, choice.wrap, inks, probe)
             }
         }
 
@@ -408,13 +482,13 @@ private fun codeStyle(color: Color) =
     ppmText(TEXT_SIZE, kind = FontKind.MONO, lineHeight = LINE_HEIGHT).copy(color = color, fontFeatureSettings = "liga 0, calt 0")
 
 @Composable
-private fun PlainCode(code: String, lang: String, starts: IntArray, from: Int, to: Int, highlight: Boolean, wrap: Boolean) {
+private fun PlainCode(code: String, lang: String, starts: IntArray, from: Int, to: Int, highlight: Boolean, wrap: Boolean, probe: CodeProbe) {
     val tokens = LocalPpmTokens.current
     val colors = rememberCodeColors(code, lang.ifEmpty { null }, highlight)
     val full = remember(code, colors) { colors?.text ?: AnnotatedString(code) }
     val shown = remember(full, from, to) { full.lines(starts, from, to) }
     CssColumn(Modifier.padding(horizontal = PAD_H), top = PAD_V, bottom = PAD_V, exact = rememberCssExact()) {
-        ChromeText(shown, codeStyle(colors?.foreground ?: tokens.text.color), STRUT, softWrap = wrap)
+        ChromeText(shown, codeStyle(colors?.foreground ?: tokens.text.color), STRUT, probe.placed, softWrap = wrap, onLayout = probe.onLayout)
     }
 }
 
@@ -431,6 +505,7 @@ private fun DiffCode(
     highlight: Boolean,
     wrap: Boolean,
     inks: CodeBlockInks,
+    probe: CodeProbe,
 ) {
     val tokens = LocalPpmTokens.current
     val language = if (highlight) file?.let(::reviewLanguage) else null
@@ -493,7 +568,7 @@ private fun DiffCode(
         }
     }
     CssColumn(Modifier.padding(start = GUTTER, end = PAD_H), top = PAD_V, bottom = PAD_V, exact = rememberCssExact()) {
-        ChromeText(shown, style, STRUT, softWrap = wrap, behind = behind)
+        ChromeText(shown, style, STRUT, probe.placed, softWrap = wrap, behind = behind, onLayout = probe.onLayout)
     }
 }
 

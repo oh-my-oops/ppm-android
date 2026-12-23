@@ -289,7 +289,7 @@ internal const val INLINE_CONTENT = "androidx.compose.foundation.text.inlineCont
  * paints it on. A [CssColumn] counts the box at its exact height. Links open as [BasicText]'s do,
  * a mouse over one takes its hovered style and the hand, and over a glyph run in a
  * [TextCursorRegion] it shows the I-beam; [inlineContent] fills the placeholders the text names;
- * [behind] draws under the text, given where its lines went.
+ * [behind] draws under the text, given where its lines went; [onLayout] is told at each measure.
  */
 @Composable
 fun ChromeText(
@@ -301,6 +301,7 @@ fun ChromeText(
     inlineContent: Map<String, InlineTextContent> = emptyMap(),
     exact: CssExact = rememberCssExact(),
     behind: (DrawScope.(ChromeTextLayout) -> Unit)? = null,
+    onLayout: ((ChromeTextLayout) -> Unit)? = null,
 ) {
     val measurer = rememberChromeTextMeasurer()
     val uriHandler = LocalUriHandler.current
@@ -334,8 +335,8 @@ fun ChromeText(
             onDispose { host.remove(selectable) }
         }
     }
-    val policy = remember(measurer, laid, style, strut, softWrap, placeholders, boxes, exact) {
-        ChromeTextPolicy(measurer, laid, style, strut, softWrap, placeholders, boxes, exact, state)
+    val policy = remember(measurer, laid, style, strut, softWrap, placeholders, boxes, exact, onLayout) {
+        ChromeTextPolicy(measurer, laid, style, strut, softWrap, placeholders, boxes, exact, state, onLayout)
     }
     val justify = style.textAlign == TextAlign.Justify
     val density = LocalDensity.current
@@ -436,12 +437,14 @@ private class ChromeTextPolicy(
     private val boxes: List<ChromeInline>,
     private val exact: CssExact,
     private val state: ChromeTextState,
+    private val onLayout: ((ChromeTextLayout) -> Unit)?,
 ) : MeasurePolicy {
     override fun MeasureScope.measure(measurables: List<Measurable>, constraints: Constraints): MeasureResult {
         val phase = exact.cssPhase()
         val laid = lay(Constraints(minWidth = constraints.minWidth, maxWidth = constraints.maxWidth), phase)
         exact.cssReport(laid.exactHeight, laid.height)
         state.layout = laid
+        onLayout?.invoke(laid)
         val result = laid.result
         val rects = result.placeholderRects
         val placeables = measurables.mapIndexed { index, child ->
@@ -473,7 +476,7 @@ private class ChromeTextPolicy(
     private fun ceilPx(px: Float) = kotlin.math.ceil(px).toInt()
 
     private fun paragraph(constraints: Constraints, line: AnnotatedString = text, lineStyle: TextStyle = style, at: List<AnnotatedString.Range<Placeholder>> = placeholders) =
-        measurer.measure(line, lineStyle, TextOverflow.Visible, softWrap, constraints = constraints, placeholders = at)
+        measurer.paragraph(line, lineStyle, softWrap, constraints, at)
 
     private fun Density.lay(constraints: Constraints, phase: Float): ChromeTextLayout {
         val result = paragraph(constraints)
@@ -516,6 +519,22 @@ private class ChromeTextPolicy(
         }
         val tops = FloatArray(count) { line -> (chromePixel(phase, boxes.baselines[line]) - lines[line].firstBaseline).roundToInt().toFloat() }
         return ChromeTextLayout(result, shifts, edges, lines, tops, exactBaselines, height, boxes.height)
+    }
+}
+
+/** A paragraph broken as [ChromeText] breaks it. */
+private fun TextMeasurer.paragraph(text: AnnotatedString, style: TextStyle, softWrap: Boolean, constraints: Constraints, at: List<AnnotatedString.Range<Placeholder>>) =
+    measure(text, style, TextOverflow.Visible, softWrap, constraints = constraints, placeholders = at)
+
+/** Where [ChromeText] would break the lines of what it laid out, wrapped in a box so many px wide. */
+@Composable
+fun rememberChromeWrap(): (ChromeTextLayout, Int) -> TextLayoutResult {
+    val measurer = rememberChromeTextMeasurer()
+    return remember(measurer) {
+        { layout, width ->
+            val input = layout.result.layoutInput
+            measurer.paragraph(input.text, input.style, true, Constraints(maxWidth = width), input.placeholders)
+        }
     }
 }
 

@@ -522,6 +522,7 @@ private fun TranscriptList(
                     Modifier.weight(1f).fillMaxWidth(),
                     selectionBar = quote?.let { q -> { area -> SelectionQuoteBar(area, q) } },
                 ) {
+                CompositionLocalProvider(LocalMoveReading provides scroll::move) {
                 LazyColumn(
                     Modifier
                         .fillMaxSize()
@@ -619,6 +620,7 @@ private fun TranscriptList(
                             }
                         }
                     }
+                }
                 }
                 }
             }
@@ -774,6 +776,12 @@ private class TranscriptScroll(
     /** `stopScroll`. */
     fun release() {
         held.value = false
+    }
+
+    /** A block redrawn taller or shorter above the line read: the view goes [px] on with the line. */
+    fun move(px: Int) {
+        release()
+        list.requestScrollToItem(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset + px)
     }
 
     /** `scrollToBottom`. */
