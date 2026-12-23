@@ -99,11 +99,11 @@ data class ChatItem(
     companion object {
         /**
          * A page's messages as the chat shows them. A result whose call is in an earlier message
-         * goes on that call's card (`lateResults`).
+         * goes on that call's card (`lateResults`). [late] keeps such results for pages read
+         * afterwards, an older page holding the call among them.
          */
-        fun fromPage(messages: List<HistoryMessage>): List<ChatItem> {
+        fun fromPage(messages: List<HistoryMessage>, late: MutableMap<String, ToolOutcome> = HashMap()): List<ChatItem> {
             val items = messages.mapNotNull(::fromHistory)
-            val late = HashMap<String, ToolOutcome>()
             for (message in messages) {
                 val own = message.events.mapNotNullTo(HashSet()) { (it as? ChatEvent.ToolUse)?.toolUseId }
                 for (event in message.events) {
@@ -211,8 +211,9 @@ class TurnBuilder(
                 val id = event.toolUseId
                 if (id in askCalls) return
                 event.parent?.let { return addChild(it, event) }
-                // By id; otherwise, or when no card has it, the first card still without a result.
-                val index = id?.let { toolIndex[it] } ?: list.indexOfFirst { it is ChatBlock.Tool && it.tool.result == null }
+                // A result that names a call is that call's alone; one without an id is the first
+                // card's still without a result.
+                val index = if (id != null) toolIndex[id] ?: -1 else list.indexOfFirst { it is ChatBlock.Tool && it.tool.result == null }
                 if (index >= 0) setResult(event.outcome, index)
             }
             is ChatEvent.Error -> event.parent.let { parent ->

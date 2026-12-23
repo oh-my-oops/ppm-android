@@ -89,13 +89,54 @@ class TranscriptTest {
                 listOf(
                     answer("a", """[{"type":"tool_use","tool":"Bash","input":{"command":"ls"},"toolUseId":"t1"}]"""),
                     msg("u", "user", "also this"),
-                    answer("b", """[{"type":"tool_result","output":"late","toolUseId":"t1"}]"""),
+                    answer("b", """[{"type":"tool_use","tool":"Bash","input":{"command":"pwd"},"toolUseId":"t2"},{"type":"tool_result","output":"late","toolUseId":"t1"}]"""),
                 ),
             ),
             chat.activity,
         )
         val tool = (chat.items.first().blocks.single() as ChatBlock.Tool).tool
         assertEquals("late", tool.result?.output)
+        assertNull("another call took it", (chat.items.last().blocks.single() as ChatBlock.Tool).tool.result)
+    }
+
+    @Test
+    fun `an older page's call takes the result a newer page brought`() {
+        fun answer(id: String, events: String) = json("""{"id":"$id","role":"assistant","content":"","timestamp":"2026-10-19T08:00:00Z","events":$events}""")
+        val chat = ChatTranscript()
+        chat.applyHistory(page(listOf(answer("b", """[{"type":"tool_result","output":"late","toolUseId":"t1"}]"""), msg("u", "user", "q")), start = 1), chat.activity)
+        chat.prependHistory(page(listOf(answer("a", """[{"type":"tool_use","tool":"Bash","input":{"command":"ls"},"toolUseId":"t1"}]"""))), before = 1)
+        assertEquals("late", (chat.items.first().blocks.single() as ChatBlock.Tool).tool.result?.output)
+    }
+
+    @Test
+    fun `a message sent from here starts a turn with no part of the last one running`() {
+        val chat = ChatTranscript()
+        chat.handle(frame("""{"type":"phase_changed","phase":"thinking"}"""))
+        chat.handle(frame("""{"type":"tool_use","tool":"Bash","input":{"command":"sleep 9"},"toolUseId":"t1","streamSeq":1}"""))
+        chat.handle(frame("""{"type":"user_message","content":"also this"}"""))
+        chat.handle(frame("""{"type":"done","sessionId":"s","streamSeq":2}"""))
+        chat.handle(frame("""{"type":"phase_changed","phase":"idle"}"""))
+        chat.send("next")
+        assertEquals(emptySet<String>(), chat.runningParts)
+    }
+
+    @Test
+    fun `history read mid-turn keeps every part of the running turn running`() {
+        fun message(id: String, role: String, turn: String, content: String = "w") =
+            json("""{"id":"$id","role":"$role","content":"$content","turnId":"$turn","timestamp":"2026-10-19T08:00:00Z"}""")
+        val history = listOf(
+            message("u0", "user", "turn-old1", "before"), message("old", "assistant", "turn-old1"),
+            message("u1", "user", "turn-now1", "go"), message("a", "assistant", "turn-now1"),
+            message("u2", "user", "turn-now1", "also"), message("b", "assistant", "turn-now1"),
+        )
+        for (said in listOf(null, "also", "go")) {
+            val chat = ChatTranscript()
+            chat.handle(frame("""{"type":"phase_changed","phase":"thinking"}"""))
+            chat.applyHistory(page(history), chat.activity)
+            if (said != null) chat.handle(frame("""{"type":"turn_events","userMessage":"$said","streamSeq":9,"events":[{"type":"text","content":"more","streamSeq":9}]}"""))
+            assertTrue("snapshot $said: ", "a" in chat.runningParts)
+            assertFalse("snapshot $said: ", "old" in chat.runningParts)
+        }
     }
 
     @Test
@@ -171,7 +212,7 @@ class TranscriptTest {
     }
 
     @Test
-    fun `a result pairs with its call by id, or else with the first card still without one`() {
+    fun `a result pairs with its call by id, one without an id with the first card still without one`() {
         val turn = TurnBuilder(live = true)
         turn.add(ChatEvent.ToolUse("Read", json("""{"file_path":"a.ts"}"""), "t1"))
         turn.add(ChatEvent.ToolUse("Bash", json("""{"command":"ls"}"""), "t2"))
@@ -179,7 +220,7 @@ class TranscriptTest {
         turn.add(ChatEvent.ToolUse("Read", json("""{"file_path":"b.ts"}"""), null))
         turn.add(ChatEvent.ToolResult(ToolOutcome("B", isError = true), null))
         turn.add(ChatEvent.ToolResult(ToolOutcome("C", isError = false), "unknown"))
-        assertEquals(listOf("A", "B", "C"), turn.blocks.map { (it as? ChatBlock.Tool)?.tool?.result?.output })
+        assertEquals("a result naming an unknown call goes nowhere", listOf("A", "B", null), turn.blocks.map { (it as? ChatBlock.Tool)?.tool?.result?.output })
     }
 
     @Test

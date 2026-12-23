@@ -1,5 +1,6 @@
 package dev.ohmyoops.ppm.state
 
+import dev.ohmyoops.ppm.protocol.ToolOutcome
 import dev.ohmyoops.ppm.protocol.AiApprovedMark
 import dev.ohmyoops.ppm.protocol.ApprovalRequest
 import dev.ohmyoops.ppm.protocol.BackgroundShell
@@ -408,7 +409,7 @@ class ChatTranscript(var providerId: String? = null) {
         // The server skips a pending approval when a message arrives.
         pendingApproval = null
         phase = SessionPhase.INITIALIZING
-        turnFinalized = false
+        startTurn()
         appendUser(ChatReply.encode(ChatTurnRefs.encode(content, turnRefs, ownProject), replyTo), id, now)
         return ChatClientMessage.Message(id, content, options, replyTo, images, imagePaths, turnRefs = turnRefs, worktree = worktreeName)
     }
@@ -448,7 +449,8 @@ class ChatTranscript(var providerId: String? = null) {
      */
     fun applyHistory(page: HistoryPage, requestedAt: Int, now: Long = System.currentTimeMillis()): Boolean {
         if (requestedAt != activity) return false
-        items = ChatItem.fromPage(page.messages)
+        lateOutcomes.clear()
+        items = ChatItem.fromPage(page.messages, lateOutcomes)
         // Kept when the server sends none, as the web keeps it.
         page.versionMap?.let { versionMap = it }
         applyWindow(page)
@@ -471,7 +473,7 @@ class ChatTranscript(var providerId: String? = null) {
     fun prependHistory(page: HistoryPage, before: Int) {
         if (before != historyStart) return
         val have = items.mapTo(HashSet()) { it.id }
-        items = ChatItem.fromPage(page.messages).filterNot { it.id in have } + items
+        items = ChatItem.fromPage(page.messages, lateOutcomes).filterNot { it.id in have } + items
         applyWindow(page)
     }
 
@@ -620,6 +622,8 @@ class ChatTranscript(var providerId: String? = null) {
         if (user != null) {
             // Remove this turn's copy (from history, or streamed here) before the snapshot puts
             // it back, or it shows twice.
+            val prompt = items.lastOrNull { it.role == ChatItem.Role.USER && it.text == user }
+            if (prompt?.turnId != null && prompt.turnId == items.lastOrNull()?.turnId) runningTurn = prompt.turnId
             var start = items.size
             while (start > 0 && items[start - 1].role == ChatItem.Role.ASSISTANT) start--
             if (start > 0 && items[start - 1].role == ChatItem.Role.USER && items[start - 1].text == user) {
@@ -665,20 +669,41 @@ class ChatTranscript(var providerId: String? = null) {
     /** What messages sent mid-turn cut off the running turn and saved ([runningParts]). */
     private var splitParts = emptySet<String>()
 
+    /** The running turn's id, where a snapshot took the history message that named it. */
+    private var runningTurn: String? = null
+
+    /** The results history brought back apart from their calls, for older pages read later. */
+    private val lateOutcomes = HashMap<String, ToolOutcome>()
+
     /**
-     * The saved answers that are still the running turn's (`liveMessageIds`): the parts a message
-     * sent mid-turn cut off, and the answer of a turn whose history was read while it ran.
+     * The saved answers that are still the running turn's (`liveMessageIds`): the last ones of the
+     * chat, and before a message sent mid-turn the parts it cut off, known from when it arrived or,
+     * in history, by the turn's id.
      */
     val runningParts: Set<String>
         get() {
             if (!phase.isRunning) return emptySet()
-            val last = items.lastOrNull()?.takeIf { live == null && it.role == ChatItem.Role.ASSISTANT }
-            return if (last == null) splitParts else splitParts + last.id
+            val parts = HashSet<String>()
+            val turns = HashSet<String>()
+            runningTurn?.let(turns::add)
+            // The answer being streamed is the last message: what is under it is a message before.
+            var joined = false
+            for (item in items.asReversed()) {
+                if (item.role != ChatItem.Role.ASSISTANT) {
+                    joined = true
+                    continue
+                }
+                if (joined && item.id !in splitParts && item.turnId?.let { it in turns } != true) break
+                parts += item.id
+                item.turnId?.let(turns::add)
+            }
+            return parts
         }
 
     private fun startTurn() {
         turnFinalized = false
         splitParts = emptySet()
+        runningTurn = null
     }
 
     private fun apply(event: ChatEvent, replaying: Boolean, effects: MutableList<ChatEffect>, now: Long) {
@@ -779,25 +804,24 @@ class ChatTranscript(var providerId: String? = null) {
 
     /** The newest message whose own Agent/Task card is the call [toolUseId], with that card changed. */
     private fun updateFinalizedAgent(toolUseId: String, change: (ToolBlock) -> ToolBlock) {
-        fun isCard(block: ChatBlock) = block is ChatBlock.Tool && block.tool.isAgent && block.tool.toolUseId == toolUseId
-        val index = items.indexOfLast { item -> item.role == ChatItem.Role.ASSISTANT && item.blocks.any(::isCard) }
-        if (index < 0) return
-        val item = items[index]
-        val blocks = item.blocks.map { if (isCard(it)) ChatBlock.Tool(change((it as ChatBlock.Tool).tool)) else it }
-        if (blocks == item.blocks) return
-        items = items.toMutableList().also { it[index] = item.copy(blocks = blocks) }
+        updateSavedCall({ it.isAgent && it.toolUseId == toolUseId }, change)
     }
 
     /** A result whose call is in a saved part of the turn goes on that card (`lateResults`). */
     private fun lateResult(result: ChatEvent.ToolResult): Boolean {
         val id = result.toolUseId ?: return false
         if (live?.hasCall(id) == true) return false
-        fun isCall(block: ChatBlock) = block is ChatBlock.Tool && block.tool.requestId == null && block.tool.toolUseId == id
-        val index = items.indexOfLast { item -> item.role == ChatItem.Role.ASSISTANT && item.blocks.any(::isCall) }
+        return updateSavedCall({ it.requestId == null && it.toolUseId == id }) { it.copy(result = result.outcome) }
+    }
+
+    /** The newest saved answer with a call [isCall] finds, that call changed; false when none has one. */
+    private fun updateSavedCall(isCall: (ToolBlock) -> Boolean, change: (ToolBlock) -> ToolBlock): Boolean {
+        fun found(block: ChatBlock) = block is ChatBlock.Tool && isCall(block.tool)
+        val index = items.indexOfLast { item -> item.role == ChatItem.Role.ASSISTANT && item.blocks.any(::found) }
         if (index < 0) return false
         val item = items[index]
-        val blocks = item.blocks.map { if (isCall(it)) ChatBlock.Tool((it as ChatBlock.Tool).tool.copy(result = result.outcome)) else it }
-        items = items.toMutableList().also { it[index] = item.copy(blocks = blocks) }
+        val blocks = item.blocks.map { if (found(it)) ChatBlock.Tool(change((it as ChatBlock.Tool).tool)) else it }
+        if (blocks != item.blocks) items = items.toMutableList().also { it[index] = item.copy(blocks = blocks) }
         return true
     }
 
