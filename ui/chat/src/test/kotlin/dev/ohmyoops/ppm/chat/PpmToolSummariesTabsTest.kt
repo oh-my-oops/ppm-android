@@ -66,6 +66,14 @@ class PpmToolSummariesTabsTest {
         assertEquals("Next step", line(summary("ppm_tabs:next_step", """{"server":"ppm_tabs","tool":"next_step","arguments":{}}""")))
     }
 
+    @Test fun `next_step refused for want of an answer says it was not shown`() {
+        val refusal = "Not shown: your turn has no answer text after its last tool call. This is not a PPM error."
+        val line = "Next step not shown, the answer comes first"
+        assertEquals(line, line(summary("mcp__ppm-tabs__next_step", """{"ask":"Deploy now?","replies":["Yes"]}""", blocks(refusal), isError = true)))
+        assertEquals(line, line(summary("ppm_tabs:next_step", """{"server":"ppm_tabs","tool":"next_step","arguments":{}}""", refusal)))
+        assertEquals("Next step Deploy now? · Yes", line(summary("mcp__ppm-tabs__next_step", """{"ask":"Deploy now?","replies":["Yes"]}""", blocks("Tool is off. $refusal"), isError = true)))
+    }
+
     @Test fun `open_for_user says what it opened and how, and links the chat`() {
         val chat = summary("mcp__ppm-sessions__open_for_user", """{"chat":"s-1"}""", blocks("""{"status":"opened","chat":"s-1","title":"Fix login"}"""))!!
         assertEquals("Opened chat for you “Fix login”", line(chat))

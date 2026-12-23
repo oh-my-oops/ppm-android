@@ -58,8 +58,15 @@ private fun logsSearch(ctx: PpmToolContext): PpmToolSummary {
     return PpmToolSummary(label, joinParts(searched, returned?.let { plural(it.toLong(), "line") }))
 }
 
-/** `next_step`: the question and its replies (the recommendation first), else the recap. Read from the arguments alone. */
+/** How `next_step`'s answer opens when a box is refused because the turn has no answer yet (`shared/next-step.ts`). */
+private const val NEXT_STEP_NO_ANSWER = "Not shown: your turn has no answer text after its last tool call"
+
+/**
+ * `next_step`: the question and its replies (the recommendation first), else the recap. Read from the arguments: the
+ * answer only says whether it was shown. One refused for want of an answer is the AI's to fix, so it is a quiet line.
+ */
 private fun nextStep(ctx: PpmToolContext): PpmToolSummary {
+    if (ctx.text.startsWith(NEXT_STEP_NO_ANSWER)) return PpmToolSummary("Next step", "not shown, the answer comes first", quiet = true)
     val ask = str(ctx.args["ask"])
     val replies = strings(ctx.args["replies"]).filter { it.isNotBlank() }
     val recap = str(ctx.args["recap"])

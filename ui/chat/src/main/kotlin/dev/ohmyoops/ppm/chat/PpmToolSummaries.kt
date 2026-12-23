@@ -50,6 +50,8 @@ data class PpmToolSummary(
     val session: PpmToolSessionLink? = null,
     /** A journal page to open. */
     val journal: PpmToolJournalLink? = null,
+    /** Nothing went wrong for the person (the AI was told to do it again): a gray line, not a card, error or not. */
+    val quiet: Boolean = false,
 )
 
 /** A journal page a card can open: a day, of the project named (the chat's own when null; `all` for every project). */

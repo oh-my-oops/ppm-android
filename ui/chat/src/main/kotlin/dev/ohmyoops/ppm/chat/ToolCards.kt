@@ -199,6 +199,14 @@ fun ToolCardView(tool: ToolBlock, completed: Boolean, modifier: Modifier = Modif
     // line read from their input and output, and buttons that open the task or chat they named.
     val rawOutput = result?.output
     val ppmSummary = if (tool.requestId == null) remember(tool.name, tool.input, rawOutput, isError) { ppmToolSummary(tool.name, tool.input, rawOutput, isError) } else null
+    // One gray line for a call the AI has to make again (`quiet`), opening to what it sent and what it was told.
+    if (ppmSummary?.quiet == true) {
+        QuietToolLine("${ppmSummary.label} · ${ppmSummary.detail}", expanded,{ setExpanded(!expanded) }, modifier) {
+            ToolDetails(tool.name, tool.input, tool.toolUseId)
+            if (result != null) ToolResultView(tool.name, result.output)
+        }
+        return
+    }
     val ppmIcon = if (ppmSummary != null) ppmToolIcon(tool.name) else null
     // A turn that ended (or was stopped) before the tool answered: never a success.
     val ppmStopped = ppmSummary != null && completed && result == null
@@ -313,6 +321,29 @@ fun ToolCardView(tool: ToolBlock, completed: Boolean, modifier: Modifier = Modif
                         ToolResultView(tool.name, result.output)
                     }
                 }
+            }
+        }
+    }
+}
+
+/** A call drawn as plain gray text: no card, no chip, no status. [details] show under it once opened. */
+@Composable
+private fun QuietToolLine(text: String, expanded: Boolean, onToggle: () -> Unit, modifier: Modifier, details: @Composable () -> Unit) {
+    val tokens = LocalPpmTokens.current
+    val hover = rememberHover(instant = true)
+    val tint = (if (hover.lit > 0f) tokens.text2 else tokens.text3).color
+    Column(modifier.fillMaxWidth().testTag("ppm-tool-quiet")) {
+        Row(
+            Modifier.ppmClickable(pressedColor = Color.Transparent, source = hover.source, onClick = onToggle).padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            BasicText(text, Modifier.weight(1f, fill = false), style = cardText.copy(color = tint))
+            PpmIcon(if (expanded) ProductIcon.ChevronDown else ProductIcon.ChevronRight, 12.dp, tint)
+        }
+        if (expanded) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                TextCursorRegion { details() }
             }
         }
     }
