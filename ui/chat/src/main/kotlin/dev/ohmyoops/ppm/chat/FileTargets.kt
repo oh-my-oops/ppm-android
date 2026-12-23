@@ -84,7 +84,7 @@ object FileTargets {
     fun opensInEditor(path: String) = FILE_EXT.containsMatchIn(path)
 
     /** A bare token that is a path: no space, nothing of a glob, an extension PPM opens. */
-    private fun isClickableFilePath(s: String) = s.isNotEmpty() && ' ' !in s && !GLOB_CHARS.containsMatchIn(s) && FILE_EXT.containsMatchIn(s)
+    internal fun isClickableFilePath(s: String) = s.isNotEmpty() && ' ' !in s && !GLOB_CHARS.containsMatchIn(s) && FILE_EXT.containsMatchIn(s)
 
     /**
      * An inline code that names a file (`MdCode`): `path`, `path:line` or `path:start-end`. Its

@@ -9,6 +9,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -86,13 +87,41 @@ fun MarkdownView(
     rawHtml: Boolean = true,
     exact: CssExact? = null,
 ) {
+    MarkdownBody(text, modifier, style, streaming, rawHtml, exact, chatCode = false)
+}
+
+/** The code block the text ends in, while its closing fence has not come. */
+internal val LocalOpenCodeBox = compositionLocalOf<CodeBox?> { null }
+
+private fun HtmlBox.lastCode(): CodeBox? = when (this) {
+    is CodeBox -> this
+    is FlowBox -> children.asReversed().firstNotNullOfOrNull { it.lastCode() }
+    else -> null
+}
+
+/** [MarkdownView], its code blocks the chat's own when [chatCode]. */
+@Composable
+private fun MarkdownBody(
+    text: String,
+    modifier: Modifier,
+    style: MarkdownStyle,
+    streaming: Boolean,
+    rawHtml: Boolean,
+    exact: CssExact?,
+    chatCode: Boolean,
+) {
     val blocks = remember { MarkdownHtml.Blocks() }
     val kept = remember { KeptBoxes() }
     val nodes = remember(text, rawHtml) { blocks.render(text, rawHtml) }
     var opened by remember { mutableStateOf(emptyMap<Int, Boolean>()) }
-    val root = remember(nodes, style, opened) { HtmlBoxes.build(nodes, style, opened, kept = kept) }
+    val root = remember(nodes, style, opened) { HtmlBoxes.build(nodes, style, opened, kept = kept, chatCode = chatCode) }
+    val openCode = remember(root, streaming) { if (streaming && chatCode && blocks.endsOpen) root.lastCode() else null }
     val drawing = remember(style) { HtmlDrawing(style) { id, open -> opened = opened + (id to open) } }
-    CompositionLocalProvider(LocalMarkdownStreaming provides streaming) {
+    CompositionLocalProvider(
+        LocalMarkdownStreaming provides streaming,
+        LocalChatCodeBlocks provides chatCode,
+        LocalOpenCodeBox provides openCode,
+    ) {
         HtmlFlow(root, drawing, modifier, exact)
     }
 }
@@ -112,7 +141,7 @@ fun MarkdownContent(
 ) {
     val content = remember(text) { markdownContent(text) }
     if (content.isEmpty()) return
-    MarkdownView(content, modifier, style, streaming, rawHtml, exact)
+    MarkdownBody(content, modifier, style, streaming, rawHtml, exact, chatCode = true)
 }
 
 /** `.markdown-content code` is 0.75rem whatever the text around it. */

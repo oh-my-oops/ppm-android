@@ -161,7 +161,7 @@ internal object HtmlBoxes {
     /**
      * The reply's root box for text set as [base] says. [open] holds the details opened or closed
      * since, by number; the rest are as their `open` attribute says. [trace] collects every
-     * element's style by path.
+     * element's style by path. [chatCode] gives code blocks the chat block's margins.
      */
     fun build(
         nodes: List<SafeHtml>,
@@ -169,12 +169,13 @@ internal object HtmlBoxes {
         open: Map<Int, Boolean> = emptyMap(),
         trace: MutableMap<String, HtmlStyle>? = null,
         kept: KeptBoxes? = null,
+        chatCode: Boolean = false,
     ): FlowBox {
         val style = HtmlStyle(size = base.size, weight = base.weight.weight, italic = base.italic)
         val reuse = kept?.takeIf { trace == null }?.also { it.keepFor(style, open) }
         val builder = Builder(open, trace, reuse)
         val root = FlowBox(null, "", style, builder.blocks(nodes, style, ""), contained = true)
-        Margins.collapse(root)
+        Margins.collapse(root, chatCode)
         return root
     }
 }
@@ -519,7 +520,7 @@ private class Builder(private val open: Map<Int, Boolean>, private val trace: Mu
         val language = if (code?.name == "code") code.classes().firstOrNull { it.startsWith("language-") }?.removePrefix("language-") else null
         // MdPre reads only the first child; all of it is what a `pre` shows.
         val text = textContent(node).removeSuffix("\n")
-        val diagram = language == "mermaid" || (language == null && MERMAID.containsMatchIn(text.trim()))
+        val diagram = if (language == null) MERMAID.containsMatchIn(text.trim()) else fenceInfo(language, text).lang == "mermaid"
         return CodeBox(path, text, language, diagram)
     }
 
@@ -775,26 +776,28 @@ private class InlineRun(private val block: HtmlStyle) {
 internal object Margins {
     private class Collapsed(val top: Float, val bottom: Float, val empty: Boolean)
 
-    fun collapse(root: FlowBox) {
-        flow(root)
+    fun collapse(root: FlowBox, chatCode: Boolean = false) {
+        flow(root, chatCode)
     }
 
-    private fun collapse(box: HtmlBox): Collapsed = when (box) {
-        is FlowBox -> flow(box)
+    private fun collapse(box: HtmlBox, chatCode: Boolean): Collapsed = when (box) {
+        is FlowBox -> flow(box, chatCode)
         is LinesBox, is ImageBox -> Collapsed(0f, 0f, false)
-        is CodeBox, is RuleBox -> Collapsed(8f, 8f, false)
+        // `.code-block`: 0.375rem above, 0.75rem below.
+        is CodeBox -> if (chatCode) Collapsed(6f, 12f, false) else Collapsed(8f, 8f, false)
+        is RuleBox -> Collapsed(8f, 8f, false)
         is TableBox -> {
-            box.rows.forEach { row -> row.forEach { flow(it.box) } }
+            box.rows.forEach { row -> row.forEach { flow(it.box, chatCode) } }
             Collapsed(0f, 0f, false)
         }
     }
 
-    private fun flow(box: FlowBox): Collapsed {
+    private fun flow(box: FlowBox, chatCode: Boolean): Collapsed {
         var running = 0f
         var top = box.marginTop
         var any = false
         for (child in box.children) {
-            val c = collapse(child)
+            val c = collapse(child, chatCode)
             if (c.empty) {
                 running = max(running, max(c.top, c.bottom))
                 child.gap = 0f

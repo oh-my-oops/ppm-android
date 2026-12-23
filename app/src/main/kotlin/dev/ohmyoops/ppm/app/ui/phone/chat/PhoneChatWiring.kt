@@ -71,6 +71,7 @@ import dev.ohmyoops.ppm.chat.LocalAgentSessionOpener
 import dev.ohmyoops.ppm.chat.LocalAsyncQuestions
 import dev.ohmyoops.ppm.chat.LocalChatImages
 import dev.ohmyoops.ppm.chat.LocalChatTabs
+import dev.ohmyoops.ppm.chat.LocalCodeBlockHost
 import dev.ohmyoops.ppm.chat.LocalMarkdownImages
 import dev.ohmyoops.ppm.chat.LocalShellCodeActions
 import dev.ohmyoops.ppm.chat.LocalDesignShots
@@ -376,6 +377,7 @@ internal fun PhoneTranscriptLocals(model: AppModel, tab: ChatTab, chat: ChatCont
         LocalMarkdownImages provides markdownImages,
         LocalChatTabs provides tabs,
         LocalShellCodeActions provides rememberShellCodeActions(model, tab.project),
+        LocalCodeBlockHost provides dev.ohmyoops.ppm.app.ui.rememberCodeBlockHost(tab.tabId, tab.project),
         LocalAgentSessionOpener provides agents,
         *dev.ohmyoops.ppm.app.ui.chatToolLocals(model, tab, chat, state),
         LocalAsyncQuestions provides AsyncQuestions(

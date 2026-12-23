@@ -116,6 +116,7 @@ import dev.ohmyoops.ppm.chat.LocalAgentSessionOpener
 import dev.ohmyoops.ppm.chat.LocalAsyncQuestions
 import dev.ohmyoops.ppm.chat.LocalChatImages
 import dev.ohmyoops.ppm.chat.LocalChatTabs
+import dev.ohmyoops.ppm.chat.LocalCodeBlockHost
 import dev.ohmyoops.ppm.chat.LocalMarkdownImages
 import dev.ohmyoops.ppm.chat.LocalShellCodeActions
 import dev.ohmyoops.ppm.chat.LocalDesignShots
@@ -479,6 +480,7 @@ fun ChatPane(
                             LocalMarkdownImages provides markdownImages,
                             LocalChatTabs provides tabs,
                             LocalShellCodeActions provides rememberShellCodeActions(model, tab.project),
+                            LocalCodeBlockHost provides rememberCodeBlockHost(tab.tabId, tab.project),
                             LocalAgentSessionOpener provides agentOpener,
                             *chatToolLocals(model, tab, chat, state),
                             // A Codex question's answer goes out as the composer would send it, in its permission mode,

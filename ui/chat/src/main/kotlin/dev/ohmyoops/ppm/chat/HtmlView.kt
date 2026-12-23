@@ -185,7 +185,13 @@ private fun HtmlBoxView(box: HtmlBox, drawing: HtmlDrawing, modifier: Modifier) 
     when (box) {
         is FlowBox -> HtmlFlow(box, drawing, modifier)
         is LinesBox -> HtmlLines(box, drawing, modifier)
-        is CodeBox -> CodeBlockView(box.code, box.language, modifier, highlight = !box.diagram)
+        is CodeBox -> CodeBlockView(
+            box.code,
+            box.language,
+            modifier,
+            highlight = !box.diagram,
+            blockStreaming = LocalOpenCodeBox.current === box,
+        )
         is ImageBox -> HtmlImage(box, drawing, modifier)
         is RuleBox -> Box(modifier.fillMaxWidth().cssBorder(LocalPpmTokens.current.border.color, sides = CssSides.Top))
         is TableBox -> HtmlTable(box, drawing, modifier)

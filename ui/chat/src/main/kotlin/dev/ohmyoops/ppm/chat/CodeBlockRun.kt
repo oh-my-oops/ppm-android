@@ -25,10 +25,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.ohmyoops.ppm.client.ShellRunResult
 import dev.ohmyoops.ppm.design.CssSides
 import dev.ohmyoops.ppm.design.FontKind
+import dev.ohmyoops.ppm.design.LocalPpmMobile
 import dev.ohmyoops.ppm.design.LocalPpmTokens
 import dev.ohmyoops.ppm.design.PpmIcon
 import dev.ohmyoops.ppm.design.ProductIcon
@@ -140,21 +142,26 @@ private val outputText = ppmText(12f, kind = FontKind.MONO, lineHeight = 12f * 1
 /**
  * `CodeBlockRunOutput`: what a Run printed, under its code block — `mt-1 rounded-md border
  * border-border/60 bg-surface`, a status line with Stop while it runs and Close after, red when it
- * failed, then the output in a mono `pre` that scrolls inside `max-h-72`.
+ * failed, then the output in a mono `pre` that scrolls inside `max-h-72`. [embedded], it stays inside
+ * the chat block's card, under a line, its button 44 dp on a phone.
  */
 @Composable
-internal fun CodeBlockRunOutput(state: CodeBlockRunState, onStop: () -> Unit, onClose: () -> Unit) {
+internal fun CodeBlockRunOutput(state: CodeBlockRunState, onStop: () -> Unit, onClose: () -> Unit, embedded: Boolean = false) {
     if (state is CodeBlockRunState.Idle) return
     val tokens = LocalPpmTokens.current
     val failed = state is CodeBlockRunState.Failed || (state is CodeBlockRunState.Done && state.result.exitCode != 0)
     val shape = RoundedCornerShape(6.dp)
     val border = tokens.border.opacity(0.6).color
+    val button = if (embedded && LocalPpmMobile.current) 44.dp else 24.dp
     Column(
         Modifier
-            .padding(top = 4.dp)
-            .fillMaxWidth()
-            .background(tokens.panel.color, shape)
-            .cssBorder(border, shape)
+            .then(
+                if (embedded) {
+                    Modifier.fillMaxWidth().cssBorder(tokens.border.color, sides = CssSides.Top)
+                } else {
+                    Modifier.padding(top = 4.dp).fillMaxWidth().background(tokens.panel.color, shape).cssBorder(border, shape)
+                },
+            )
             .testTag("code-block-run"),
     ) {
         Row(
@@ -175,9 +182,9 @@ internal fun CodeBlockRunOutput(state: CodeBlockRunState, onStop: () -> Unit, on
                 Modifier.weight(1f).testTag("code-block-run-status"),
             )
             if (state is CodeBlockRunState.Running) {
-                RunOutputButton("Stop", onStop) { tint -> PpmIcon(ProductIcon.Square, 12.dp, tint) }
+                RunOutputButton("Stop", button, onStop) { tint -> PpmIcon(ProductIcon.Square, 12.dp, tint) }
             } else {
-                RunOutputButton("Close output", onClose) { tint -> PpmIcon(ProductIcon.X, 14.dp, tint) }
+                RunOutputButton("Close output", button, onClose) { tint -> PpmIcon(ProductIcon.X, 14.dp, tint) }
             }
         }
         if (state is CodeBlockRunState.Done) {
@@ -205,12 +212,12 @@ internal fun CodeBlockRunOutput(state: CodeBlockRunState, onStop: () -> Unit, on
 
 /** `size-6 rounded text-text-secondary hover:text-text-primary hover:bg-surface-elevated`. */
 @Composable
-private fun RunOutputButton(label: String, onClick: () -> Unit, icon: @Composable (androidx.compose.ui.graphics.Color) -> Unit) {
+private fun RunOutputButton(label: String, size: Dp, onClick: () -> Unit, icon: @Composable (androidx.compose.ui.graphics.Color) -> Unit) {
     val tokens = LocalPpmTokens.current
     val hover = rememberHover()
     Box(
         Modifier
-            .size(24.dp)
+            .size(size)
             .ppmClickable(pressedColor = tokens.panel2.color, hoverColor = tokens.panel2.color, shape = RoundedCornerShape(4.dp), source = hover.source, onClick = onClick)
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,

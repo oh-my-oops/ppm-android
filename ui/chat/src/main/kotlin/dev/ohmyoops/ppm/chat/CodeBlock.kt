@@ -65,9 +65,22 @@ internal val LocalMarkdownStreaming = compositionLocalOf { false }
  * the theme's own background (`.shiki-block`), from the first frame when it was coloured before.
  * A shell command ([isShellCodeBlock]) in a host that provides [LocalShellCodeActions] also gets
  * Run, its output shown under the block, and Run in terminal, once its message is done.
+ *
+ * A chat's own markdown ([LocalChatCodeBlocks]) draws [ChatCodeBlock] instead, the block with a bar;
+ * [blockStreaming] says this fence is still being written.
  */
 @Composable
-fun CodeBlockView(code: String, language: String?, modifier: Modifier = Modifier, highlight: Boolean = true) {
+fun CodeBlockView(
+    code: String,
+    language: String?,
+    modifier: Modifier = Modifier,
+    highlight: Boolean = true,
+    blockStreaming: Boolean = false,
+) {
+    if (LocalChatCodeBlocks.current) {
+        ChatCodeBlock(code, language, modifier, highlight, streaming = blockStreaming, replying = LocalMarkdownStreaming.current)
+        return
+    }
     val tokens = LocalPpmTokens.current
     val shellActions = LocalShellCodeActions.current
     val shape = RoundedCornerShape(6.dp)
@@ -130,10 +143,17 @@ fun CodeBlockView(code: String, language: String?, modifier: Modifier = Modifier
  */
 @Composable
 internal fun CopyIconButton(text: String, modifier: Modifier = Modifier) {
+    val (copied, copy) = rememberCopy(text)
+    CodeActionButton(if (copied) COPIED_ICON else COPY_ICON, "Copy", modifier, copy)
+}
+
+/** Whether [text] was just copied, and what copies it. */
+@Composable
+internal fun rememberCopy(text: String): Pair<Boolean, () -> Unit> {
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     var copied by remember { mutableStateOf(false) }
-    CodeActionButton(if (copied) COPIED_ICON else COPY_ICON, "Copy", modifier) {
+    val copy: () -> Unit = {
         scope.launch {
             clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("code", text)))
             copied = true
@@ -141,6 +161,7 @@ internal fun CopyIconButton(text: String, modifier: Modifier = Modifier) {
             copied = false
         }
     }
+    return copied to copy
 }
 
 /** `ActionBtn`: both code actions share the web's size, border and hover colours. */

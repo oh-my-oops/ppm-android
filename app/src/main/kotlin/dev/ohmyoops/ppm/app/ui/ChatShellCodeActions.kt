@@ -3,6 +3,7 @@ package dev.ohmyoops.ppm.app.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import dev.ohmyoops.ppm.app.AppModel
+import dev.ohmyoops.ppm.chat.CodeBlockHost
 import dev.ohmyoops.ppm.chat.ShellCodeActions
 import dev.ohmyoops.ppm.client.PpmError
 import dev.ohmyoops.ppm.client.ShellRunResult
@@ -34,3 +35,8 @@ internal fun rememberShellCodeActions(model: AppModel, project: String): ShellCo
         )
     }
 }
+
+/** What the code blocks of the chat in [tabId] need to know of it: the Assistant's opens no file. */
+@Composable
+internal fun rememberCodeBlockHost(tabId: String, project: String): CodeBlockHost =
+    remember(tabId, project) { CodeBlockHost(tabId, files = !isAssistantProject(project)) }

@@ -64,6 +64,12 @@ internal fun isShellCodeBlock(language: String?, text: String): Boolean {
     return true
 }
 
+private val MAIN_SHELL_LANGS = setOf("bash", "sh", "shell", "zsh")
+
+/** `isMainShellBlock` (code-block-send-to-terminal.ts): the blocks that offer Send to terminal. */
+internal fun isMainShellBlock(language: String, text: String): Boolean =
+    language in MAIN_SHELL_LANGS || (language.isEmpty() && text.startsWith("$"))
+
 // JS multiline ^ recognises CR, LF and Unicode line/paragraph separators, but not Java's NEL.
 private val SHELL_PROMPT = Regex("""(?:\A|(?<=[\n\r  ]))[ \t]*\$[ \t]+""")
 

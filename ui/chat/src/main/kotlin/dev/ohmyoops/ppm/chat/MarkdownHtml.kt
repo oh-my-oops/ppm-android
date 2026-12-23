@@ -40,12 +40,18 @@ internal object MarkdownHtml {
         private var kept = HashMap<MarkdownBlock, List<SafeHtml>>()
         private var keptRawHtml = false
 
+        /** Whether the text last rendered ends inside a fence still waiting for its closing line. */
+        var endsOpen = false
+            private set
+
         fun render(markdown: String, rawHtml: Boolean): List<SafeHtml> {
             if (rawHtml != keptRawHtml) kept = HashMap()
             keptRawHtml = rawHtml
             val next = HashMap<MarkdownBlock, List<SafeHtml>>()
             val out = ArrayList<SafeHtml>()
-            Markdown.parse(markdown).forEachIndexed { index, block ->
+            val parsed = Markdown.parse(markdown)
+            endsOpen = parsed.endsInOpenFence()
+            parsed.forEachIndexed { index, block ->
                 val html = next[block] ?: kept[block] ?: html(block, rawHtml) ?: run {
                     kept = HashMap()
                     return MarkdownHtml.render(markdown, rawHtml)
