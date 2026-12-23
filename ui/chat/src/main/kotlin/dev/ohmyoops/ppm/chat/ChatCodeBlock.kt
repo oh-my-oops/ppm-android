@@ -31,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -51,7 +52,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -68,6 +72,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import dev.ohmyoops.ppm.design.ChromeFace
 import dev.ohmyoops.ppm.design.ChromeStrut
 import dev.ohmyoops.ppm.design.ChromeText
@@ -129,6 +134,7 @@ private const val TEXT_SIZE = 13f
 private const val LINE_HEIGHT = 20f
 private val STRUT = ChromeStrut(ChromeFace.Mono, TEXT_SIZE, LINE_HEIGHT)
 private val PAD_V = 7.dp
+private val BAR_HEIGHT = 45.dp
 private val PAD_H = 12.dp
 
 /** A diff's sign stands in this gutter, left of its text. */
@@ -246,11 +252,25 @@ internal fun ChatCodeBlock(
         Unit
     }
 
+    // How much of an opened block has scrolled out above: its bar is drawn that far down, so it
+    // stays in view. Read while drawing only, so a scroll composes nothing again.
+    var above by remember { mutableFloatStateOf(0f) }
+    val barHeight = with(LocalDensity.current) { BAR_HEIGHT.toPx() }
+    val stick = if (long && choice.expanded) {
+        Modifier.onGloballyPositioned { block ->
+            val hidden = block.boundsInRoot().top - block.positionInRoot().y
+            above = hidden.coerceIn(0f, (block.size.height - barHeight).coerceAtLeast(0f))
+        }
+    } else {
+        Modifier
+    }
+
     val shape = RoundedCornerShape(8.dp)
     Column(
         modifier
             .fillMaxWidth()
             .bringIntoViewRequester(top)
+            .then(stick)
             .testTag("chat-code-block")
             .clip(shape)
             .background(inks.card.color)
@@ -259,6 +279,9 @@ internal fun ChatCodeBlock(
         DisableSelection {
             Row(
                 Modifier
+                    // Over the code it slides across, to the eye and to a finger.
+                    .zIndex(1f)
+                    .graphicsLayer { translationY = if (long && choice.expanded) above else 0f }
                     .fillMaxWidth()
                     .background(inks.bar.color)
                     .drawBehind {
@@ -285,7 +308,7 @@ internal fun ChatCodeBlock(
                     if (streaming) LiveDot()
                     if (rows != null) DiffCounts(rows, inks)
                 }
-                Row(Modifier.height(45.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.height(BAR_HEIGHT), verticalAlignment = Alignment.CenterVertically) {
                     if (canRun) RunButton(run)
                     if (canRun && !compact) BarButton(ProductIcon.SquareTerminal.vector, "Run in terminal", onClick = runInTerminal)
                     if (canSend && !compact) BarButton(SEND_ICON, "Send to terminal", onClick = send)

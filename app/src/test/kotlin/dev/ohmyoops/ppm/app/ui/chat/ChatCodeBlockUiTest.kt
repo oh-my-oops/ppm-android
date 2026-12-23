@@ -7,13 +7,18 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.graphics.asAndroidBitmap
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.Composer
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.CompositionTracer
+import androidx.compose.runtime.InternalComposeTracingApi
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -30,6 +35,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -57,6 +63,7 @@ import dev.ohmyoops.ppm.state.ChatBlock
 import dev.ohmyoops.ppm.state.ChatItem
 import dev.ohmyoops.ppm.state.ChatState
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -370,6 +377,46 @@ abstract class ChatCodeBlockUiTestBase(private val mobile: Boolean) {
         composeRule.onNodeWithText("Show less", useUnmergedTree = true).performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("TypeScript", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @OptIn(InternalComposeTracingApi::class)
+    @Test
+    fun anOpenedBlocksBarStaysInViewAndScrollingComposesNothing() {
+        val list = LazyListState()
+        composeRule.setContent {
+            PpmThemeProvider(theme = BuiltInThemes.auroraDark, mobile = mobile) {
+                LazyColumn(Modifier.width(360.dp).height(600.dp).testTag("list"), list) {
+                    item { MarkdownContent(fence("ts", numbered(400) + "\n// stick $mobile")) }
+                    item { Spacer(Modifier.height(900.dp)) }
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        press("Show ${401 - cap} more lines")
+        composeRule.runOnIdle { runBlocking { list.scrollToItem(0, 1_500) } }
+        composeRule.waitForIdle()
+        val listTop = composeRule.onNodeWithTag("list").getBoundsInRoot().top
+        fun barTop() = composeRule.onNodeWithText("TypeScript", useUnmergedTree = true).assertIsDisplayed().getBoundsInRoot().top - listTop
+        assertTrue("bar at ${barTop()}", barTop() >= 0.dp && barTop() < 45.dp)
+
+        var composed = 0
+        Composer.setTracer(object : CompositionTracer {
+            override fun traceEventStart(key: Int, dirty1: Int, dirty2: Int, info: String) {
+                if ("ChatCodeBlock" in info || "CodeBlockView" in info) composed++
+            }
+            override fun traceEventEnd() = Unit
+            override fun isTraceInProgress() = true
+        })
+        try {
+            repeat(5) {
+                composeRule.runOnIdle { runBlocking { list.scrollBy(200f) } }
+                composeRule.waitForIdle()
+            }
+        } finally {
+            Composer.setTracer(null)
+        }
+        assertEquals(0, composed)
+        assertTrue("bar at ${barTop()}", barTop() >= 0.dp && barTop() < 45.dp)
     }
 
     @Test
