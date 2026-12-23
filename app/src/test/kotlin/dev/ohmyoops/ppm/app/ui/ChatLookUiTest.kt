@@ -119,7 +119,7 @@ class ChatLookUiTest {
     }
 
     @Test
-    fun `on a phone the row shows three lines, and with compact rows off the bordered card comes back`() {
+    fun `on a phone the opened line shows three lines of the answer`() {
         val tool = ToolBlock("m1", "WebFetch", WireJson.parse("""{"url":"https://example.com"}"""), ToolOutcome(longOutput, isError = false))
         show(tool, mobile = true)
         composeRule.onNodeWithTag("tool-line-head").performClick()

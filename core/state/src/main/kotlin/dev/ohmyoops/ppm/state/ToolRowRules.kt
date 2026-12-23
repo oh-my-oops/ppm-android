@@ -2,10 +2,6 @@ package dev.ohmyoops.ppm.state
 
 import java.text.NumberFormat
 import java.util.Locale
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * The compact tool row and the shell terminal block (ppm/152, `tool-row.ts`): one line per call and
@@ -80,22 +76,13 @@ object ToolRowRules {
     private val EXIT_LINE = Regex("(?i)exit code:? *\\d+")
     private val ERROR_TAGS = Regex("</?tool_use_error>")
 
-    /** Why a call failed, in one line: the first that says something, past "Exit code N" (`failureLine`). */
-    fun failureLine(output: String): String {
-        val lines = (textBlocksOf(output) ?: output).replace(ERROR_TAGS, "").lines().map { it.trim() }.filter { it.isNotEmpty() }
+    /**
+     * Why a call failed, in one line: the first of [said] (the result's words) that says something,
+     * past "Exit code N" (`failureLine`).
+     */
+    fun failureLine(said: String): String {
+        val lines = said.replace(ERROR_TAGS, "").lines().map { it.trim() }.filter { it.isNotEmpty() }
         return lines.firstOrNull { !EXIT_LINE.matches(it) } ?: lines.firstOrNull().orEmpty()
-    }
-
-    /** The words of an answer written as a list of text blocks (`textBlocksOf`); null for any other. */
-    private fun textBlocksOf(output: String): String? {
-        if (!output.trimStart().startsWith("[")) return null
-        val blocks = runCatching { Json.parseToJsonElement(output) }.getOrNull() as? JsonArray ?: return null
-        val texts = blocks.map { block ->
-            val o = block as? JsonObject ?: return null
-            if ((o["type"] as? JsonPrimitive)?.content != "text") return null
-            (o["text"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null
-        }
-        return texts.takeIf { it.isNotEmpty() }?.joinToString("\n\n")
     }
 }
 

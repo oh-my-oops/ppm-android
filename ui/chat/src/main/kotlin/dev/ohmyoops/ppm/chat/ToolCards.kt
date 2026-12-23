@@ -267,7 +267,7 @@ fun ToolCardView(tool: ToolBlock, completed: Boolean, modifier: Modifier = Modif
             modifier = modifier,
             toolUseId = tool.toolUseId,
             meta = meta,
-            error = if (!failed || rawOutput == null) "" else if (ppmSummary != null) ppmErrorLine else remember(rawOutput) { ToolRowRules.failureLine(rawOutput) },
+            error = if (!failed || rawOutput == null) "" else if (ppmSummary != null) ppmErrorLine else remember(rawOutput) { ToolRowRules.failureLine(tabToolResultText(rawOutput).ifBlank { rawOutput }) },
             errorTag = if (ppmSummary != null) "ppm-tool-error" else "tool-line-error",
             actions = { if (ppmSummary != null) PpmToolLinks(ppmSummary) },
             name = { if (ppmSummary != null) PpmToolSummaryLine(ppmSummary) else ToolSummaryLine(tool.name, tool.input, Modifier, quietName = true, showIcon = false) },

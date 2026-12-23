@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -32,6 +33,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.ohmyoops.ppm.design.CssSides
+import dev.ohmyoops.ppm.design.LocalPpmMobile
 import dev.ohmyoops.ppm.design.LocalPpmTokens
 import dev.ohmyoops.ppm.design.PpmIcon
 import dev.ohmyoops.ppm.design.ProductIcon
@@ -77,7 +79,7 @@ internal fun rememberCardOpen(toolUseId: String?, openAnyway: Boolean = false): 
 /**
  * One thing the AI did, as one line (`tool-line.tsx`, ppm/289): icon, what it was, how it went.
  * What the call sent and got back opens under it; [error] shows while it is closed. A finger's
- * 44 dp high.
+ * 44 dp high. On a phone [actions] stand on a row of their own: beside the line they leave it no room.
  */
 @Composable
 internal fun ToolLine(
@@ -95,6 +97,7 @@ internal fun ToolLine(
     body: @Composable ColumnScope.() -> Unit,
 ) {
     val tokens = LocalPpmTokens.current
+    val mobile = LocalPpmMobile.current
     val shape = RoundedCornerShape(8.dp)
     // Named for "Show in chat", and lit once it is jumped to.
     val anchors = LocalEditAnchors.current
@@ -132,13 +135,19 @@ internal fun ToolLine(
             ) {
                 if (style.lucide != null) PpmIcon(vector = style.lucide.vector, size = 15.dp, tint = tokens.text2.color) else PpmIcon(style.icon, 15.dp, tokens.text2.color)
                 Box(Modifier.weight(1f)) { name() }
-                for (m in meta) {
-                    BasicText(
-                        m.text,
-                        if (m.tag != null) Modifier.testTag(m.tag) else Modifier,
-                        style = metaText.copy(color = if (m.failed) tokens.error.color else statusColor),
-                        maxLines = 1,
-                    )
+                if (meta.isNotEmpty()) {
+                    // Capped, so that a long fact never takes the name, the status or the chevron.
+                    Row(Modifier.widthIn(max = 160.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (m in meta) {
+                            BasicText(
+                                m.text,
+                                (if (m.tag != null) Modifier.testTag(m.tag) else Modifier).weight(1f, fill = false),
+                                style = metaText.copy(color = if (m.failed) tokens.error.color else statusColor),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
                 Box(
                     Modifier
@@ -156,7 +165,7 @@ internal fun ToolLine(
                 }
                 PpmIcon(if (open) ProductIcon.ChevronDown else ProductIcon.ChevronRight, 12.dp, tokens.text3.color)
             }
-            actions()
+            if (!mobile) actions()
         }
         if (error.isNotEmpty() && !open) {
             SelectionContainer {
@@ -169,6 +178,8 @@ internal fun ToolLine(
                 )
             }
         }
+        // Under the words of the line; empty, it takes no height.
+        if (mobile) Box(Modifier.padding(start = 27.dp)) { actions() }
         if (open) {
             Column(Modifier.fillMaxWidth().cssBorder(tokens.borderSoft.color, sides = CssSides.Top)) { body() }
         }

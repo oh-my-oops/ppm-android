@@ -2474,7 +2474,7 @@ internal fun ChatBehaviorBlock(model: AppModel) {
         )
         SettingsToggleRow(
             title = "Compact tool rows",
-            subtitle = "Each tool call as one line; tap it to see what it sent and got back. Off shows the bordered card.",
+            subtitle = "Each tool call as one line; tap it to see what it sent and got back. Off shows the bordered card, except for shell commands.",
             checked = prefs.compactToolRows,
             onCheckedChange = prefs::chooseCompactToolRows,
             testTag = "settings-compact-tool-rows",

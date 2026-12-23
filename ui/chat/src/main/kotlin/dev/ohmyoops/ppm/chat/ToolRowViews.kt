@@ -149,7 +149,7 @@ internal fun ToolRowView(
             onToggle = { setOpen(!open) },
             toolUseId = toolUseId,
             meta = lineMeta(status, exitCode, streaming),
-            error = if (error) remember(text) { ToolRowRules.failureLine(text) } else "",
+            error = if (error) remember(text) { ToolRowRules.failureLine(tabToolResultText(text).ifBlank { text }) } else "",
             name = {
                 if (mcp != null) {
                     TruncatedText(
@@ -264,7 +264,7 @@ internal fun BashBlockView(
             onToggle = { setOpen(!open) },
             toolUseId = toolUseId,
             meta = lineMeta(status, exitCode, streaming, background),
-            error = if (status == Status.ERROR) remember(text) { ToolRowRules.failureLine(text) } else "",
+            error = if (status == Status.ERROR) remember(text) { ToolRowRules.failureLine(tabToolResultText(text).ifBlank { text }) } else "",
             actions = {
                 if (canMove) {
                     SmallLink(
