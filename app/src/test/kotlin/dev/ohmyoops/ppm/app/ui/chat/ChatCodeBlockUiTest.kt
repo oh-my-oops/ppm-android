@@ -1,5 +1,10 @@
 package dev.ohmyoops.ppm.app.ui.chat
 
+import androidx.compose.ui.test.onNodeWithTag
+import org.robolectric.annotation.GraphicsMode
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.graphics.asAndroidBitmap
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.layout.Box
@@ -292,6 +297,32 @@ abstract class ChatCodeBlockUiTestBase(private val mobile: Boolean) {
     }
 
     @Test
+    fun finishingTheReplyKeepsABlocksHeight() {
+        // A long folded block (its button appears where a place was held), then a shell block (Run
+        // appears). Colours arriving is not tested: Robolectric has no JavaScript sandbox.
+        show("${F}ts\n" + numbered(40), streaming = true)
+        fun height() = composeRule.onNodeWithTag("chat-code-block", useUnmergedTree = true).getBoundsInRoot().let { it.bottom - it.top }
+        fun finish(markdown: String) {
+            text = markdown
+            streaming = false
+            composeRule.waitForIdle()
+        }
+        assertEquals(0, texts("more line"))
+        val folded = height()
+        finish(fence("ts", numbered(40)))
+        assertEquals(1, texts("Show $more more lines"))
+        assertEquals(folded, height())
+        streaming = true
+        text = fence("bash", "git status")
+        composeRule.waitForIdle()
+        assertEquals(0, count("Run (output below)"))
+        val shell = height()
+        finish(text)
+        assertEquals(1, count("Run (output below)"))
+        assertEquals(shell, height())
+    }
+
+    @Test
     fun aDiffCountsItsLinesAndCopiesTheSigns() {
         val diff = " keep\n-old line\n+new line\n+one more"
         show(fence("diff", diff))
@@ -357,6 +388,54 @@ abstract class ChatCodeBlockUiTestBase(private val mobile: Boolean) {
         composeRule.onNode((hasText("Copy") or hasContentDescription("Copy")) and !hasAnyAncestor(hasTestTag("chat-code-block")) and hasClickAction()).performClick()
         composeRule.waitForIdle()
         assertEquals(answer, clipboard())
+    }
+}
+
+/** The colours a diff paints behind its text, read off the screen: needs real glyphs and pixels. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w400dp-h840dp-xhdpi")
+class ChatCodeBlockDiffWrapTest {
+    private val composeRule = createComposeRule()
+
+    @get:Rule
+    val rules: RuleChain = withComposeActivity(composeRule)
+
+    @Test
+    fun aWrappedAddedLineIsColouredOnEveryRowItTakesAndSignedOnce() {
+        val added = "word ".repeat(80).trim()
+        composeRule.setContent {
+            PpmThemeProvider(theme = BuiltInThemes.auroraDark, mobile = true) {
+                Box(Modifier.width(360.dp)) { MarkdownContent("$F" + "diff\n before\n+$added\n after\n$F") }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("Wrap long lines", useUnmergedTree = true).performClick()
+        composeRule.waitForIdle()
+        val block = composeRule.onNodeWithTag("chat-code-block", useUnmergedTree = true)
+        val code = composeRule.onNodeWithText("before", substring = true, useUnmergedTree = true)
+        // The text a selection copies: no sign in it.
+        code.assertTextEquals("before\n$added\nafter")
+        val image = block.captureToImage().asAndroidBitmap()
+        val at = block.fetchSemanticsNode().boundsInRoot
+        val text = code.fetchSemanticsNode().boundsInRoot
+        val top = (text.top - at.top).toInt()
+        val bottom = (text.bottom - at.top).toInt()
+        val row = 40 // 20sp at xhdpi.
+        val card = image.getPixel(image.width - 8, top + row / 2)
+        // Right of the text: the added line's colour, unbroken, as tall as the rows it wrapped to.
+        val coloured = (top until bottom).filter { image.getPixel(image.width - 8, it) != card }
+        val expected = bottom - top - 2 * row
+        assertTrue("the line did not wrap: $expected px", expected >= 3 * row)
+        assertTrue("coloured $coloured, expected $expected px", kotlin.math.abs(coloured.size - expected) <= 2)
+        assertEquals(coloured.size, coloured.last() - coloured.first() + 1)
+        val colour = image.getPixel(image.width - 8, coloured[coloured.size / 2])
+        // The gutter: the same colour all the way down, and the sign beside the first row only.
+        for (y in coloured.drop(2).dropLast(2)) assertEquals("gutter at $y", colour, image.getPixel(4, y))
+        val textLeft = (text.left - at.left).toInt()
+        val signed = coloured.drop(2).dropLast(2).filter { y -> (6 until textLeft - 2).any { x -> image.getPixel(x, y) != colour } }
+        assertTrue("no sign", signed.isNotEmpty())
+        assertTrue("sign on rows $signed", signed.all { it < coloured.first() + row })
     }
 }
 
