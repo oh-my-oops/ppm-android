@@ -62,6 +62,51 @@ class TranscriptTest {
     }
 
     @Test
+    fun `a call a message sent mid-turn cut off still runs, and takes its late result`() {
+        val chat = ChatTranscript()
+        chat.handle(frame("""{"type":"phase_changed","phase":"thinking"}"""))
+        chat.handle(frame("""{"type":"tool_use","tool":"Bash","input":{"command":"sleep 9"},"toolUseId":"t1","streamSeq":1}"""))
+        chat.handle(frame("""{"type":"user_message","content":"also this"}"""))
+        val part = chat.items.first { it.role == ChatItem.Role.ASSISTANT }
+        assertEquals(setOf(part.id), chat.runningParts)
+        chat.handle(frame("""{"type":"tool_result","output":"ok","toolUseId":"t1","streamSeq":2}"""))
+        val tool = (chat.items.first { it.id == part.id }.blocks.single() as ChatBlock.Tool).tool
+        assertEquals("ok", tool.result?.output)
+        assertNull("the result is no part of the new reply", chat.live)
+        chat.handle(frame("""{"type":"done","sessionId":"s","streamSeq":3}"""))
+        chat.handle(frame("""{"type":"phase_changed","phase":"idle"}"""))
+        assertEquals(emptySet<String>(), chat.runningParts)
+        chat.handle(frame("""{"type":"phase_changed","phase":"thinking"}"""))
+        assertEquals("the next turn does not revive it", emptySet<String>(), chat.runningParts)
+    }
+
+    @Test
+    fun `history puts a result that came in a later message on its call`() {
+        fun answer(id: String, events: String) = json("""{"id":"$id","role":"assistant","content":"","timestamp":"2026-10-19T08:00:00Z","events":$events}""")
+        val chat = ChatTranscript()
+        chat.applyHistory(
+            page(
+                listOf(
+                    answer("a", """[{"type":"tool_use","tool":"Bash","input":{"command":"ls"},"toolUseId":"t1"}]"""),
+                    msg("u", "user", "also this"),
+                    answer("b", """[{"type":"tool_result","output":"late","toolUseId":"t1"}]"""),
+                ),
+            ),
+            chat.activity,
+        )
+        val tool = (chat.items.first().blocks.single() as ChatBlock.Tool).tool
+        assertEquals("late", tool.result?.output)
+    }
+
+    @Test
+    fun `an answer history read while its turn runs is still running`() {
+        val chat = ChatTranscript()
+        chat.handle(frame("""{"type":"phase_changed","phase":"thinking"}"""))
+        chat.applyHistory(page(listOf(msg("u", "user", "q"), msg("a", "assistant", "working"))), chat.activity)
+        assertEquals(setOf("a"), chat.runningParts)
+    }
+
+    @Test
     fun `a streamed answer keeps the time it began and the SDK id done names`() {
         val chat = ChatTranscript()
         chat.handle(frame("""{"type":"text","content":"Hi","streamSeq":1}"""), now = 1_000)

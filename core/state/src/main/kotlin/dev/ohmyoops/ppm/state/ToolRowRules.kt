@@ -71,15 +71,7 @@ object ToolRowRules {
         return if (t.startsWith("{") || t.startsWith("[")) "json" else "plaintext"
     }
 
-    enum class Status { RUNNING, DONE, ERROR, STOPPED }
-
-    /** `rowStatus` in `tool-cards.tsx`. */
-    fun status(isError: Boolean, answered: Boolean, completed: Boolean): Status = when {
-        isError -> Status.ERROR
-        answered -> Status.DONE
-        completed -> Status.STOPPED
-        else -> Status.RUNNING
-    }
+    enum class Status { RUNNING, DONE, ERROR, STOPPED, NO_RESULT }
 }
 
 /**

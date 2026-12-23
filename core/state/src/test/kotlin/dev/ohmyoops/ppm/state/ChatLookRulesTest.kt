@@ -48,14 +48,6 @@ class ChatLookRulesTest {
     }
 
     @Test
-    fun `a call's status follows the card's`() {
-        assertEquals(ToolRowRules.Status.ERROR, ToolRowRules.status(isError = true, answered = true, completed = true))
-        assertEquals(ToolRowRules.Status.DONE, ToolRowRules.status(isError = false, answered = true, completed = false))
-        assertEquals(ToolRowRules.Status.STOPPED, ToolRowRules.status(isError = false, answered = false, completed = true))
-        assertEquals(ToolRowRules.Status.RUNNING, ToolRowRules.status(isError = false, answered = false, completed = false))
-    }
-
-    @Test
     fun `the shell tokenizer keeps every character and finds the programs`() {
         val cmd = "FOO=1 sudo git -C \"my dir\" log --oneline | grep -v \$X && echo 'done' 2>&1 > out.txt\nls \\\n  -la"
         val tokens = ShellTokens.tokenize(cmd)

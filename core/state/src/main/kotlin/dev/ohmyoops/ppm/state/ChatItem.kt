@@ -27,6 +27,8 @@ data class ToolBlock(
     val approved: Boolean? = null,
     /** A backgrounded Agent/Task's end once it is reported: `completed`, `failed` or `stopped`. */
     val bgStatus: String? = null,
+    /** Codex: the spawned agent was interrupted before it reported. */
+    val interrupted: Boolean = false,
     /** Agent/Task only: what the card keeps of its subagent's events, for its session window. */
     val children: AgentChildren? = null,
     /**
@@ -95,6 +97,31 @@ data class ChatItem(
     val transcriptPath: String? = PreCompact.transcriptPath(if (role == Role.ASSISTANT) answerText else text)
 
     companion object {
+        /**
+         * A page's messages as the chat shows them. A result whose call is in an earlier message
+         * goes on that call's card (`lateResults`).
+         */
+        fun fromPage(messages: List<HistoryMessage>): List<ChatItem> {
+            val items = messages.mapNotNull(::fromHistory)
+            val late = HashMap<String, ToolOutcome>()
+            for (message in messages) {
+                val own = message.events.mapNotNullTo(HashSet()) { (it as? ChatEvent.ToolUse)?.toolUseId }
+                for (event in message.events) {
+                    val id = (event as? ChatEvent.ToolResult)?.takeIf { it.parent == null }?.toolUseId
+                    if (id != null && id !in own) late[id] = event.outcome
+                }
+            }
+            if (late.isEmpty()) return items
+            return items.map { item ->
+                val blocks = item.blocks.map { block ->
+                    val tool = (block as? ChatBlock.Tool)?.tool
+                    val outcome = tool?.takeIf { it.result == null && it.requestId == null }?.let { late[it.toolUseId] }
+                    if (tool != null && outcome != null) ChatBlock.Tool(tool.copy(result = outcome)) else block
+                }
+                if (blocks == item.blocks) item else item.copy(blocks = blocks)
+            }
+        }
+
         /** Null for a message with nothing to show (the transcript keeps placeholders for failed turns). */
         fun fromHistory(message: HistoryMessage): ChatItem? = when (message.role) {
             HistoryMessage.Role.USER, HistoryMessage.Role.SYSTEM -> if (message.content.isEmpty()) {
@@ -235,6 +262,9 @@ class TurnBuilder(
     fun unanswered(toolUseId: String): ToolBlock? =
         toolIndex[toolUseId]?.let { (list[it] as? ChatBlock.Tool)?.tool }?.takeIf { it.result == null }
 
+    /** Whether the call [toolUseId] is this turn's, a question it dropped among them. */
+    fun hasCall(toolUseId: String): Boolean = toolUseId in toolIndex || toolUseId in askCalls
+
     /** Whether a call of the agent [id] counts on a card of this turn. */
     fun hasAgent(id: String): Boolean = id in agentCards
 
@@ -260,7 +290,7 @@ class TurnBuilder(
                 // The same call again, with its input complete or its result attached.
                 val block = (list[existing] as? ChatBlock.Tool)?.tool ?: return
                 list[existing] = ChatBlock.Tool(
-                    block.copy(name = use.name, input = use.input, result = use.result ?: block.result, bgStatus = use.bgStatus ?: block.bgStatus),
+                    block.copy(name = use.name, input = use.input, result = use.result ?: block.result, bgStatus = use.bgStatus ?: block.bgStatus, interrupted = use.interrupted || block.interrupted),
                 )
             }
             else -> {
@@ -278,6 +308,7 @@ class TurnBuilder(
                         result = use.result,
                         progress = progress,
                         bgStatus = use.bgStatus,
+                        interrupted = use.interrupted,
                         children = if (isAgent) AgentChildren.ofHistory(use.children, use.transcriptAvailable) else null,
                     ),
                 )

@@ -89,6 +89,7 @@ import dev.ohmyoops.ppm.state.BashPartial
 import dev.ohmyoops.ppm.state.SHELL_TOOLS
 import dev.ohmyoops.ppm.state.ToolBlock
 import dev.ohmyoops.ppm.state.ToolRowRules
+import dev.ohmyoops.ppm.state.ToolStatusRules
 import dev.ohmyoops.ppm.state.agentCardPayload
 import dev.ohmyoops.ppm.state.isAgent
 import dev.ohmyoops.ppm.state.isAsyncAgentLaunchAck
@@ -125,7 +126,7 @@ enum class ToolCardVariant { Chat, Window }
  * under its details — the window is already the live view of that work.
  */
 @Composable
-fun ToolCardView(tool: ToolBlock, completed: Boolean, modifier: Modifier = Modifier, variant: ToolCardVariant = ToolCardVariant.Chat, nested: List<ChatEvent>? = null) {
+fun ToolCardView(tool: ToolBlock, completed: Boolean, modifier: Modifier = Modifier, variant: ToolCardVariant = ToolCardVariant.Chat, nested: List<ChatEvent>? = null, impliedDone: Boolean = false) {
     val result = tool.result
     val isError = result?.isError ?: false
     val hasAnswers = tool.name == "AskUserQuestion" && truthy(tool.input["answers"])
@@ -214,7 +215,7 @@ fun ToolCardView(tool: ToolBlock, completed: Boolean, modifier: Modifier = Modif
     val dbBadge = if (!isError && dbToolOf(tool.name) == DB_QUERY_TOOL) remember(rawOutput) { dbRowsBadge(rawOutput) } else null
     // ppm/152: a shell command is a terminal block on a timeline; MCP, web and Grep calls one compact row.
     if (tool.requestId == null) {
-        val rowStatus = ToolRowRules.status(isError, result != null || hasAnswers || wasApproved, completed)
+        val rowStatus = ToolStatusRules.of(tool, running = !completed, impliedDone = impliedDone, answered = hasAnswers || wasApproved)
         if (tool.name == "Bash" || tool.name == "PowerShell") {
             BashBlockView(
                 toolName = tool.name,

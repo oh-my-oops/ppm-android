@@ -568,6 +568,7 @@ private fun TranscriptList(
                                         onReply = reply.takeIf { row.item.role == ChatItem.Role.USER },
                                         edits = userEdits,
                                         bookmarkLabel = bookmarkPlan?.steeredUserPrompt?.get(index),
+                                        turnRunning = row.item.id in state.runningParts,
                                     ) { onDismiss(row.item.id) }
                                 }
                             }

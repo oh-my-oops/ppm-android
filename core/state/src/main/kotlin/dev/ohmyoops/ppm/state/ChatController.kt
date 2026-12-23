@@ -58,6 +58,8 @@ data class ChatState(
     val items: List<ChatItem> = emptyList(),
     /** The blocks of the assistant message being streamed. */
     val live: List<ChatBlock>? = null,
+    /** Saved answers of [items] that are still the running turn's: their unanswered calls still run. */
+    val runningParts: Set<String> = emptySet(),
     /** When [live] got its first event. */
     val liveStartedAt: Instant? = null,
     val phase: SessionPhase = SessionPhase.IDLE,
@@ -834,6 +836,7 @@ class ChatController(
             providerId = providerId,
             items = transcript.shown,
             live = transcript.live?.blocks,
+            runningParts = transcript.runningParts,
             liveStartedAt = transcript.live?.let { Instant.ofEpochMilli(transcript.liveStartedAt) },
             phase = transcript.phase,
             pendingApproval = transcript.pendingApproval,

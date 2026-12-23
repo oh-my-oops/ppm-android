@@ -55,7 +55,7 @@ object HistoryWindowModel {
         return items.filterIndexed { i, _ -> turns[i]?.let { it in keep } == true }
     }
 
-    fun items(page: TurnWindowPage): List<ChatItem> = page.messages.mapNotNull(ChatItem::fromHistory)
+    fun items(page: TurnWindowPage): List<ChatItem> = ChatItem.fromPage(page.messages)
 
     fun enter(view: HistoryView, page: TurnWindowPage, targetTurnId: String): HistoryView.Window = HistoryView.Window(
         turns = page.turns,

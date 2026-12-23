@@ -133,6 +133,8 @@ sealed interface ChatEvent {
         val children: List<ChatEvent>? = null,
         /** History: the transcript hub can stream this Agent/Task's session from disk, so its [children] may be slimmed. */
         val transcriptAvailable: Boolean = false,
+        /** Codex: the spawned agent was interrupted before it reported. An older server never says. */
+        val interrupted: Boolean = false,
     ) : ChatEvent
 
     data class ToolResult(val outcome: ToolOutcome, val toolUseId: String?, val parent: String? = null) : ChatEvent
@@ -220,6 +222,7 @@ sealed interface ChatEvent {
                     parent = parent,
                     result = json["result"]?.takeIf { it is JsonObject }?.let(ToolOutcome::from),
                     bgStatus = json["bgStatus"].string,
+                    interrupted = json["interrupted"].bool == true,
                     children = json["children"].array?.map(::from),
                     transcriptAvailable = json["transcriptAvailable"].bool == true,
                 )

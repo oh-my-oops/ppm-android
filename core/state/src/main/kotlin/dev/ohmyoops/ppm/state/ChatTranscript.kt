@@ -313,7 +313,7 @@ class ChatTranscript(var providerId: String? = null) {
                 val drawn = clientId != null && items.any { it.id == clientId }
                 // Mid-turn it splits the turn: what streamed so far is its own reply, and the stream
                 // after it starts a new one.
-                if (phase.isRunning && !drawn) finalizeLive()
+                if (phase.isRunning && !drawn) finalizeLive()?.let { splitParts = splitParts + it }
                 val last = items.lastOrNull()
                 val repeated = clientId == null && last?.role == ChatItem.Role.USER && last.text == frame.content
                 if (!drawn && !repeated) appendUser(frame.content, clientId, now)
@@ -448,7 +448,7 @@ class ChatTranscript(var providerId: String? = null) {
      */
     fun applyHistory(page: HistoryPage, requestedAt: Int, now: Long = System.currentTimeMillis()): Boolean {
         if (requestedAt != activity) return false
-        items = page.messages.mapNotNull(ChatItem::fromHistory)
+        items = ChatItem.fromPage(page.messages)
         // Kept when the server sends none, as the web keeps it.
         page.versionMap?.let { versionMap = it }
         applyWindow(page)
@@ -471,7 +471,7 @@ class ChatTranscript(var providerId: String? = null) {
     fun prependHistory(page: HistoryPage, before: Int) {
         if (before != historyStart) return
         val have = items.mapTo(HashSet()) { it.id }
-        items = page.messages.mapNotNull(ChatItem::fromHistory).filterNot { it.id in have } + items
+        items = ChatItem.fromPage(page.messages).filterNot { it.id in have } + items
         applyWindow(page)
     }
 
@@ -520,7 +520,7 @@ class ChatTranscript(var providerId: String? = null) {
     /** Shows [messages], read from [path], above the compact summary [compactId] (`expandCompact`). */
     fun expand(compactId: String, path: String, messages: List<HistoryMessage>) {
         val prefix = PreCompact.idPrefix(path)
-        expansions = expansions + (compactId to messages.mapNotNull(ChatItem::fromHistory).map { it.copy(id = prefix + it.id) })
+        expansions = expansions + (compactId to ChatItem.fromPage(messages).map { it.copy(id = prefix + it.id) })
     }
 
     // Frames
@@ -558,7 +558,7 @@ class ChatTranscript(var providerId: String? = null) {
         val stop = state.turnStop
         if (state.phase.isRunning) {
             activity++
-            if (!wasRunning) turnFinalized = false
+            if (!wasRunning) startTurn()
             turnStop = null
             runOutcome = null
             clearOffers()
@@ -647,7 +647,7 @@ class ChatTranscript(var providerId: String? = null) {
             turnStop = null
             runOutcome = null
             clearOffers()
-            if (!wasRunning) turnFinalized = false
+            if (!wasRunning) startTurn()
             return
         }
         val replayWasTruncated = replayTruncated
@@ -662,6 +662,25 @@ class ChatTranscript(var providerId: String? = null) {
         }
     }
 
+    /** What messages sent mid-turn cut off the running turn and saved ([runningParts]). */
+    private var splitParts = emptySet<String>()
+
+    /**
+     * The saved answers that are still the running turn's (`liveMessageIds`): the parts a message
+     * sent mid-turn cut off, and the answer of a turn whose history was read while it ran.
+     */
+    val runningParts: Set<String>
+        get() {
+            if (!phase.isRunning) return emptySet()
+            val last = items.lastOrNull()?.takeIf { live == null && it.role == ChatItem.Role.ASSISTANT }
+            return if (last == null) splitParts else splitParts + last.id
+        }
+
+    private fun startTurn() {
+        turnFinalized = false
+        splitParts = emptySet()
+    }
+
     private fun apply(event: ChatEvent, replaying: Boolean, effects: MutableList<ChatEffect>, now: Long) {
         if (event is ChatEvent.ToolResult) event.toolUseId?.let { if (it in bashOutput) bashOutput = bashOutput - it }
         if (event is ChatEvent.AutoApproved && event.byJudge) {
@@ -672,7 +691,10 @@ class ChatTranscript(var providerId: String? = null) {
             is ChatEvent.SessionRecovered -> addToLive(event, now)
             is ChatEvent.Text, is ChatEvent.Thinking, is ChatEvent.ToolUse, is ChatEvent.ToolResult, is ChatEvent.AccountRetry, is ChatEvent.AutoApproved -> {
                 val parent = parentOf(event)
-                if (parent == null) addToLive(event, now) else routeChild(parent, event)
+                when {
+                    parent != null -> routeChild(parent, event)
+                    event !is ChatEvent.ToolResult || !lateResult(event) -> addToLive(event, now)
+                }
             }
             // Only while its card still runs: a backgrounded command prints on after its result.
             is ChatEvent.BashOutput -> if (live?.unanswered(event.toolUseId)?.name in SHELL_TOOLS) {
@@ -766,6 +788,19 @@ class ChatTranscript(var providerId: String? = null) {
         items = items.toMutableList().also { it[index] = item.copy(blocks = blocks) }
     }
 
+    /** A result whose call is in a saved part of the turn goes on that card (`lateResults`). */
+    private fun lateResult(result: ChatEvent.ToolResult): Boolean {
+        val id = result.toolUseId ?: return false
+        if (live?.hasCall(id) == true) return false
+        fun isCall(block: ChatBlock) = block is ChatBlock.Tool && block.tool.requestId == null && block.tool.toolUseId == id
+        val index = items.indexOfLast { item -> item.role == ChatItem.Role.ASSISTANT && item.blocks.any(::isCall) }
+        if (index < 0) return false
+        val item = items[index]
+        val blocks = item.blocks.map { if (isCall(it)) ChatBlock.Tool((it as ChatBlock.Tool).tool.copy(result = result.outcome)) else it }
+        items = items.toMutableList().also { it[index] = item.copy(blocks = blocks) }
+        return true
+    }
+
     private fun addToLive(event: ChatEvent, now: Long) {
         val turn = live ?: TurnBuilder(live = true).also {
             live = it
@@ -778,15 +813,16 @@ class ChatTranscript(var providerId: String? = null) {
      * The streamed answer as a message: stamped when it began streaming, as the web stamps it, and
      * with the SDK's id once `done` names it, which is what finds it again after a reload.
      */
-    private fun finalizeLive(sdkUuid: String? = null, usage: TurnUsage? = null) {
-        val turn = live ?: return
+    private fun finalizeLive(sdkUuid: String? = null, usage: TurnUsage? = null): String? {
+        val turn = live ?: return null
         live = null
-        if (turn.isEmpty) return
+        if (turn.isEmpty) return null
         localCounter++
         items = items + ChatItem(
             "local-assistant-$localCounter", ChatItem.Role.ASSISTANT, turn.blocks, Instant.ofEpochMilli(liveStartedAt),
             sdkUuid = sdkUuid, answerText = turn.answerText, taskCalls = turn.taskCalls, usage = usage,
         )
+        return items.last().id
     }
 
     private fun appendUser(content: String, id: String? = null, now: Long) {

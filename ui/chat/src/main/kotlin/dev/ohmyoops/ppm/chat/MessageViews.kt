@@ -131,6 +131,8 @@ fun ChatMessageView(
     edits: UserMessageEdits? = null,
     /** A steered prompt's Bookmark label: the prompt that opened its turn. */
     bookmarkLabel: String? = null,
+    /** A part of the turn still running, saved because a message sent mid-turn cut it off. */
+    turnRunning: Boolean = false,
     onDismiss: () -> Unit = {},
 ) {
     when (item.role) {
@@ -142,7 +144,7 @@ fun ChatMessageView(
             UserBubble(item.text, item.timestamp, replies, modifier, onReply, edits)
         }
         ChatItem.Role.ASSISTANT -> CompositionLocalProvider(LocalMarkdownImageScope provides item.id) {
-            AssistantBlocks(item.blocks, live = false, actions = actions, modifier = modifier, usage = item.usage)
+            AssistantBlocks(item.blocks, live = false, actions = actions, modifier = modifier, usage = item.usage, turnRunning = turnRunning)
         }
         ChatItem.Role.SYSTEM -> SystemMessage(item.text, onDismiss, modifier)
     }
@@ -255,7 +257,14 @@ internal fun ActionButton(
  * action bar. Each text block's pictures are named by the message's scope and the block's place.
  */
 @Composable
-fun AssistantBlocks(blocks: List<ChatBlock>, live: Boolean, actions: MessageActions?, modifier: Modifier = Modifier, usage: TurnUsage? = null) {
+fun AssistantBlocks(
+    blocks: List<ChatBlock>,
+    live: Boolean,
+    actions: MessageActions?,
+    modifier: Modifier = Modifier,
+    usage: TurnUsage? = null,
+    turnRunning: Boolean = live,
+) {
     val scope = LocalMarkdownImageScope.current
     // An answer to a voice message may open with "Hiểu là: …" (how it read it): drawn as a line of its own.
     val firstText = if (LocalOpensVoiceAnswer.current) blocks.indexOfFirst { it is ChatBlock.Text } else -1
@@ -287,12 +296,13 @@ fun AssistantBlocks(blocks: List<ChatBlock>, live: Boolean, actions: MessageActi
                         } else {
                             // By the call's own id first (kept across reloads and devices), else the live event's guess.
                             val mark = itemId?.let { LocalAiApprovedMarks.current[it] } ?: tool.aiApproved
+                            val settled = readSettled(blocks, index)
                             if (mark == null) {
-                                ToolCardView(tool, completed = !live || readSettled(blocks, index))
+                                ToolCardView(tool, completed = !turnRunning || settled, impliedDone = settled)
                             } else {
                                 // One block with its card, as the web wraps the two in a div.
                                 CssColumn(Modifier.fillMaxWidth()) {
-                                    ToolCardView(tool, completed = !live || readSettled(blocks, index))
+                                    ToolCardView(tool, completed = !turnRunning || settled, impliedDone = settled)
                                     AiApprovedMarkView(mark)
                                 }
                             }

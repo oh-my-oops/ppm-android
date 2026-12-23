@@ -87,6 +87,7 @@ private fun statusLabel(s: Status) = when (s) {
     Status.DONE -> "Done"
     Status.ERROR -> "Failed"
     Status.STOPPED -> "Stopped"
+    Status.NO_RESULT -> "No result"
 }
 
 @Composable
@@ -96,7 +97,7 @@ private fun StatusDot(status: Status, size: Int, running: Color, stopped: Color,
         Status.RUNNING -> running
         Status.DONE -> tokens.success.color
         Status.ERROR -> tokens.error.color
-        Status.STOPPED -> stopped
+        Status.STOPPED, Status.NO_RESULT -> stopped
     }
     val a = if (status == Status.RUNNING) pulse() else 1f
     Box(
