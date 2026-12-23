@@ -787,7 +787,7 @@ private fun TaskResult(markdown: String) {
     val tokens = LocalPpmTokens.current
     val style = MarkdownStyle(size = 11f, lineHeightRatio = 1.625f, color = tokens.text3.opacity(0.8))
     Box(Modifier.heightIn(max = 240.dp).cssScrollY()) {
-        MarkdownContent(markdown, style = style, rawHtml = false)
+        InOwnScrollBox { MarkdownContent(markdown, style = style, rawHtml = false) }
     }
 }
 

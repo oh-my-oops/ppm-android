@@ -492,7 +492,7 @@ internal fun ThinkingBlock(text: String, streaming: Boolean) {
                 WithoutOnCopy(MARKDOWN_MARKS) {
                     SelectionContainer {
                         ChromeSelectionBlocks(host) {
-                            MarkdownContent(text, style = thinkingStyle.copy(color = tokens.text3.opacity(0.8)), streaming = streaming)
+                            InOwnScrollBox { MarkdownContent(text, style = thinkingStyle.copy(color = tokens.text3.opacity(0.8)), streaming = streaming) }
                         }
                     }
                 }

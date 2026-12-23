@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
@@ -117,6 +118,13 @@ val LocalCodeBlockHost = staticCompositionLocalOf<CodeBlockHost?> { null }
  * move. A block whose lines are wrapped or unwrapped moves it by what it gained above the line read.
  */
 val LocalMoveReading = staticCompositionLocalOf<((Int) -> Unit)?> { null }
+
+/**
+ * For markdown held in a box that scrolls on its own: a bar there sticks to the box, so what Wrap
+ * does above it is no business of the list the box is in. Every such box wraps its markdown in this.
+ */
+@Composable
+internal fun InOwnScrollBox(content: @Composable () -> Unit) = CompositionLocalProvider(LocalMoveReading provides null, content = content)
 
 /** What a press on Wrap finds the line under the bar from, as the block was last laid out. */
 private class CodeProbe {

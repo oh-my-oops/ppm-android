@@ -187,7 +187,7 @@ private fun CollapsibleMarkdown(text: String, toggle: dev.ohmyoops.ppm.design.Rg
             }
     }
     SelectionContainer(body) {
-        MarkdownContent(text, rawHtml = false)
+        InOwnScrollBox { MarkdownContent(text, rawHtml = false) }
     }
     val overflowing = natural > clampPx + with(density) { 2.dp.roundToPx() }
     if (overflowing || expanded) {

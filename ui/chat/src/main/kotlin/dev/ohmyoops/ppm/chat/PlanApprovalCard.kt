@@ -90,7 +90,7 @@ fun PlanApprovalCard(requestId: String, plan: String, respond: (approved: Boolea
             .cssBorder(tokens.border.color, box)
         if (preview) {
             Box(frame.cssScrollY().padding(12.dp)) {
-                MarkdownContent(plan)
+                InOwnScrollBox { MarkdownContent(plan) }
             }
         } else {
             Column(frame.cssScrollY().padding(vertical = 4.dp)) {
