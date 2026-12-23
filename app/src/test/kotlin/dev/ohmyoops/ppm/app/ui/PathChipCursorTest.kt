@@ -134,7 +134,7 @@ class PathChipCursorTest {
                 )
             }
         }
-        compose.onNodeWithTag("tool-row-request").performClick()
+        compose.onNodeWithTag("tool-line-head").performClick()
         val link = compose.onAllNodes(hasClickAction())[1]
         assertEquals(icon(PointerIcon.TYPE_HAND), cursorAt(link) { it / 2f })
         link.performClick()

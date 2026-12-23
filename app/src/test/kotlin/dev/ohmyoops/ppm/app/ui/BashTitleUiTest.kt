@@ -72,7 +72,7 @@ class BashTitleUiTest {
         assertEquals("Bash Count the open questions", text.text)
         assertEquals(12.sp, result.layoutInput.style.fontSize)
         assertEquals(tokens.text2.color, result.layoutInput.style.color)
-        assertEquals(3, result.layoutInput.maxLines)
+        assertEquals(1, result.layoutInput.maxLines)
         val titleSpan = text.spanStyles.single { it.start == "Bash ".length && it.end == text.length }
         assertEquals(tokens.text.color, titleSpan.item.color)
         assertEquals(FontWeight.Medium, titleSpan.item.fontWeight)
@@ -121,8 +121,7 @@ class BashTitleUiTest {
         show("Bash", """{"command":"cd src"}""", mobile)
         composeRule.onNodeWithTag("bash-title-description", useUnmergedTree = true).assertDoesNotExist()
         composeRule.onNodeWithTag("bash-title-command", useUnmergedTree = true).assertDoesNotExist()
-        composeRule.onNodeWithText("Bash", useUnmergedTree = true).assertIsDisplayed()
-        composeRule.onNodeWithTag("bash-command", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Bash cd src", useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test

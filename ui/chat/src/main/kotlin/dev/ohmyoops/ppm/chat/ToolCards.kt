@@ -180,13 +180,7 @@ fun ToolCardView(tool: ToolBlock, completed: Boolean, modifier: Modifier = Modif
     val imagePath = remember(tool.name, tool.input, tool.requestId) { imageReadPath(tool) }
     // An edit opens on its diff, unless it failed and the diff was never applied; an image read on
     // the picture, which is the point of the card. Opened or closed by hand, it stays so.
-    val openCards = LocalOpenCards.current
-    val id = tool.toolUseId?.takeIf { openCards != null }
-    // The Verbose view mode opens every card; a change of mode puts each back the way it starts.
-    val verbose = LocalChatViewMode.current == dev.ohmyoops.ppm.state.ChatViewMode.VERBOSE
-    var ownOpen by remember(verbose) { mutableStateOf<Boolean?>(null) }
-    val expanded = (if (id != null) openCards?.get(id) else ownOpen) ?: (verbose || (isEdit && !isError) || imagePath != null)
-    val setExpanded: (Boolean) -> Unit = { open -> if (id != null) openCards?.put(id, open) else ownOpen = open }
+    val (expanded, setExpanded) = rememberCardOpen(tool.toolUseId, openAnyway = (isEdit && !isError) || imagePath != null)
     // An edit that fails shows nothing worth opening on: it closes as the failure comes in.
     var sawError by remember { mutableStateOf(isError) }
     LaunchedEffect(isError) {
@@ -235,6 +229,52 @@ fun ToolCardView(tool: ToolBlock, completed: Boolean, modifier: Modifier = Modif
             ToolRowView(tool.name, tool.input, rawOutput, partial, rowStatus, result?.exitCode, tool.toolUseId, modifier)
             return
         }
+    }
+    // What a call sent and got back, under its line or in its card.
+    val details: @Composable () -> Unit = {
+        // `select-text`: the I-beam over the glyphs of what the card details; its buttons keep the arrow.
+        TextCursorRegion {
+            ToolDetails(tool.name, tool.input, tool.toolUseId)
+            if (partial != null) StreamingBashOutput(partial)
+            if (!nested.isNullOrEmpty()) SubagentChildren(nested, window = false)
+            if (imagePath != null) ToolImagePreview(imagePath, tool.toolUseId)
+            // The preview names the file already, so the result's echo of it is left out.
+            if (result != null && showsResult(tool.name, result) && !(imagePath != null && !result.isError)) {
+                ToolResultView(tool.name, result.output)
+            }
+        }
+    }
+    // One line per job (ppm/299). A question, a plan, an approval and an agent keep their cards, as
+    // does everything with "Compact tool rows" off.
+    if (LocalCompactToolRows.current && tool.requestId == null && !tool.isAgent && tool.name !in setOf("AskUserQuestion", "ExitPlanMode")) {
+        val status = ToolStatusRules.of(tool, running = !completed, impliedDone = impliedDone, answered = hasAnswers)
+        val failed = status == ToolRowRules.Status.ERROR
+        val badge = ppmSummary?.badge ?: dbBadge
+        val exit = result?.exitCode
+        val meta = buildList {
+            if (badge != null && status != ToolRowRules.Status.STOPPED) add(LineMeta(badge, "ppm-tool-badge"))
+            if (partial != null) add(LineMeta("${lines(partial.lineCount)} streaming…"))
+            if (!nested.isNullOrEmpty() && partial == null) add(LineMeta(stepCount(nested.size)))
+            if (exit != null) add(LineMeta("exit $exit", failed = exit != 0))
+            if (failed && (exit == null || exit == 0)) add(LineMeta("Failed", failed = true))
+            statusWord(status)?.let { add(LineMeta(it, if (ppmSummary != null && status == ToolRowRules.Status.STOPPED) "ppm-tool-stopped" else null)) }
+        }
+        ToolLine(
+            style = if (ppmIcon != null) ppmToolChipStyle(ppmIcon, tokens) else ToolChipStyle.of(tool.name, tool.input, failed, tokens),
+            status = status,
+            open = expanded,
+            onToggle = { setExpanded(!expanded) },
+            modifier = modifier,
+            toolUseId = tool.toolUseId,
+            meta = meta,
+            error = if (!failed || rawOutput == null) "" else if (ppmSummary != null) ppmErrorLine else remember(rawOutput) { ToolRowRules.failureLine(rawOutput) },
+            errorTag = if (ppmSummary != null) "ppm-tool-error" else "tool-line-error",
+            actions = { if (ppmSummary != null) PpmToolLinks(ppmSummary) },
+            name = { if (ppmSummary != null) PpmToolSummaryLine(ppmSummary) else ToolSummaryLine(tool.name, tool.input, Modifier, quietName = true, showIcon = false) },
+        ) {
+            Column(Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { details() }
+        }
+        return
     }
     val shape = RoundedCornerShape(11.dp)
     // Named for "Show in chat" (`data-tool-ref`), and lit once it is jumped to (`[data-flash="card"]`):
@@ -311,17 +351,7 @@ fun ToolCardView(tool: ToolBlock, completed: Boolean, modifier: Modifier = Modif
                 Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                // `select-text`: the I-beam over the glyphs of what the card details; its buttons keep the arrow.
-                TextCursorRegion {
-                    ToolDetails(tool.name, tool.input, tool.toolUseId)
-                    if (partial != null) StreamingBashOutput(partial)
-                    if (!nested.isNullOrEmpty()) SubagentChildren(nested, window = false)
-                    if (imagePath != null) ToolImagePreview(imagePath, tool.toolUseId)
-                    // The preview names the file already, so the result's echo of it is left out.
-                    if (result != null && showsResult(tool.name, result) && !(imagePath != null && !result.isError)) {
-                        ToolResultView(tool.name, result.output)
-                    }
-                }
+                details()
             }
         }
     }
@@ -640,12 +670,12 @@ internal fun formatDelay(seconds: Double): String {
 }
 
 @Composable
-internal fun ToolSummaryLine(name: String, input: JsonElement, modifier: Modifier, quietName: Boolean = false) {
+internal fun ToolSummaryLine(name: String, input: JsonElement, modifier: Modifier, quietName: Boolean = false, showIcon: Boolean = true) {
     val tokens = LocalPpmTokens.current
     val summary = remember(name, input) { toolSummary(name, input) }
     // `<Icon className="size-3 inline" /> {name}`: icons sit in the line, a space from the words.
     val text = buildAnnotatedString {
-        if (summary.icon != null) {
+        if (showIcon && summary.icon != null) {
             appendInlineContent("icon")
             append(" ")
         }

@@ -129,4 +129,15 @@ class ChatLookRulesTest {
         assertNotNull(frame("""{"type":"background_tool_result","backgrounded":true}"""))
         assertEquals(emptyList<ChatEffect>(), chat.handle(frame("""{"type":"background_tool_result","backgrounded":true}""")).filterIsInstance<ChatEffect.BackgroundRefused>())
     }
+
+    @Test
+    fun `a failure's line skips the exit code and the error tags, and reads text blocks`() {
+        assertEquals("fatal: no remote", ToolRowRules.failureLine("Exit code 1\n\nfatal: no remote\nmore"))
+        assertEquals("File not found", ToolRowRules.failureLine("<tool_use_error>File not found</tool_use_error>"))
+        assertEquals("denied", ToolRowRules.failureLine("""[{"type":"text","text":"denied"}]"""))
+        assertEquals("Exit code 2", ToolRowRules.failureLine("Exit code 2"))
+        assertEquals("[not json", ToolRowRules.failureLine("[not json"))
+        assertEquals("", ToolRowRules.failureLine(""))
+    }
+
 }

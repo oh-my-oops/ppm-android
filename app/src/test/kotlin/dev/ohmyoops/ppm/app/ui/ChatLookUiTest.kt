@@ -78,6 +78,7 @@ class ChatLookUiTest {
         val seen = show(bash(ToolOutcome(longOutput, isError = false)), mobile = false)
         composeRule.onNodeWithTag("bash-block").assertIsDisplayed()
         composeRule.onNodeWithText("Bash Look around").assertIsDisplayed()
+        composeRule.onNodeWithTag("tool-line-head").performClick()
         composeRule.onNodeWithText("line 8", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("4 more lines").assertIsDisplayed()
         composeRule.onNodeWithTag("bash-background").assertDoesNotExist()
@@ -90,7 +91,7 @@ class ChatLookUiTest {
     @Test
     fun `a running command on a phone offers Run in background, once until the CLI answers`() {
         val seen = show(bash(null), mobile = true)
-        composeRule.onNodeWithTag("tool-status-running").assertExists()
+        composeRule.onNodeWithTag("tool-status-running", useUnmergedTree = true).assertExists()
         composeRule.onNodeWithText("Run in background").performClick()
         assertEquals(listOf("t1"), seen.moved)
         composeRule.onNodeWithText("Moving to background…").assertIsDisplayed()
@@ -105,14 +106,14 @@ class ChatLookUiTest {
     }
 
     @Test
-    fun `an MCP call is one row with its first lines, its input behind Request`() {
+    fun `an MCP call is one line, its input and first lines opening under it`() {
         val tool = ToolBlock("m1", "mcp__slack-relia-mcp__conversations_history", WireJson.parse("""{"channel":"C1"}"""), ToolOutcome(longOutput, isError = false))
         val seen = show(tool, mobile = false)
-        composeRule.onNodeWithText("Slack-relia-mcp MCP · conversations history").assertIsDisplayed()
-        composeRule.onNodeWithText("8 more lines").assertIsDisplayed()
+        composeRule.onNodeWithText("Slack-relia-mcp MCP conversations history").assertIsDisplayed()
         composeRule.onNodeWithTag("tool-row-request-body").assertDoesNotExist()
-        composeRule.onNodeWithTag("tool-row-request").performClick()
+        composeRule.onNodeWithTag("tool-line-head").performClick()
         composeRule.onNodeWithTag("tool-row-request-body").assertIsDisplayed()
+        composeRule.onNodeWithText("8 more lines").assertExists()
         composeRule.onNodeWithTag("tool-row-open-tab").performClick()
         assertEquals("conversations history output", seen.opened.single().first)
     }
@@ -121,7 +122,8 @@ class ChatLookUiTest {
     fun `on a phone the row shows three lines, and with compact rows off the bordered card comes back`() {
         val tool = ToolBlock("m1", "WebFetch", WireJson.parse("""{"url":"https://example.com"}"""), ToolOutcome(longOutput, isError = false))
         show(tool, mobile = true)
-        composeRule.onNodeWithText("9 more lines").assertIsDisplayed()
+        composeRule.onNodeWithTag("tool-line-head").performClick()
+        composeRule.onNodeWithText("9 more lines").assertExists()
     }
 
     @Test
