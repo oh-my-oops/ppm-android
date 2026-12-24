@@ -1,7 +1,5 @@
 package dev.ohmyoops.ppm.chat
 
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -12,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,7 +18,9 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.referentialEqualityPolicy
@@ -29,11 +30,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.AlignmentLine
 import androidx.compose.ui.layout.FirstBaseline
@@ -50,6 +53,12 @@ import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.Placeholder
@@ -70,6 +79,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.sp
 import dev.ohmyoops.ppm.design.ChromeCheckbox
 import dev.ohmyoops.ppm.design.ChromeFace
@@ -129,6 +139,8 @@ private fun HtmlColor.rgba(base: MarkdownStyle, tokens: ThemeTokens): Rgba = whe
     HtmlColor.TEXT -> base.color ?: tokens.text
     HtmlColor.SECONDARY -> tokens.text2
     HtmlColor.LINK -> tokens.accent
+    // `--md-link`: the accent, three parts in four, over the text's colour.
+    HtmlColor.CHAT_LINK -> tokens.accent.mix(tokens.text, 0.75)
     HtmlColor.MARK -> MARK_TEXT
 }
 
@@ -169,13 +181,20 @@ internal fun HtmlFlow(box: FlowBox, drawing: HtmlDrawing, modifier: Modifier = M
         outer = outer.ppmClickable(pressedColor = Color.Transparent, onClickLabel = if (opened) "Close" else "Open") { drawing.toggle(toggles, !opened) }
     }
     if (box.borderStart > 0f) outer = outer.cssBorder(tokens.border.color, width = box.borderStart.dp, sides = CssSides.Start)
-    val inner = Modifier.padding(start = box.paddingStart.dp)
+    var inner: Modifier = Modifier.padding(start = box.paddingStart.dp)
+    var above = 0f
+    if (box.quote) {
+        // `padding: 8px 12px; border-radius: 8px`, on a twentieth of the text's colour.
+        outer = outer.background(tokens.text.opacity(0.05).color, RoundedCornerShape(8.dp))
+        inner = Modifier.padding(horizontal = 12.dp)
+        above = 8f
+    }
     val gaps = remember(box) { box.children.map { it.gap.dp } }
     val own = rememberCssExact()
     val exact = lent ?: own
     val marker = box.marker
     if (marker == null) {
-        CssColumn(outer.then(inner), top = box.insetTop.dp, bottom = box.insetBottom.dp, exact = exact, gaps = gaps) { HtmlChildren(box, drawing) }
+        CssColumn(outer.then(inner), top = (box.insetTop + above).dp, bottom = (box.insetBottom + above).dp, exact = exact, gaps = gaps) { HtmlChildren(box, drawing) }
     } else {
         // The item's own box is as tall as its body, which the column around counts exactly.
         HtmlItem(marker, box.style, drawing, outer.cssExact(exact)) {
@@ -208,7 +227,7 @@ private fun HtmlBoxView(box: HtmlBox, drawing: HtmlDrawing, modifier: Modifier) 
         is TableBox -> {
             val stack = box.stack
             // A chat's own table on a phone, as the web stacks it (`.md-chat .md-table[data-stack]`).
-            if (stack != null && LocalChatCodeBlocks.current && LocalPpmMobile.current) {
+            if (stack != null && LocalChatProse.current && LocalPpmMobile.current) {
                 StackedTable(box, stack, drawing, modifier)
             } else {
                 HtmlTable(box, drawing, modifier)
@@ -225,13 +244,17 @@ private fun HtmlBoxView(box: HtmlBox, drawing: HtmlDrawing, modifier: Modifier) 
 private fun HtmlItem(marker: HtmlMarker, style: HtmlStyle, drawing: HtmlDrawing, modifier: Modifier, content: @Composable () -> Unit) {
     val tokens = LocalPpmTokens.current
     val text = drawing.text(style, tokens)
-    val color = style.color.rgba(drawing.base, tokens).color
+    // `.md-chat li::marker { color: var(--text-2) }`.
+    val color = if (LocalChatProse.current) tokens.text2.color else style.color.rgba(drawing.base, tokens).color
+    if (marker is HtmlMarker.Task) return TaskItemBox(marker.checked, modifier, content)
     Layout(
         content = {
             content()
             when (marker) {
                 HtmlMarker.Disc -> DiscMarker(text, color, Modifier)
                 is HtmlMarker.Ordinal -> OrdinalMarker("${marker.value}. ", text, color, Modifier)
+                HtmlMarker.Circle -> DiscMarker(text, color, Modifier, hollow = true)
+                is HtmlMarker.Task -> Unit
             }
         },
         modifier = modifier,
@@ -246,6 +269,54 @@ private fun HtmlItem(marker: HtmlMarker, style: HtmlStyle, drawing: HtmlDrawing,
         layout(body.width, height) {
             body.place(0, 0)
             mark.place(-mark.width, y)
+        }
+    }
+}
+
+/**
+ * `.md-chat .task-list-item`: 24px of room, the item's box at its start in place of a bullet,
+ * 16px square, green with a tick once done. It only shows the state: the text says what.
+ */
+@Composable
+private fun TaskItemBox(checked: Boolean, modifier: Modifier, content: @Composable () -> Unit) {
+    val tokens = LocalPpmTokens.current
+    val edge = tokens.text2.color
+    val done = tokens.success.mix(tokens.text, 0.6).color
+    val tick = tokens.panel2.color
+    Layout(
+        content = {
+            content()
+            Canvas(
+                Modifier.size(16.dp).testTag("md-task-box").semantics {
+                    role = Role.Checkbox
+                    toggleableState = ToggleableState(checked)
+                    disabled()
+                },
+            ) {
+                val radius = CornerRadius(4.dp.toPx())
+                if (checked) {
+                    drawRoundRect(done, cornerRadius = radius)
+                    val path = Path().apply {
+                        moveTo(4.dp.toPx(), 8.dp.toPx())
+                        lineTo(7.dp.toPx(), 11.dp.toPx())
+                        lineTo(12.dp.toPx(), 5.dp.toPx())
+                    }
+                    drawPath(path, tick, style = Stroke(2.dp.toPx()))
+                } else {
+                    val width = 1.5.dp.toPx()
+                    drawRoundRect(edge, Offset(width / 2, width / 2), Size(size.width - width, size.height - width), radius, style = Stroke(width))
+                }
+            }
+        },
+        modifier = modifier,
+    ) { measurables, constraints ->
+        val room = 24.dp.roundToPx()
+        val body = measurables[0].measure(constraints.offset(horizontal = -room))
+        val box = measurables[1].measure(Constraints())
+        val top = 2.dp.roundToPx()
+        layout(body.width + room, max(body.height, box.height + top)) {
+            body.place(room, 0)
+            box.place(0, top)
         }
     }
 }
@@ -281,6 +352,8 @@ internal fun RichText.annotated(
     appLink: ((String) -> Boolean)? = null,
     /** How a link to another PPM chat (`/project/<name>/chat/<provider>/<id>`) opens it. */
     sessionOpener: ChatSessionOpener? = null,
+    /** In a chat answer, a path found in running text is underlined as its other links are. */
+    prose: Boolean = false,
     openPath: ((dev.ohmyoops.ppm.protocol.LocatedPath.Found, dev.ohmyoops.ppm.state.workspace.SourceLine?) -> Unit)? = null,
 ): AnnotatedString {
     val codeStarts = codes.mapTo(HashSet()) { it.start }
@@ -360,7 +433,11 @@ internal fun RichText.annotated(
         // A path in running text (`LocalPathLink`): drawn as a link only once the server checked it.
         if (openPath != null) for (found in paths) {
             val entry = checked[found.path] ?: continue
-            val link = SpanStyle(color = HtmlColor.LINK.rgba(base, tokens).color)
+            val link = if (prose) {
+                SpanStyle(color = HtmlColor.CHAT_LINK.rgba(base, tokens).color, textDecoration = TextDecoration.Underline)
+            } else {
+                SpanStyle(color = HtmlColor.LINK.rgba(base, tokens).color)
+            }
             addLink(
                 LinkAnnotation.Clickable(LOCAL_PATH_LINK, TextLinkStyles(style = link, hoveredStyle = link.copy(textDecoration = TextDecoration.Underline))) {
                     openPath(entry, found.line)
@@ -443,8 +520,9 @@ private fun HtmlLines(box: LinesBox, drawing: HtmlDrawing, modifier: Modifier) {
     val project = LocalAgentSessionOpener.current?.identity?.projectName?.takeIf { it.isNotEmpty() && !dev.ohmyoops.ppm.protocol.isAssistantProject(it) }
     val appLink = LocalAppLinkHandler.current
     val sessionOpener = LocalChatSessionOpener.current
-    val text = remember(box.text, block, base, tokens, uriHandler, tabs, edge, checked, pathLinks, project, appLink, sessionOpener) {
-        box.text.annotated(block, base, tokens, uriHandler, edge, tabs, checked, appLink, sessionOpener, openPath = pathLinks?.let { links -> { entry, line -> links.open(entry, line, project) } })
+    val prose = LocalChatProse.current
+    val text = remember(box.text, block, base, tokens, uriHandler, tabs, edge, checked, pathLinks, project, appLink, sessionOpener, prose) {
+        box.text.annotated(block, base, tokens, uriHandler, edge, tabs, checked, appLink, sessionOpener, openPath = pathLinks?.let { links -> { entry, line -> links.open(entry, line, project) } }, prose = prose)
     }
     val codes = remember(text) { text.getStringAnnotations(CODE_BOX, 0, text.length) }
     val files = remember(text) { text.getStringAnnotations(FILE_CODE, 0, text.length) }

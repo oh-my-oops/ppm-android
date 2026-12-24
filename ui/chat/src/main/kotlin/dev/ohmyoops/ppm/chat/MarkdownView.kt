@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -90,6 +91,9 @@ fun MarkdownView(
     MarkdownBody(text, modifier, style, streaming, rawHtml, exact, chatCode = false)
 }
 
+/** Set around a chat answer's Markdown, drawn as the web's `.md-chat`. */
+internal val LocalChatProse = compositionLocalOf { false }
+
 /** The code block the text ends in, while its closing fence has not come. */
 internal val LocalOpenCodeBox = compositionLocalOf<CodeBox?> { null }
 
@@ -109,17 +113,19 @@ private fun MarkdownBody(
     rawHtml: Boolean,
     exact: CssExact?,
     chatCode: Boolean,
+    prose: Boolean = false,
 ) {
     val blocks = remember { MarkdownHtml.Blocks() }
     val kept = remember { KeptBoxes() }
     val nodes = remember(text, rawHtml) { blocks.render(text, rawHtml) }
     var opened by remember { mutableStateOf(emptyMap<Int, Boolean>()) }
-    val root = remember(nodes, style, opened) { HtmlBoxes.build(nodes, style, opened, kept = kept, chatCode = chatCode) }
+    val root = remember(nodes, style, opened, prose) { HtmlBoxes.build(nodes, style, opened, kept = kept, chatCode = chatCode, prose = prose) }
     val openCode = remember(root, streaming) { if (streaming && chatCode && blocks.endsOpen) root.lastCode() else null }
     val drawing = remember(style) { HtmlDrawing(style) { id, open -> opened = opened + (id to open) } }
     CompositionLocalProvider(
         LocalMarkdownStreaming provides streaming,
         LocalChatCodeBlocks provides chatCode,
+        LocalChatProse provides prose,
         LocalOpenCodeBox provides openCode,
     ) {
         HtmlFlow(root, drawing, modifier, exact)
@@ -138,10 +144,12 @@ fun MarkdownContent(
     streaming: Boolean = false,
     rawHtml: Boolean = true,
     exact: CssExact? = null,
+    /** Off for a box of Markdown that is not the conversation's own text, such as a plan to approve. */
+    prose: Boolean = true,
 ) {
     val content = remember(text) { markdownContent(text) }
     if (content.isEmpty()) return
-    MarkdownBody(content, modifier, style, streaming, rawHtml, exact, chatCode = true)
+    MarkdownBody(content, modifier, style, streaming, rawHtml, exact, chatCode = true, prose = prose)
 }
 
 /** `.markdown-content code` is 0.75rem whatever the text around it. */
@@ -331,7 +339,7 @@ internal fun OrdinalMarker(text: String, style: MarkdownStyle, color: Color, mod
  * screen. Geist's own bullet glyph is half that size.
  */
 @Composable
-fun DiscMarker(style: MarkdownStyle, color: Color, modifier: Modifier) {
+fun DiscMarker(style: MarkdownStyle, color: Color, modifier: Modifier, hollow: Boolean = false) {
     var baseline by remember { mutableFloatStateOf(0f) }
     // A line of the item's text with nothing in it, for the baseline to align to and draw on.
     BasicText(
@@ -344,7 +352,10 @@ fun DiscMarker(style: MarkdownStyle, color: Color, modifier: Modifier) {
                 val across = (third + 1) / 2
                 val left = size.width - third - 7
                 val top = baseline - ascent + 3 * (ascent - third) / 2
-                drawCircle(color, across / 2f, Offset(left + across / 2f, top + across / 2f))
+                val centre = Offset(left + across / 2f, top + across / 2f)
+                // A ring one dp thick, inside the disc's own size.
+                val ring = if (hollow) Stroke(1.dp.toPx()) else null
+                drawCircle(color, across / 2f - (ring?.width ?: 0f) / 2, centre, style = ring ?: Fill)
             },
         style = ppmText(style.size, style.weight, lineHeight = style.lineHeight),
         onTextLayout = { baseline = it.firstBaseline },

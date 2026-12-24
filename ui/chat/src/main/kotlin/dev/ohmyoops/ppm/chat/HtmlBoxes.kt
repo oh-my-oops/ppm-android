@@ -15,7 +15,7 @@ import kotlin.math.max
 internal enum class HtmlFont { SANS, MONO, SYSTEM_MONO }
 
 /** Resolved against the theme when drawn: the text's own colour, a quote's, a link's, `mark`'s. */
-internal enum class HtmlColor { TEXT, SECONDARY, LINK, MARK }
+internal enum class HtmlColor { TEXT, SECONDARY, LINK, CHAT_LINK, MARK }
 
 /**
  * `text-align`. The `-webkit-` values are what `align` on a `div` or a `p` sets, and move the
@@ -66,6 +66,10 @@ internal sealed class HtmlBox {
 internal sealed interface HtmlMarker {
     data object Disc : HtmlMarker
     data class Ordinal(val value: Int) : HtmlMarker
+    /** A chat answer's nested bullet, hollow. */
+    data object Circle : HtmlMarker
+    /** A chat answer's task item: its box stands where a bullet would. */
+    data class Task(val checked: Boolean) : HtmlMarker
 }
 
 /**
@@ -92,6 +96,8 @@ internal class FlowBox(
     val toggles: Int? = null,
     /** Its children's margins stay inside it (a table cell; the reply, in its flex item). */
     val contained: Boolean = false,
+    /** A chat answer's quote: filled and padded, its first and last child flush with the padding. */
+    val quote: Boolean = false,
 ) : HtmlBox() {
     /** The space inside it above its first child and below its last, where margins could not pass out. */
     var insetTop = 0f
@@ -167,7 +173,8 @@ internal object HtmlBoxes {
     /**
      * The reply's root box for text set as [base] says. [open] holds the details opened or closed
      * since, by number; the rest are as their `open` attribute says. [trace] collects every
-     * element's style by path. [chatCode] gives code blocks the chat block's margins.
+     * element's style by path. [chatCode] gives code blocks the chat block's margins,
+     * [prose] the rest of a chat answer its own headings, lists, quotes and links (`.md-chat`).
      */
     fun build(
         nodes: List<SafeHtml>,
@@ -176,12 +183,13 @@ internal object HtmlBoxes {
         trace: MutableMap<String, HtmlStyle>? = null,
         kept: KeptBoxes? = null,
         chatCode: Boolean = false,
+        prose: Boolean = false,
     ): FlowBox {
         val style = HtmlStyle(size = base.size, weight = base.weight.weight, italic = base.italic)
         val reuse = kept?.takeIf { trace == null }?.also { it.keepFor(style, open) }
-        val builder = Builder(open, trace, reuse)
+        val builder = Builder(open, trace, reuse, prose)
         val root = FlowBox(null, "", style, builder.blocks(nodes, style, ""), contained = true)
-        Margins.collapse(root, chatCode)
+        Margins.collapse(root, chatCode, prose)
         return root
     }
 }
@@ -259,14 +267,26 @@ private val MERMAID = Regex(
         "gitGraph|mindmap|timeline|sankey|xychart|block-beta|packet-beta|architecture-beta|kanban)\\b",
 )
 
-private class Builder(private val open: Map<Int, Boolean>, private val trace: MutableMap<String, HtmlStyle>?, private val kept: KeptBoxes?) {
+private class Builder(
+    private val open: Map<Int, Boolean>,
+    private val trace: MutableMap<String, HtmlStyle>?,
+    private val kept: KeptBoxes?,
+    private val chat: Boolean,
+) {
     private var detailsSeen = 0
+    private var listDepth = 0
+    private var quoteDepth = 0
+
+    /** A task item's own checkbox is its marker, so neither it nor the space after it is text. */
+    private var skipTaskBox = false
+    private var skipSpace = false
 
     /** Inside a link, code, a formula or anything else that is not prose: no path is looked for there. */
     private var noPaths = 0
 
     /** [value], with every path in it marked for a check ([RichPath]) when it is running text. */
-    private fun prose(value: String, style: HtmlStyle, run: InlineRun) {
+    private fun prose(raw: String, style: HtmlStyle, run: InlineRun) {
+        val value = if (skipSpace && raw.isNotEmpty()) raw.removePrefix(" ").also { skipSpace = false } else raw
         val found = if (noPaths == 0) LocalPathDetect.findPathsInText(value) else emptyList()
         if (found.isEmpty()) return run.text(value, style)
         var at = 0
@@ -349,7 +369,14 @@ private class Builder(private val open: Map<Int, Boolean>, private val trace: Mu
         when (node.name) {
             "br" -> run.br()
             // The schema lets `type` through as `checkbox` only; any other input is left out.
-            "input" -> if (node.text("type") == "checkbox") run.checkbox(node.properties["checked"] != null, style)
+            "input" -> if (node.text("type") == "checkbox") {
+                if (skipTaskBox) {
+                    skipTaskBox = false
+                    skipSpace = true
+                } else {
+                    run.checkbox(node.properties["checked"] != null, style)
+                }
+            }
             "q" -> {
                 // `quotes: auto` in English: “ ” outside, ‘ ’ one level in.
                 val depth = run.quoteDepth++
@@ -375,7 +402,7 @@ private class Builder(private val open: Map<Int, Boolean>, private val trace: Mu
     }
 
     private fun inlineStyle(node: SafeHtml.Element, parent: HtmlStyle): HtmlStyle = when (node.name) {
-        "a" -> parent.copy(color = HtmlColor.LINK)
+        "a" -> if (chat) parent.copy(color = HtmlColor.CHAT_LINK, underline = true) else parent.copy(color = HtmlColor.LINK)
         "b" -> parent.copy(weight = bolder(parent.weight))
         "strong" -> parent.copy(weight = 600)
         "em", "i", "var" -> parent.copy(italic = true)
@@ -404,15 +431,44 @@ private class Builder(private val open: Map<Int, Boolean>, private val trace: Mu
             "table" -> table(node, style, path)
             "details" -> details(node, style, path)
             "summary" -> FlowBox("summary", path, style, blocks(node.children, style, path), marker = HtmlMarker.Disc)
-            "li" -> FlowBox("li", path, style, blocks(node.children, style, path), 2f, 2f, marker = HtmlMarker.Disc)
+            "li" -> item(node, style, path)
             "ul", "ol" -> list(node, style, path)
-            else -> {
-                val (top, bottom) = margins(node.name, first, last)
-                val padding = if (node.name == "blockquote") 12f else 0f
-                val border = if (node.name == "blockquote") 2f else 0f
-                FlowBox(node.name, path, style, blocks(node.children, style, path), top, bottom, padding, border)
-            }
+            "blockquote" -> if (chat) quote(node, style, path) else plain(node, style, path, first, last)
+            else -> plain(node, style, path, first, last)
         }
+    }
+
+    private fun plain(node: SafeHtml.Element, style: HtmlStyle, path: String, first: Boolean, last: Boolean): FlowBox {
+        val (top, bottom) = margins(node.name, first, last)
+        val padding = if (node.name == "blockquote") 12f else 0f
+        val border = if (node.name == "blockquote") 2f else 0f
+        return FlowBox(node.name, path, style, blocks(node.children, style, path), top, bottom, padding, border)
+    }
+
+    /** `.md-chat blockquote`: a filled block, its children's margins kept inside it. */
+    private fun quote(node: SafeHtml.Element, style: HtmlStyle, path: String): FlowBox {
+        quoteDepth++
+        val children = blocks(node.children, style, path)
+        quoteDepth--
+        return FlowBox("blockquote", path, style, children, 10f, 10f, contained = true, quote = true)
+    }
+
+    private fun item(node: SafeHtml.Element, style: HtmlStyle, path: String): FlowBox {
+        if (!chat) return FlowBox("li", path, style, blocks(node.children, style, path), 2f, 2f, marker = HtmlMarker.Disc)
+        val task = "task-list-item" in node.classes()
+        if (task) skipTaskBox = true
+        val children = blocks(node.children, style, path)
+        skipTaskBox = false
+        skipSpace = false
+        val marker = if (task) HtmlMarker.Task(taskChecked(node)) else HtmlMarker.Disc
+        return FlowBox("li", path, style, children, 4f, 4f, paddingStart = if (task) 0f else 2f, marker = marker)
+    }
+
+    /** The item's own box: its first child, or the first of its first paragraph. */
+    private fun taskChecked(node: SafeHtml.Element): Boolean {
+        val first = node.children.filterIsInstance<SafeHtml.Element>().firstOrNull()
+        val box = if (first?.name == "p") first.children.filterIsInstance<SafeHtml.Element>().firstOrNull() else first
+        return box?.name == "input" && box.properties["checked"] != null
     }
 
     private fun blockStyle(node: SafeHtml.Element, parent: HtmlStyle): HtmlStyle {
@@ -420,11 +476,16 @@ private class Builder(private val open: Map<Int, Boolean>, private val trace: Mu
         return when (node.name) {
             "p" -> parent.copy(whiteSpace = WhiteSpace.PRE_WRAP, align = webkitAlign(align) ?: parent.align)
             "div" -> parent.copy(align = webkitAlign(align) ?: parent.align)
-            "h1" -> parent.copy(size = 16f, weight = 700, align = plainAlign(align) ?: parent.align)
-            "h2" -> parent.copy(size = 14f, weight = 700, align = plainAlign(align) ?: parent.align)
-            "h3" -> parent.copy(size = 14f, weight = 600, align = plainAlign(align) ?: parent.align)
-            "h4", "h5", "h6" -> parent.copy(align = plainAlign(align) ?: parent.align)
-            "blockquote" -> parent.copy(italic = true, color = HtmlColor.SECONDARY)
+            "h1" -> parent.copy(size = if (chat) 18f else 16f, weight = if (chat) 650 else 700, align = plainAlign(align) ?: parent.align)
+            "h2" -> parent.copy(size = if (chat) 16f else 14f, weight = if (chat) 650 else 700, align = plainAlign(align) ?: parent.align)
+            "h3" -> parent.copy(size = 14f, weight = if (chat) 650 else 600, align = plainAlign(align) ?: parent.align)
+            "h4" -> if (chat) {
+                parent.copy(size = 13f, weight = 600, color = HtmlColor.SECONDARY, align = plainAlign(align) ?: parent.align)
+            } else {
+                parent.copy(align = plainAlign(align) ?: parent.align)
+            }
+            "h5", "h6" -> parent.copy(align = plainAlign(align) ?: parent.align)
+            "blockquote" -> if (chat) parent else parent.copy(italic = true, color = HtmlColor.SECONDARY)
             "pre" -> parent.copy(font = HtmlFont.MONO, size = 12f, whiteSpace = WhiteSpace.PRE)
             "ul" -> parent.copy(listStyle = ListStyle.DISC)
             "ol" -> parent.copy(listStyle = ListStyle.DECIMAL)
@@ -451,7 +512,7 @@ private class Builder(private val open: Map<Int, Boolean>, private val trace: Mu
         else -> null
     }
 
-    private fun margins(name: String, first: Boolean, last: Boolean): Pair<Float, Float> = when (name) {
+    private fun margins(name: String, first: Boolean, last: Boolean): Pair<Float, Float> = if (chat) chatMargins(name, first, last) else when (name) {
         // `p:first-child` and `p:last-child` drop theirs.
         "p" -> (if (first) 0f else 4f) to (if (last) 0f else 4f)
         "h1" -> 12f to 4f
@@ -461,8 +522,23 @@ private class Builder(private val open: Map<Int, Boolean>, private val trace: Mu
         else -> 0f to 0f
     }
 
+    private fun chatMargins(name: String, first: Boolean, last: Boolean): Pair<Float, Float> {
+        val paragraph = if (quoteDepth > 0) 4f else 8f
+        return when (name) {
+            "p" -> (if (first) 0f else paragraph) to (if (last) 0f else paragraph)
+            "h1" -> 22f to 6f
+            "h2" -> 20f to 6f
+            "h3" -> 16f to 4f
+            "h4" -> 14f to 4f
+            else -> 0f to 0f
+        }
+    }
+
     private fun list(node: SafeHtml.Element, style: HtmlStyle, path: String): FlowBox {
+        val nested = listDepth > 0
+        listDepth++
         val children = blocks(node.children, style, path)
+        listDepth--
         // `ol start` and `li value` set the count; each item after counts on from the one before.
         var next = node.number("start")?.toInt() ?: 1
         val items = children.map { child ->
@@ -470,10 +546,20 @@ private class Builder(private val open: Map<Int, Boolean>, private val trace: Mu
             val element = node.children.filterIsInstance<SafeHtml.Element>().getOrNull(child.path.substringAfterLast('/').toInt())
             val value = element?.number("value")?.toInt() ?: next
             next = value + 1
-            val marker = if (child.style.listStyle == ListStyle.DECIMAL) HtmlMarker.Ordinal(value) else HtmlMarker.Disc
-            FlowBox("li", child.path, child.style, child.children, child.marginTop, child.marginBottom, marker = marker)
+            val marker = when {
+                child.marker is HtmlMarker.Task -> child.marker
+                child.style.listStyle == ListStyle.DECIMAL -> HtmlMarker.Ordinal(value)
+                chat && nested -> HtmlMarker.Circle
+                else -> HtmlMarker.Disc
+            }
+            // A task list has no bullets at all, its other items' included.
+            val shown = marker.takeUnless { chat && "contains-task-list" in node.classes() && it !is HtmlMarker.Task }
+            FlowBox("li", child.path, child.style, child.children, child.marginTop, child.marginBottom, child.paddingStart, marker = shown)
         }
-        return FlowBox(node.name, path, style, items, 4f, 4f, paddingStart = 16f)
+        if (!chat) return FlowBox(node.name, path, style, items, 4f, 4f, paddingStart = 16f)
+        val margin = if (nested) 4f else 8f
+        val indent = if ("contains-task-list" in node.classes()) 0f else 22f
+        return FlowBox(node.name, path, style, items, margin, margin, paddingStart = indent)
     }
 
     private fun details(node: SafeHtml.Element, style: HtmlStyle, path: String): FlowBox {
@@ -797,30 +883,38 @@ private class InlineRun(private val block: HtmlStyle) {
  * border on that side, and a box with nothing in it lets its own pass through it.
  */
 internal object Margins {
+    private val HEADINGS_ABOVE = setOf("h1", "h2", "h3")
+    private val HEADINGS_BELOW = setOf("h2", "h3", "h4")
+
     private class Collapsed(val top: Float, val bottom: Float, val empty: Boolean)
 
-    fun collapse(root: FlowBox, chatCode: Boolean = false) {
-        flow(root, chatCode)
+    fun collapse(root: FlowBox, chatCode: Boolean = false, prose: Boolean = false) {
+        flow(root, chatCode, prose)
     }
 
-    private fun collapse(box: HtmlBox, chatCode: Boolean): Collapsed = when (box) {
-        is FlowBox -> flow(box, chatCode)
+    private fun collapse(box: HtmlBox, chatCode: Boolean, prose: Boolean): Collapsed = when (box) {
+        is FlowBox -> flow(box, chatCode, prose)
         is LinesBox, is ImageBox -> Collapsed(0f, 0f, false)
         // `.code-block`: 0.375rem above, 0.75rem below.
         is CodeBox -> if (chatCode) Collapsed(6f, 12f, false) else Collapsed(8f, 8f, false)
-        is RuleBox -> Collapsed(8f, 8f, false)
+        is RuleBox -> if (prose) Collapsed(20f, 20f, false) else Collapsed(8f, 8f, false)
         is TableBox -> {
-            box.rows.forEach { row -> row.forEach { flow(it.box, chatCode) } }
+            box.rows.forEach { row -> row.forEach { flow(it.box, chatCode, prose) } }
             Collapsed(0f, 0f, false)
         }
     }
 
-    private fun flow(box: FlowBox, chatCode: Boolean): Collapsed {
+    private fun flow(box: FlowBox, chatCode: Boolean, prose: Boolean): Collapsed {
         var running = 0f
         var top = box.marginTop
         var any = false
+        var above: String? = null
         for (child in box.children) {
-            val c = collapse(child, chatCode)
+            var c = collapse(child, chatCode, prose)
+            // `.md-chat :is(h1, h2, h3) + :is(h2, h3, h4) { margin-top: 8px }`.
+            val tag = (child as? FlowBox)?.tag
+            if (prose && above in HEADINGS_ABOVE && tag in HEADINGS_BELOW) c = Collapsed(8f, c.bottom, c.empty)
+            above = tag
             if (c.empty) {
                 running = max(running, max(c.top, c.bottom))
                 child.gap = 0f
@@ -843,6 +937,11 @@ internal object Margins {
         if (!any && box.marker == null && !box.contained) {
             val through = max(max(top, box.marginBottom), running)
             return Collapsed(through, through, true)
+        }
+        if (box.quote) {
+            box.insetTop = 0f
+            box.insetBottom = 0f
+            return Collapsed(box.marginTop, box.marginBottom, false)
         }
         if (box.contained) {
             box.insetBottom = running
