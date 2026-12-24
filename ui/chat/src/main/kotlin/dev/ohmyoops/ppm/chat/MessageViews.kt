@@ -443,21 +443,32 @@ private val thinkingStyle = MarkdownStyle(size = 11f, lineHeightRatio = 1.625f)
 
 /** The last line written, without the Markdown marks around its words. */
 private fun latestThought(text: String): String =
-    text.trimEnd().substringAfterLast('\n').replace(THOUGHT_MARKS, "")
+    text.trimEnd().substringAfterLast('\n').take(LATEST_THOUGHT_CHARS).replace(THOUGHT_MARKS, "")
+
+/** More than one line shows: a long unbroken thought is not measured whole at every new word. */
+private const val LATEST_THOUGHT_CHARS = 200
 
 private val THOUGHT_MARKS = Regex("""^[#>\s-]+|[*`]+""")
 
 /**
  * The model's reasoning as one line of its work (`thinking-line.tsx`): the newest line while it runs,
  * its size once done, the whole text when opened. It never opens or folds by itself; the Thinking and
- * Verbose view modes keep every block open.
+ * Verbose view modes keep every block open. A group member's transcript draws it too.
  */
 @Composable
-internal fun ThinkingBlock(text: String, streaming: Boolean) {
+fun ThinkingBlock(text: String, streaming: Boolean) {
     val tokens = LocalPpmTokens.current
     val keepOpen = LocalChatViewMode.current != dev.ohmyoops.ppm.state.ChatViewMode.NORMAL
     // A block has no id of its own: it is known by how it starts, which a redraw under another message keeps.
-    val (open, setOpen) = rememberCardOpen("thinking:" + text.take(80), openAnyway = keepOpen)
+    val key = "thinking:" + text.take(80)
+    // A key made from text still arriving grows with it: the choice follows (`tool-choices.ts`).
+    val cards = LocalOpenCards.current
+    val last = remember { arrayOf(key) }
+    if (last[0] != key) {
+        if (key.startsWith(last[0])) cards?.remove(last[0])?.let { cards[key] = it }
+        last[0] = key
+    }
+    val (open, setOpen) = rememberCardOpen(key, openAnyway = keepOpen)
     val latest = if (streaming) latestThought(text) else ""
     ToolLine(
         style = ToolChipStyle(ProductIcon.Brain, tokens.panel2, tokens.text2),

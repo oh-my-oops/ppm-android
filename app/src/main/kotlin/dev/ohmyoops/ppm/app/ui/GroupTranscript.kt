@@ -42,6 +42,7 @@ import dev.ohmyoops.ppm.chat.AgentSessionOpener
 import dev.ohmyoops.ppm.chat.LocalAgentSessionOpener
 import dev.ohmyoops.ppm.chat.MarkdownStyle
 import dev.ohmyoops.ppm.chat.MarkdownView
+import dev.ohmyoops.ppm.chat.ThinkingBlock
 import dev.ohmyoops.ppm.chat.ToolCardView
 import dev.ohmyoops.ppm.chat.breakAnywhere
 import dev.ohmyoops.ppm.client.groupTranscript
@@ -195,7 +196,7 @@ private fun TranscriptUnavailable(error: String, summary: String?) {
  * fractions of a pixel, as Chrome stacks them.
  */
 @Composable
-private fun TranscriptMessages(transcript: GroupTranscript, modifier: Modifier) {
+internal fun TranscriptMessages(transcript: GroupTranscript, modifier: Modifier) {
     val tokens = LocalPpmTokens.current
     val config = transcript.config?.rows().orEmpty()
     val first = if (config.isEmpty()) 0 else 1
@@ -253,7 +254,7 @@ private fun TranscriptMessage(message: HistoryMessage) {
 
 /**
  * What a message says: its text as markdown when it has no events; else each event in its order
- * (`flex flex-col gap-2`) — text as markdown, reasoning folded away, and each call as its card with
+ * (`flex flex-col gap-2`) — text as markdown, reasoning as its line, and each call as its card with
  * the result the message holds for it. Results are drawn in their calls' cards, nothing else shown.
  */
 @Composable
@@ -270,7 +271,7 @@ private fun MessageEvents(message: HistoryMessage) {
         for (event in events) {
             when (event) {
                 is ChatEvent.Text -> if (event.text.isNotBlank()) MarkdownView(event.text, style = TRANSCRIPT_TEXT)
-                is ChatEvent.Thinking -> ThinkingBlock(event.text)
+                is ChatEvent.Thinking -> ThinkingBlock(event.text, streaming = false)
                 is ChatEvent.ToolUse -> {
                     val result = event.toolUseId?.let { results[it] }
                     ToolCardView(remember(event, result) { toolBlock(event, result) }, completed = result != null)
@@ -293,15 +294,6 @@ private fun toolBlock(use: ChatEvent.ToolUse, result: ChatEvent.ToolResult?): To
         bgStatus = use.bgStatus,
         children = if (agent) AgentChildren.ofHistory(use.children, use.transcriptAvailable) else null,
     )
-}
-
-/** "Thinking", folded (`text-text-subtle hover:text-text-secondary`), the reasoning under it `px-3 py-2 text-xs leading-relaxed text-text-secondary`. */
-@Composable
-private fun ThinkingBlock(text: String) {
-    val tokens = LocalPpmTokens.current
-    Disclosure("Thinking", ProductIcon.Brain, tokens.text3, tokens.text2, FontWeight.Normal) {
-        MarkdownView(text, Modifier.padding(horizontal = 12.dp, vertical = 8.dp), style = MarkdownStyle(12f, 1.625f, color = tokens.text2))
-    }
 }
 
 /** The config's rows that are set, in the web's order. */
