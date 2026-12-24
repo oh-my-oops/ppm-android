@@ -1,6 +1,5 @@
 package dev.ohmyoops.ppm.app.ui
 
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -9,7 +8,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import dev.ohmyoops.ppm.app.withComposeActivity
-import dev.ohmyoops.ppm.chat.LocalCompactToolRows
 import dev.ohmyoops.ppm.chat.ToolCardView
 import dev.ohmyoops.ppm.design.BuiltInThemes
 import dev.ohmyoops.ppm.design.PpmThemeProvider
@@ -34,10 +32,10 @@ class ToolLineUiTest {
 
     private fun tool(name: String, input: String, result: ToolOutcome?) = ToolBlock("t1", name, WireJson.parse(input), result)
 
-    private fun show(tool: ToolBlock, mobile: Boolean = true, compact: Boolean = true, completed: Boolean = false) {
+    private fun show(tool: ToolBlock, mobile: Boolean = true, completed: Boolean = false) {
         composeRule.setContent {
             PpmThemeProvider(theme = BuiltInThemes.auroraDark, mobile = mobile) {
-                CompositionLocalProvider(LocalCompactToolRows provides compact) { ToolCardView(tool, completed = completed) }
+                ToolCardView(tool, completed = completed)
             }
         }
     }
@@ -74,11 +72,5 @@ class ToolLineUiTest {
         show(tool("Read", """{"file_path":"/a/b.kt"}""", null), completed = true)
         composeRule.onNodeWithText("Stopped", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithTag("tool-status-stopped", useUnmergedTree = true).assertExists()
-    }
-
-    @Test
-    fun `with Compact tool rows off a file read is the bordered card`() {
-        show(tool("Read", """{"file_path":"/a/b.kt"}""", ToolOutcome("x", isError = false)), compact = false)
-        composeRule.onNodeWithTag("tool-line").assertDoesNotExist()
     }
 }

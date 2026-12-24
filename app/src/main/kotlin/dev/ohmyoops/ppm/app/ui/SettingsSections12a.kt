@@ -2458,7 +2458,7 @@ internal fun SettingsSectionTitle(title: String) {
 
 /**
  * Settings → General → Chat (`chat-behavior-settings.tsx`): how the chat behaves on this device, the
- * switches PPM took from Claude Code's new look. Kept on the device, as the web keeps them.
+ * switch PPM took from Claude Code's new look. Kept on the device, as the web keeps them.
  */
 @Composable
 internal fun ChatBehaviorBlock(model: AppModel) {
@@ -2471,13 +2471,6 @@ internal fun ChatBehaviorBlock(model: AppModel) {
             checked = prefs.escapeStopsTurn,
             onCheckedChange = prefs::chooseEscapeStopsTurn,
             testTag = "settings-escape-stops-turn",
-        )
-        SettingsToggleRow(
-            title = "Compact tool rows",
-            subtitle = "Each tool call as one line; tap it to see what it sent and got back. Off shows the bordered card, except for shell commands.",
-            checked = prefs.compactToolRows,
-            onCheckedChange = prefs::chooseCompactToolRows,
-            testTag = "settings-compact-tool-rows",
         )
     }
 }

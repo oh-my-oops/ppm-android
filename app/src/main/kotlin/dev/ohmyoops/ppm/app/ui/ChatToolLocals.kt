@@ -9,7 +9,6 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import dev.ohmyoops.ppm.chat.LocalAnswerListen
-import dev.ohmyoops.ppm.chat.LocalCompactToolRows
 import dev.ohmyoops.ppm.chat.LocalOpenToolOutput
 import dev.ohmyoops.ppm.chat.LocalSelectionQuote
 import dev.ohmyoops.ppm.chat.LocalShellBackground
@@ -22,12 +21,11 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /**
- * What the transcript's tool rows and shell blocks need from the app (ppm/152): the device's
- * "Compact tool rows" switch, "Run in background" for a connected Claude chat, and "Open in editor".
+ * What the transcript's tool lines need from the app: "Run in background" for a connected Claude
+ * chat, and "Open in editor".
  */
 @Composable
 internal fun chatToolLocals(model: AppModel, tab: ChatTab, chat: ChatController, state: ChatState): Array<ProvidedValue<*>> = arrayOf(
-    LocalCompactToolRows provides model.chatPrefs.compactToolRows,
     LocalShellBackground provides if (tab.providerId == "claude" && state.connected) chat::backgroundTool else null,
     LocalOpenToolOutput provides { title: String, text: String -> openToolOutput(model, tab.project, title, text) },
     LocalSelectionQuote provides selectionQuote(model, tab, state),

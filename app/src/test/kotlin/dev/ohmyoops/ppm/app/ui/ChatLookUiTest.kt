@@ -15,7 +15,6 @@ import androidx.test.core.app.ApplicationProvider
 import dev.ohmyoops.ppm.app.AppModel
 import dev.ohmyoops.ppm.app.ChatTab
 import dev.ohmyoops.ppm.app.withComposeActivity
-import dev.ohmyoops.ppm.chat.LocalCompactToolRows
 import dev.ohmyoops.ppm.chat.LocalOpenToolOutput
 import dev.ohmyoops.ppm.chat.LocalShellBackground
 import dev.ohmyoops.ppm.chat.ToolCardView
@@ -39,7 +38,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.time.Instant
 
-/** ppm/152 on a phone and a tablet: the shell terminal block, the compact tool row, find in chat, Settings → General → Chat. */
+/** ppm/152 on a phone and a tablet: the shell's line, an MCP call's line, find in chat, Settings → General → Chat. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w800dp-h1280dp")
 class ChatLookUiTest {
@@ -57,12 +56,11 @@ class ChatLookUiTest {
         val opened = mutableListOf<Pair<String, String>>()
     }
 
-    private fun show(tool: ToolBlock, mobile: Boolean, compact: Boolean = true, completed: Boolean = false): Seen {
+    private fun show(tool: ToolBlock, mobile: Boolean, completed: Boolean = false): Seen {
         val seen = Seen()
         composeRule.setContent {
             PpmThemeProvider(theme = BuiltInThemes.auroraDark, mobile = mobile) {
                 CompositionLocalProvider(
-                    LocalCompactToolRows provides compact,
                     LocalShellBackground provides { id: String -> seen.moved += id },
                     LocalOpenToolOutput provides { title: String, text: String -> seen.opened += title to text },
                 ) {
@@ -126,13 +124,6 @@ class ChatLookUiTest {
         composeRule.onNodeWithText("9 more lines").assertExists()
     }
 
-    @Test
-    fun `with compact rows off an MCP call is the bordered card`() {
-        val tool = ToolBlock("m1", "mcp__a__b", WireJson.parse("{}"), ToolOutcome("ok", isError = false))
-        show(tool, mobile = false, compact = false)
-        composeRule.onNodeWithTag("tool-row-mcp__a__b").assertDoesNotExist()
-    }
-
     private fun item(id: String, role: ChatItem.Role, text: String) =
         ChatItem(id, role, listOf(ChatBlock.Text(text)), Instant.parse("2026-12-16T01:00:00Z"))
 
@@ -191,27 +182,22 @@ class ChatLookUiTest {
     }
 
     @Test
-    fun `Settings Chat on a tablet switches Escape and compact rows, kept on the device`() {
+    fun `Settings Chat on a tablet switches Escape, kept on the device`() {
         val model = settingsOn(mobile = false)
         assertTrue(model.chatPrefs.escapeStopsTurn)
-        assertTrue(model.chatPrefs.compactToolRows)
         composeRule.onNodeWithText("Escape stops the AI").assertIsDisplayed()
         composeRule.onNodeWithTag("settings-escape-stops-turn").performClick()
-        composeRule.onNodeWithTag("settings-compact-tool-rows").performClick()
         assertFalse(model.chatPrefs.escapeStopsTurn)
-        assertFalse(model.chatPrefs.compactToolRows)
         // A new model reads the same device store.
         val again = AppModel(ApplicationProvider.getApplicationContext<Application>())
         assertFalse(again.chatPrefs.escapeStopsTurn)
-        assertFalse(again.chatPrefs.compactToolRows)
         model.chatPrefs.chooseEscapeStopsTurn(true)
-        model.chatPrefs.chooseCompactToolRows(true)
     }
 
     @Test
-    fun `Settings Chat on a phone shows both switches`() {
+    fun `Settings Chat on a phone has no switch for tool rows`() {
         settingsOn(mobile = true)
-        composeRule.onNodeWithText("Compact tool rows").assertIsDisplayed()
+        composeRule.onNodeWithText("Compact tool rows").assertDoesNotExist()
         composeRule.onNodeWithTag("settings-escape-stops-turn").assertIsDisplayed()
     }
 }

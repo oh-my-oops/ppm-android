@@ -1,6 +1,5 @@
 package dev.ohmyoops.ppm.app.ui
 
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -10,7 +9,6 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import dev.ohmyoops.ppm.app.withComposeActivity
-import dev.ohmyoops.ppm.chat.LocalCompactToolRows
 import dev.ohmyoops.ppm.chat.ToolCardView
 import dev.ohmyoops.ppm.design.BuiltInThemes
 import dev.ohmyoops.ppm.design.PpmThemeProvider
@@ -48,9 +46,7 @@ class BashTitleUiTest {
         val block = ToolBlock("t1", tool, WireJson.parse(inputJson))
         composeRule.setContent {
             PpmThemeProvider(theme = theme, mobile = mobile) {
-                CompositionLocalProvider(LocalCompactToolRows provides true) {
-                    ToolCardView(block, completed = true)
-                }
+                ToolCardView(block, completed = true)
             }
         }
         composeRule.waitForIdle()

@@ -203,11 +203,9 @@ fun ToolCardView(tool: ToolBlock, completed: Boolean, modifier: Modifier = Modif
         return
     }
     val ppmIcon = if (ppmSummary != null) ppmToolIcon(tool.name) else null
-    // A turn that ended (or was stopped) before the tool answered: never a success.
-    val ppmStopped = ppmSummary != null && completed && result == null
     val ppmErrorLine = if (ppmSummary != null && isError && rawOutput != null) remember(rawOutput) { ppmToolErrorLine(rawOutput) } else ""
     val dbBadge = if (!isError && dbToolOf(tool.name) == DB_QUERY_TOOL) remember(rawOutput) { dbRowsBadge(rawOutput) } else null
-    // ppm/152: a shell command is a terminal block on a timeline; MCP, web and Grep calls one compact row.
+    // A shell command, and an MCP, web or Grep call, show the first lines of their answer once opened.
     if (tool.requestId == null) {
         val rowStatus = ToolStatusRules.of(tool, running = !completed, impliedDone = impliedDone, answered = hasAnswers || wasApproved)
         if (tool.name == "Bash" || tool.name == "PowerShell") {
@@ -225,7 +223,7 @@ fun ToolCardView(tool: ToolBlock, completed: Boolean, modifier: Modifier = Modif
             )
             return
         }
-        if (LocalCompactToolRows.current && ppmSummary == null && dbToolOf(tool.name) == null && deviceToolOf(tool.name) == null && ToolRowRules.usesToolRow(tool.name)) {
+        if (ppmSummary == null && dbToolOf(tool.name) == null && deviceToolOf(tool.name) == null && ToolRowRules.usesToolRow(tool.name)) {
             ToolRowView(tool.name, tool.input, rawOutput, partial, rowStatus, result?.exitCode, tool.toolUseId, modifier)
             return
         }
@@ -244,9 +242,8 @@ fun ToolCardView(tool: ToolBlock, completed: Boolean, modifier: Modifier = Modif
             }
         }
     }
-    // One line per job (ppm/299). A question, a plan, an approval and an agent keep their cards, as
-    // does everything with "Compact tool rows" off.
-    if (LocalCompactToolRows.current && tool.requestId == null && !tool.isAgent && tool.name !in setOf("AskUserQuestion", "ExitPlanMode")) {
+    // One line per job (ppm/299). A question, a plan, an approval and an agent keep their cards.
+    if (tool.requestId == null && !interactive) {
         val status = ToolStatusRules.of(tool, running = !completed, impliedDone = impliedDone, answered = hasAnswers)
         val failed = status == ToolRowRules.Status.ERROR
         val badge = ppmSummary?.badge ?: dbBadge
@@ -301,49 +298,31 @@ fun ToolCardView(tool: ToolBlock, completed: Boolean, modifier: Modifier = Modif
             .background(tokens.panel.color)
             .cssBorder(border.color, shape),
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Row(
-                Modifier
-                    .weight(1f)
-                    .ppmClickable(pressedColor = tokens.panel2.opacity(0.4).color, hoverColor = tokens.panel2.opacity(0.4).color) { setExpanded(!expanded) }
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                ToolChip(if (ppmIcon != null) ppmToolChipStyle(ppmIcon, tokens) else ToolChipStyle.of(tool.name, tool.input, isError, tokens))
-                if (ppmSummary != null) PpmToolSummaryLine(ppmSummary, Modifier.weight(1f)) else ToolSummaryLine(tool.name, tool.input, Modifier.weight(1f))
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val badge = ppmSummary?.badge ?: dbBadge
-                    if (badge != null && !ppmStopped) BasicText(badge, Modifier.testTag("ppm-tool-badge"), style = tinyText.copy(color = tokens.text3.color))
-                    if (ppmStopped) BasicText("stopped", Modifier.testTag("ppm-tool-stopped"), style = tinyText.copy(color = tokens.warning.color))
-                    if (partial != null) BasicText("${lines(partial.lineCount)} streaming…", style = tinyText.copy(color = tokens.warning.color))
-                    if (!nested.isNullOrEmpty() && partial == null) BasicText(stepCount(nested.size), style = tinyMono.copy(color = tokens.text3.color))
-                    if (bgRunning) BasicText("running…", style = tinyText.copy(color = tokens.accent.color))
-                    // Codex's exit code for a shell call: its output can matter even when it failed.
-                    result?.exitCode?.let { code ->
-                        BasicText("exit $code", style = tinyMono.copy(color = (if (code == 0) tokens.text3 else tokens.error).color))
-                    }
-                    when {
-                        isError || bgFailed -> StatusIcon(Status.FAILED)
-                        ppmStopped -> PpmIcon(ProductIcon.AlertCircle, 14.dp, tokens.warning.color)
-                        isDone -> StatusIcon(Status.DONE)
-                        else -> StatusIcon(Status.RUNNING)
-                    }
-                    PpmIcon(if (expanded) ProductIcon.ChevronDown else ProductIcon.ChevronRight, 12.dp, tokens.text3.color)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .ppmClickable(pressedColor = tokens.panel2.opacity(0.4).color, hoverColor = tokens.panel2.opacity(0.4).color) { setExpanded(!expanded) }
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            ToolChip(ToolChipStyle.of(tool.name, tool.input, isError, tokens))
+            ToolSummaryLine(tool.name, tool.input, Modifier.weight(1f))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (dbBadge != null) BasicText(dbBadge, Modifier.testTag("ppm-tool-badge"), style = tinyText.copy(color = tokens.text3.color))
+                if (partial != null) BasicText("${lines(partial.lineCount)} streaming…", style = tinyText.copy(color = tokens.warning.color))
+                if (!nested.isNullOrEmpty() && partial == null) BasicText(stepCount(nested.size), style = tinyMono.copy(color = tokens.text3.color))
+                if (bgRunning) BasicText("running…", style = tinyText.copy(color = tokens.accent.color))
+                // Codex's exit code for a shell call: its output can matter even when it failed.
+                result?.exitCode?.let { code ->
+                    BasicText("exit $code", style = tinyMono.copy(color = (if (code == 0) tokens.text3 else tokens.error).color))
                 }
-            }
-            if (ppmSummary != null) PpmToolLinks(ppmSummary)
-        }
-        if (ppmErrorLine.isNotEmpty()) {
-            // `line-clamp-2 select-text`: the first line of the refusal, under the header.
-            SelectionContainer {
-                BasicText(
-                    ppmErrorLine,
-                    Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 8.dp).testTag("ppm-tool-error"),
-                    style = cardText.copy(color = tokens.error.color),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                when {
+                    isError || bgFailed -> StatusIcon(Status.FAILED)
+                    isDone -> StatusIcon(Status.DONE)
+                    else -> StatusIcon(Status.RUNNING)
+                }
+                PpmIcon(if (expanded) ProductIcon.ChevronDown else ProductIcon.ChevronRight, 12.dp, tokens.text3.color)
             }
         }
         if (expanded) {

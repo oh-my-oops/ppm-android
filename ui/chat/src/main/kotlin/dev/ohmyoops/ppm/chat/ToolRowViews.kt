@@ -57,12 +57,6 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 
 /**
- * Settings → General → Chat → "Compact tool rows" (on by default): a call is one [ToolLine]. Off
- * brings back the bordered card; a shell command is a line either way.
- */
-val LocalCompactToolRows = compositionLocalOf { true }
-
-/**
  * Moves a running shell call to the background by its tool_use id (a Claude chat's live CLI); null
  * where nothing can (another provider, an agent's window, offline), and the link is left out.
  */
