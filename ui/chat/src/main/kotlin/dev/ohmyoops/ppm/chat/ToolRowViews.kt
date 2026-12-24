@@ -32,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.ohmyoops.ppm.design.CssSides
 import dev.ohmyoops.ppm.design.FontKind
@@ -72,14 +73,14 @@ private val termMono = ppmText(11.5f, kind = FontKind.MONO, lineHeight = 11.5f *
 private val termMonoPhone = ppmText(11f, kind = FontKind.MONO, lineHeight = 11f * 1.55f)
 
 @Composable
-private fun SmallLink(label: String, tag: String, underline: Boolean = false, enabled: Boolean = true, color: Color? = null, onClick: () -> Unit) {
+private fun SmallLink(label: String, tag: String, underline: Boolean = false, enabled: Boolean = true, color: Color? = null, end: Dp = 2.dp, onClick: () -> Unit) {
     val tokens = LocalPpmTokens.current
     val c = color ?: tokens.text3.color
     Box(
         Modifier
             .height(44.dp)
             .ppmClickable(enabled = enabled, onClickLabel = label, onClick = onClick)
-            .padding(horizontal = 2.dp)
+            .padding(start = 2.dp, end = end)
             .testTag(tag),
         contentAlignment = Alignment.Center,
     ) {
@@ -266,6 +267,8 @@ internal fun BashBlockView(
                         "bash-background",
                         enabled = !moving,
                         color = if (moving) tokens.text3.color else tokens.accent.color,
+                        // Beside the line it ends the card: the web's `.tl-acts` and `.tl-act` leave 12 px there.
+                        end = if (mobile) 2.dp else 12.dp,
                     ) {
                         moving = true
                         move!!.invoke(toolUseId!!)
