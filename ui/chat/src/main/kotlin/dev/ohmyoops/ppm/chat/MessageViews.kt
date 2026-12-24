@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -40,7 +39,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
@@ -54,7 +52,9 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.ohmyoops.ppm.state.ToolRowRules
 import dev.ohmyoops.ppm.design.ChromeSelectionBlocks
 import dev.ohmyoops.ppm.design.ClampedText
 import dev.ohmyoops.ppm.design.CssColumn
@@ -441,69 +441,64 @@ internal fun SystemMessage(text: String, onDismiss: () -> Unit, modifier: Modifi
 /** The thinking block's text: 11px, `leading-relaxed`. */
 private val thinkingStyle = MarkdownStyle(size = 11f, lineHeightRatio = 1.625f)
 
-/** The model's reasoning: open while it streams, folded with an estimated token count after. */
+/** The last line written, without the Markdown marks around its words. */
+private fun latestThought(text: String): String =
+    text.trimEnd().substringAfterLast('\n').replace(THOUGHT_MARKS, "")
+
+private val THOUGHT_MARKS = Regex("""^[#>\s-]+|[*`]+""")
+
+/**
+ * The model's reasoning as one line of its work (`thinking-line.tsx`): the newest line while it runs,
+ * its size once done, the whole text when opened. It never opens or folds by itself; the Thinking and
+ * Verbose view modes keep every block open.
+ */
 @Composable
 internal fun ThinkingBlock(text: String, streaming: Boolean) {
     val tokens = LocalPpmTokens.current
-    // Thinking and Verbose view modes keep every block open; Normal folds a block once it is done.
     val keepOpen = LocalChatViewMode.current != dev.ohmyoops.ppm.state.ChatViewMode.NORMAL
-    var expanded by remember { mutableStateOf(streaming || keepOpen) }
-    LaunchedEffect(streaming) {
-        if (!streaming && text.isNotEmpty() && !keepOpen) expanded = false
-    }
-    // A change of view mode opens or folds every block, whatever was clicked before.
-    var shownMode by remember { mutableStateOf(keepOpen) }
-    if (shownMode != keepOpen) {
-        shownMode = keepOpen
-        expanded = keepOpen || streaming
-    }
-    val shape = RoundedCornerShape(4.dp)
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(tokens.panel.opacity(0.3).color)
-            .cssBorder(tokens.border.opacity(0.5).color, shape),
+    // A block has no id of its own: it is known by how it starts, which a redraw under another message keeps.
+    val (open, setOpen) = rememberCardOpen("thinking:" + text.take(80), openAnyway = keepOpen)
+    val latest = if (streaming) latestThought(text) else ""
+    ToolLine(
+        style = ToolChipStyle(ProductIcon.Brain, tokens.panel2, tokens.text2),
+        status = if (streaming) ToolRowRules.Status.RUNNING else ToolRowRules.Status.DONE,
+        open = open,
+        onToggle = { setOpen(!open) },
+        meta = if (!streaming && text.length > 100) listOf(LineMeta("${Math.round(text.length / 4.0)} tokens")) else emptyList(),
+        name = {
+            BasicText(
+                buildAnnotatedString {
+                    append("Thinking")
+                    if (latest.isNotEmpty()) {
+                        append(" ")
+                        withStyle(SpanStyle(color = tokens.text.color)) { append(latest) }
+                    }
+                },
+                style = ppmText(12f, lineHeight = 16f).copy(color = tokens.text2.color),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
     ) {
-        val label = ppmText(12f, lineHeight = 16f).copy(color = tokens.text3.color)
-        Row(
+        val scroll = rememberScrollState()
+        // Pinned to the newest line while it streams.
+        LaunchedEffect(streaming) {
+            if (streaming) snapshotFlow { scroll.maxValue }.collect { scroll.scrollTo(it) }
+        }
+        val host = rememberChromeSelectionHost()
+        Column(
             Modifier
                 .fillMaxWidth()
-                .ppmClickable(pressedColor = tokens.panel.color, hoverColor = tokens.panel.color) { expanded = !expanded }
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                .heightIn(max = 240.dp)
+                .chromeSelectionHost(host)
+                .cssScrollY(scroll)
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .testTag("thinking-body"),
         ) {
-            if (streaming) {
-                PpmIcon(ProductIcon.Loader2, 12.dp, tokens.text3.color, spinning = true)
-            } else {
-                PpmIcon(ProductIcon.ChevronRight, 12.dp, tokens.text3.color, Modifier.rotate(if (expanded) 90f else 0f))
-            }
-            BasicText(if (streaming) "Thinking..." else "Thinking", style = label)
-            Spacer(Modifier.weight(1f))
-            if (!streaming && text.length > 100) {
-                BasicText("${Math.round(text.length / 4.0)} tokens", style = label.copy(color = tokens.text3.opacity(0.5).color))
-            }
-        }
-        if (expanded) {
-            val scroll = rememberScrollState()
-            // Pinned to the newest line while it streams.
-            LaunchedEffect(streaming) {
-                if (streaming) snapshotFlow { scroll.maxValue }.collect { scroll.scrollTo(it) }
-            }
-            val host = rememberChromeSelectionHost()
-            Column(
-                Modifier
-                    .heightIn(max = 240.dp)
-                    .chromeSelectionHost(host)
-                    .cssScrollY(scroll)
-                    .padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
-            ) {
-                WithoutOnCopy(MARKDOWN_MARKS) {
-                    SelectionContainer {
-                        ChromeSelectionBlocks(host) {
-                            InOwnScrollBox { MarkdownContent(text, style = thinkingStyle.copy(color = tokens.text3.opacity(0.8)), streaming = streaming) }
-                        }
+            WithoutOnCopy(MARKDOWN_MARKS) {
+                SelectionContainer {
+                    ChromeSelectionBlocks(host) {
+                        InOwnScrollBox { MarkdownContent(text, style = thinkingStyle.copy(color = tokens.text2), streaming = streaming) }
                     }
                 }
             }
