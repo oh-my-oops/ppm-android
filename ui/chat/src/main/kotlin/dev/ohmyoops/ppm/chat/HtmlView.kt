@@ -1,13 +1,19 @@
 package dev.ohmyoops.ppm.chat
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.runtime.Composable
@@ -19,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -40,6 +47,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.Placeholder
@@ -69,6 +77,7 @@ import dev.ohmyoops.ppm.design.CssColumn
 import dev.ohmyoops.ppm.design.CssExact
 import dev.ohmyoops.ppm.design.CssSides
 import dev.ohmyoops.ppm.design.FontKind
+import dev.ohmyoops.ppm.design.LocalPpmMobile
 import dev.ohmyoops.ppm.design.LocalPpmTokens
 import dev.ohmyoops.ppm.design.PpmFonts
 import dev.ohmyoops.ppm.design.Rgba
@@ -194,7 +203,15 @@ private fun HtmlBoxView(box: HtmlBox, drawing: HtmlDrawing, modifier: Modifier) 
         )
         is ImageBox -> HtmlImage(box, drawing, modifier)
         is RuleBox -> Box(modifier.fillMaxWidth().cssBorder(LocalPpmTokens.current.border.color, sides = CssSides.Top))
-        is TableBox -> HtmlTable(box, drawing, modifier)
+        is TableBox -> {
+            val stack = box.stack
+            // A chat's own table on a phone, as the web stacks it (`.md-chat .md-table[data-stack]`).
+            if (stack != null && LocalChatCodeBlocks.current && LocalPpmMobile.current) {
+                StackedTable(box, stack, drawing, modifier)
+            } else {
+                HtmlTable(box, drawing, modifier)
+            }
+        }
     }
 }
 
@@ -788,3 +805,43 @@ private class HtmlTableLayout(private val grid: TableGrid, private val exact: Cs
  * did (the Journal's chat links, `/project/<name>/chat/<provider>/<id>`, open the chat here).
  */
 val LocalAppLinkHandler = androidx.compose.runtime.staticCompositionLocalOf<((String) -> Boolean)?> { null }
+
+/**
+ * A wide table on a phone, one block per row (ppm/289): the first cell names the row, each other
+ * cell stands beside its column's name, and an empty one says "—" once the text has stopped growing.
+ */
+@Composable
+private fun StackedTable(box: TableBox, stack: TableStack, drawing: HtmlDrawing, modifier: Modifier) {
+    val tokens = LocalPpmTokens.current
+    val streaming = LocalMarkdownStreaming.current
+    val shape = RoundedCornerShape(8.dp)
+    val quiet = ppmText(12f, lineHeight = 20f).copy(color = tokens.text2.color)
+    Column(
+        modifier
+            .padding(vertical = 8.dp)
+            .fillMaxWidth()
+            .clip(shape)
+            .cssBorder(tokens.border.color, shape)
+            .testTag("md-table-stacked"),
+    ) {
+        box.rows.drop(stack.headRows).forEachIndexed { r, cells ->
+            val rule = if (r == 0) Modifier else Modifier.cssBorder(tokens.border.color, sides = CssSides.Top)
+            Column(Modifier.fillMaxWidth().then(rule).padding(bottom = 6.dp)) {
+                cells.forEachIndexed { i, cell ->
+                    val blank = cell.empty && !streaming
+                    val name = stack.names.getOrNull(i).orEmpty()
+                    if (i == 0) {
+                        Box(Modifier.fillMaxWidth().padding(bottom = 4.dp).background(tokens.panel2.color).padding(horizontal = 12.dp, vertical = 5.dp)) {
+                            if (blank) BasicText("Row ${r + 1}", style = quiet) else HtmlFlow(cell.box, drawing)
+                        }
+                    } else {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            if (name.isNotEmpty()) BasicText(name, Modifier.width(92.dp), style = quiet)
+                            Box(Modifier.weight(1f)) { if (blank) BasicText("—", style = quiet) else HtmlFlow(cell.box, drawing) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

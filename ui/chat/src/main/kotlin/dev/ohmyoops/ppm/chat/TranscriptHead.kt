@@ -1,13 +1,11 @@
 package dev.ohmyoops.ppm.chat
 
-import android.graphics.Typeface
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,11 +26,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.ohmyoops.ppm.design.CssSides
 import dev.ohmyoops.ppm.design.LocalPpmMobile
@@ -51,9 +53,8 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 
 /**
- * Claude's tasks pinned over the transcript (`TaskTracker`): folded until tapped, and gone while
- * there are none or every one is finished. The web blurs what is behind it (`backdrop-blur-sm`);
- * the messages never scroll under it, so that blurs nothing and is left out.
+ * Claude's tasks pinned over the transcript (`TasksBar`): folded, it names the task under way; open,
+ * it lists them all. Gone while there are none or every one is finished.
  */
 @Composable
 internal fun TaskTracker(tasks: List<TaskItem>) {
@@ -61,11 +62,13 @@ internal fun TaskTracker(tasks: List<TaskItem>) {
     val tokens = LocalPpmTokens.current
     var collapsed by rememberSaveable { mutableStateOf(true) }
     val completed = tasks.count { it.status == TaskItem.Status.COMPLETED }
-    val style = ppmText(12f, lineHeight = 16f)
+    val current = tasks.firstOrNull { it.status == TaskItem.Status.IN_PROGRESS }
+    val size = if (LocalPpmMobile.current) 13f else 12f
+    val style = ppmText(size, lineHeight = 18f).copy(color = tokens.text2.color)
     Column(
         Modifier
             .fillMaxWidth()
-            .background(tokens.panel.opacity(0.6).color)
+            .background(tokens.panel2.color)
             .cssBorder(tokens.border.color, sides = CssSides.Bottom),
     ) {
         Row(
@@ -73,21 +76,21 @@ internal fun TaskTracker(tasks: List<TaskItem>) {
                 .fillMaxWidth()
                 .heightIn(min = 44.dp)
                 .ppmClickable(pressedColor = tokens.panel.color, hoverColor = tokens.panel.color) { collapsed = !collapsed }
-                .padding(horizontal = 12.dp),
+                .padding(horizontal = 16.dp)
+                .testTag("tasks-bar-head"),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            PpmIcon(if (collapsed) ProductIcon.ChevronRight else ProductIcon.ChevronDown, 14.dp, tokens.text.color)
             PpmIcon(ProductIcon.ListTodo, 14.dp, tokens.text2.color)
-            BasicText("Tasks", style = ppmText(12f, FontWeight.Medium, lineHeight = 16f).copy(color = tokens.text.color))
-            BasicText("$completed/${tasks.size} done", style = style.copy(color = tokens.text3.color))
-            // `ml-auto`.
-            Spacer(Modifier.weight(1f))
+            BasicText("Tasks", style = ppmText(size, FontWeight.Medium, lineHeight = 18f).copy(color = tokens.text.color))
+            BasicText("$completed/${tasks.size}", style = style)
+            BasicText(current?.subject.orEmpty(), Modifier.weight(1f), style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Box(Modifier.size(width = 64.dp, height = 4.dp).clip(CircleShape).background(tokens.border.color)) {
                 // `Math.round` of the percentage, as the web sizes it.
                 val pct = Math.round(completed.toDouble() / tasks.size * 100) / 100f
-                Box(Modifier.fillMaxHeight().fillMaxWidth(pct).background(tokens.success.opacity(0.7).color))
+                Box(Modifier.fillMaxHeight().fillMaxWidth(pct).background(tokens.success.color))
             }
+            PpmIcon(if (collapsed) ProductIcon.ChevronRight else ProductIcon.ChevronDown, 12.dp, tokens.text2.color)
         }
         if (!collapsed) {
             Column(
@@ -95,53 +98,47 @@ internal fun TaskTracker(tasks: List<TaskItem>) {
                     .fillMaxWidth()
                     .heightIn(max = 192.dp)
                     .cssScrollY()
-                    .padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                    .padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
             ) {
-                for (task in tasks) TaskRow(task)
+                for (task in tasks) {
+                    TaskRow(task.status) { text ->
+                        if (task.subject.isEmpty()) {
+                            BasicText("#${task.id} (no title)", style = text.copy(fontStyle = FontStyle.Italic))
+                        } else {
+                            BasicText(task.subject, style = text)
+                        }
+                    }
+                }
             }
         }
     }
 }
 
-/**
- * Where Chrome on Android finds the task glyphs, Geist having none: it walks the system's named
- * families in order and stops at the first that has one — Source Sans Pro for ✓ and ▶, Noto Serif
- * (`serif`) for ○ and ■ (`CSS.getPlatformFontsForNode`). Android's own fallback picks larger ones.
- * Made on first use: the JVM tests load this file without Android's fonts.
- */
-private val SourceSansPro by lazy(LazyThreadSafetyMode.NONE) { FontFamily(Typeface.create("source-sans-pro", Typeface.NORMAL)) }
-
-/** One task: its glyph and its subject, struck through once done, the one under way lit. */
+/** One task's row (`TaskRows`), for the tasks bar and an opened TodoWrite call: its mark, then [text] in the row's style. */
 @Composable
-private fun TaskRow(task: TaskItem) {
+internal fun TaskRow(status: TaskItem.Status, text: @Composable (TextStyle) -> Unit) {
     val tokens = LocalPpmTokens.current
-    val active = task.status == TaskItem.Status.IN_PROGRESS
-    val style = ppmText(12f, lineHeight = 16f)
-    val (glyph, glyphColor, glyphFont) = when (task.status) {
-        TaskItem.Status.COMPLETED -> Triple("✓", tokens.success, SourceSansPro)
-        TaskItem.Status.IN_PROGRESS -> Triple("▶", tokens.warning, SourceSansPro)
-        TaskItem.Status.STOPPED -> Triple("■", tokens.text3, FontFamily.Serif)
-        TaskItem.Status.PENDING -> Triple("○", tokens.text3, FontFamily.Serif)
+    val mobile = LocalPpmMobile.current
+    val active = status == TaskItem.Status.IN_PROGRESS
+    val (icon, color, word) = when (status) {
+        TaskItem.Status.COMPLETED -> Triple(ProductIcon.CheckCircle2, tokens.success, "done")
+        TaskItem.Status.IN_PROGRESS -> Triple(ProductIcon.ArrowRight, tokens.accent, "in progress")
+        TaskItem.Status.STOPPED -> Triple(ProductIcon.Square, tokens.warning, "stopped")
+        TaskItem.Status.PENDING -> Triple(ProductIcon.Circle, tokens.text2, "")
     }
+    val line = if (mobile) 20f else 18f
+    val style = ppmText(if (mobile) 13f else 12f, if (active) FontWeight.Medium else FontWeight.Normal, lineHeight = line).copy(
+        color = (if (active) tokens.text else tokens.text2).color,
+        textDecoration = if (status == TaskItem.Status.COMPLETED) TextDecoration.LineThrough else null,
+    )
     Row(
-        Modifier
-            .fillMaxWidth()
-            .background(if (active) tokens.warning.opacity(0.1).color else Color.Transparent, RoundedCornerShape(4.dp))
-            .padding(horizontal = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        Modifier.fillMaxWidth().padding(vertical = 2.dp).testTag("task-row-${status.wire}"),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        BasicText(glyph, Modifier.padding(top = 2.dp), style.copy(color = glyphColor.color, fontFamily = glyphFont))
-        val text = when {
-            task.status == TaskItem.Status.COMPLETED -> style.copy(color = tokens.text3.color, textDecoration = TextDecoration.LineThrough)
-            active -> ppmText(12f, FontWeight.Medium, lineHeight = 16f).copy(color = tokens.text.color)
-            else -> style.copy(color = tokens.text2.color)
+        Box(Modifier.padding(top = if (mobile) 2.dp else 1.dp).then(if (word.isEmpty()) Modifier else Modifier.semantics { contentDescription = word })) {
+            PpmIcon(icon, 15.dp, color.color)
         }
-        if (task.subject.isEmpty()) {
-            BasicText("#${task.id} (no title)", Modifier.weight(1f, fill = false), text.copy(color = tokens.text3.color, fontStyle = FontStyle.Italic))
-        } else {
-            BasicText(task.subject, Modifier.weight(1f, fill = false), text)
-        }
+        Box(Modifier.weight(1f)) { text(style) }
     }
 }
 

@@ -122,9 +122,15 @@ internal class ImageBox(
 internal class RuleBox(val path: String) : HtmlBox()
 
 /** `MdTable`'s scroller and the table in it: rows of cells, `thead` first and `tfoot` last. */
-internal class TableBox(val path: String, val rows: List<List<TableCell>>, val columns: Int) : HtmlBox()
+internal class TableBox(val path: String, val rows: List<List<TableCell>>, val columns: Int, val stack: TableStack? = null) : HtmlBox()
 
-internal class TableCell(val box: FlowBox, val header: Boolean, val colspan: Int, val valign: CellAlign)
+/** What a phone needs to draw a row as a block: the rows that head the table, and each column's name. */
+internal class TableStack(val headRows: Int, val names: List<String>)
+
+/** Columns from which a phone draws a row as a block; fewer stay a table (`rehype-table-cells.ts`). */
+private const val STACK_FROM = 4
+
+internal class TableCell(val box: FlowBox, val header: Boolean, val colspan: Int, val valign: CellAlign, val empty: Boolean = false)
 
 /** Text and what runs over it; [runs] cover all of [text], in order. */
 internal class RichText(
@@ -560,7 +566,23 @@ private class Builder(private val open: Map<Int, Boolean>, private val trace: Mu
         }
         val rows = head + body + foot
         val columns = rows.maxOfOrNull { cells -> cells.sumOf { it.colspan } } ?: 0
-        return TableBox(path, rows, columns)
+        return TableBox(path, rows, columns, stackOf(node, head.size, rows))
+    }
+
+    /**
+     * The column names, when the table is wide enough to draw as blocks and every column has one
+     * place: without a named head a block is a list of bare values, and merged cells have no one name.
+     */
+    private fun stackOf(table: SafeHtml.Element, headRows: Int, rows: List<List<TableCell>>): TableStack? {
+        if (headRows == 0 || rows.size == headRows || rows.first().size < STACK_FROM) return null
+        fun elements(node: SafeHtml.Element) = node.children.filterIsInstance<SafeHtml.Element>()
+        fun within(node: SafeHtml.Element): Sequence<SafeHtml.Element> = elements(node).asSequence().flatMap { sequenceOf(it) + within(it) }
+        val cells = within(table).filter { it.name == "td" || it.name == "th" }
+        if (within(table).any { it.name == "table" }) return null
+        if (cells.any { (it.number("colSpan")?.toInt() ?: 1) != 1 || (it.number("rowSpan")?.toInt() ?: 1) != 1 }) return null
+        val headRow = within(table).firstOrNull { it.name == "tr" } ?: return null
+        val names = elements(headRow).filter { it.name == "td" || it.name == "th" }.map { textContent(it).replace("\u200b", "").trim() }
+        return if (names.any { it.isNotEmpty() }) TableStack(headRows, names) else null
     }
 
     private fun row(row: SafeHtml.Element, style: HtmlStyle, path: String, section: SafeHtml.Element?): List<TableCell> {
@@ -586,6 +608,7 @@ private class Builder(private val open: Map<Int, Boolean>, private val trace: Mu
                     "bottom" -> CellAlign.BOTTOM
                     else -> CellAlign.MIDDLE
                 },
+                empty = cell.children.all { it is SafeHtml.Text && it.text.isBlank() },
             )
         }
     }

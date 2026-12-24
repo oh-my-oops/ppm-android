@@ -4,9 +4,8 @@ import java.text.NumberFormat
 import java.util.Locale
 
 /**
- * The compact tool row and the shell terminal block (ppm/152, `tool-row.ts`): one line per call and
- * the first lines of what it answered under it. Only for the tools whose output is the point: MCP
- * tools, web fetch and search, and Grep; shell commands draw as the terminal block before this is asked.
+ * What a call's line shows of its answer once opened (`tool-row.ts`): the first lines, for the tools
+ * whose output is the point (MCP tools, web fetch and search, Grep and the shell).
  */
 object ToolRowRules {
     private val ROW_TOOLS = setOf("Bash", "PowerShell", "WebFetch", "WebSearch", "Grep")

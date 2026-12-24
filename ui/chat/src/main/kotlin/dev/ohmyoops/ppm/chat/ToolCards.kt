@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import dev.ohmyoops.ppm.design.ThemeShadow
 import dev.ohmyoops.ppm.design.ppmShadow
+import dev.ohmyoops.ppm.protocol.TaskItem
 import dev.ohmyoops.ppm.protocol.bool
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -55,7 +56,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import dev.ohmyoops.ppm.design.CssSides
@@ -977,26 +977,11 @@ internal fun Mono(text: String, color: Rgba, modifier: Modifier = Modifier, brea
 
 @Composable
 private fun TodoList(todos: List<JsonElement>) {
-    val tokens = LocalPpmTokens.current
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column {
         for (todo in todos) {
-            val status = todo["status"].string ?: ""
-            val done = status == "completed"
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                val (glyph, color) = when (status) {
-                    "completed" -> "✓" to tokens.success
-                    "in_progress" -> "▶" to tokens.warning
-                    else -> "○" to tokens.text3
-                }
-                // `items-start` and the mark's `mt-0.5`: it sits 2 px below the text, and each row is 2 px taller for it.
-                CursorText(glyph, Modifier.padding(top = 2.dp), cardText.copy(color = color.color))
-                CursorText(
-                    todo["content"].string ?: "",
-                    style = cardText.copy(
-                        color = (if (done) tokens.text3 else tokens.text2).color,
-                        textDecoration = if (done) TextDecoration.LineThrough else null,
-                    ),
-                )
+            val wire = todo["status"].string
+            TaskRow(TaskItem.Status.entries.firstOrNull { it.wire == wire } ?: TaskItem.Status.PENDING) { style ->
+                CursorText(todo["content"].string ?: "", style = style)
             }
         }
     }
