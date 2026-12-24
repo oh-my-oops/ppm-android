@@ -688,21 +688,28 @@ private fun HtmlTable(box: TableBox, drawing: HtmlDrawing, modifier: Modifier) {
     val edges = remember(grid) { TableEdges() }
     val policy = remember(grid, exact, edges) { HtmlTableLayout(grid, exact, edges) }
     val scroll = rememberScrollState()
+    // A chat answer's table stands in a frame, ruled between its rows only.
+    val framed = LocalChatProse.current
     val border = tokens.border.color
-    val header = tokens.bgSolid.color
+    val rule = if (framed) tokens.borderSoft.color else border
+    val header = if (framed) tokens.chatBar().color else tokens.bgSolid.color
+    val frame = RoundedCornerShape(8.dp)
     Layout(
         content = {
-            grid.cells.forEachIndexed { index, cell -> HtmlCell(cell, grid.closesEnd[index], grid.closesBottom[index], drawing) }
+            grid.cells.forEachIndexed { index, cell -> HtmlCell(cell, grid.closesEnd[index], grid.closesBottom[index], drawing, framed) }
         },
         // The scroller passes the line's width on as its minimum, its maximum being endless. Its thumb
         // runs along the bottom of the margins it keeps inside.
         modifier
             .cssPhased(exact)
             .chromeScrollbar(scroll, vertical = false, border)
-            .padding(vertical = 8.dp)
+            .then(
+                // The frame stays put while the table scrolls inside it; its margins are the column's.
+                if (framed) Modifier.clip(frame).background(tokens.panel2.color).cssBorder(border, frame) else Modifier.padding(vertical = 8.dp),
+            )
             .fillMaxWidth()
             .horizontalScroll(scroll)
-            .drawBehind { edges.laid?.let { (xs, ys) -> drawTable(grid, xs, ys, border, header) } },
+            .drawBehind { edges.laid?.let { (xs, ys) -> drawTable(grid, xs, ys, rule, header, framed) } },
         policy,
     )
 }
@@ -713,7 +720,7 @@ private fun HtmlTable(box: TableBox, drawing: HtmlDrawing, modifier: Modifier) {
  * header's background, across the whole of the cell's row.
  */
 @Composable
-private fun HtmlCell(cell: TableCell, closesEnd: Boolean, closesBottom: Boolean, drawing: HtmlDrawing) {
+private fun HtmlCell(cell: TableCell, closesEnd: Boolean, closesBottom: Boolean, drawing: HtmlDrawing, framed: Boolean) {
     // The padding above and below counted with the lines, exactly: 10.5 px each at 2.625x,
     // which padding would round to 11 and make every row a pixel taller than Chrome's.
     val exact = rememberCssExact()
@@ -721,9 +728,9 @@ private fun HtmlCell(cell: TableCell, closesEnd: Boolean, closesBottom: Boolean,
         Modifier
             .cssExact(exact)
             .cssBorderInset(start = 1.dp, top = 1.dp, end = if (closesEnd) 1.dp else 0.dp, bottom = if (closesBottom) 1.dp else 0.dp)
-            .padding(horizontal = 8.dp),
-        top = 4.dp,
-        bottom = 4.dp,
+            .padding(horizontal = if (framed) 12.dp else 8.dp),
+        top = if (framed) 6.dp else 4.dp,
+        bottom = if (framed) 6.dp else 4.dp,
         exact = exact,
     ) { HtmlFlow(cell.box, drawing) }
 }
@@ -734,7 +741,7 @@ private class TableEdges {
 }
 
 /** Each header's background over its whole cell, then every cell's borders over the backgrounds, as Chrome paints collapsed borders. */
-private fun DrawScope.drawTable(grid: TableGrid, xs: IntArray, ys: IntArray, border: Color, header: Color) {
+private fun DrawScope.drawTable(grid: TableGrid, xs: IntArray, ys: IntArray, border: Color, header: Color, framed: Boolean) {
     val line = cssBorderPx(1.dp).toFloat()
     for (pass in 0..1) {
         grid.cells.forEachIndexed { index, cell ->
@@ -744,6 +751,10 @@ private fun DrawScope.drawTable(grid: TableGrid, xs: IntArray, ys: IntArray, bor
             val height = ys[grid.row[index] + 1] - top
             if (pass == 0) {
                 if (cell.header) drawRect(header, Offset(left, top), Size(width, height))
+                return@forEachIndexed
+            }
+            if (framed) {
+                if (grid.row[index] > 0) drawRect(border, Offset(left, top), Size(width, line))
                 return@forEachIndexed
             }
             drawRect(border, Offset(left, top), Size(width, line))
@@ -891,6 +902,9 @@ private class HtmlTableLayout(private val grid: TableGrid, private val exact: Cs
  */
 val LocalAppLinkHandler = androidx.compose.runtime.staticCompositionLocalOf<((String) -> Boolean)?> { null }
 
+/** `--md-bar`: a table's head, a twentieth of the text's colour on the frame's own. */
+private fun ThemeTokens.chatBar() = text.mix(panel2, 0.05)
+
 /** Set around a stacked table's cell: the weight its plain text takes, its lines starting at the left. */
 private val LocalStackedCellWeight = compositionLocalOf<FontWeight?> { null }
 
@@ -906,9 +920,9 @@ private fun StackedTable(box: TableBox, stack: TableStack, drawing: HtmlDrawing,
     val quiet = ppmText(12f, lineHeight = 20f).copy(color = tokens.text2.color)
     Column(
         modifier
-            .padding(vertical = 8.dp)
             .fillMaxWidth()
             .clip(shape)
+            .background(tokens.panel2.color)
             .cssBorder(tokens.border.color, shape)
             // Inside the border's own curve, or the first name's bar paints over the corners.
             .clip(RoundedCornerShape(7.dp))
@@ -921,7 +935,7 @@ private fun StackedTable(box: TableBox, stack: TableStack, drawing: HtmlDrawing,
                     val blank = cell.empty && !streaming
                     val name = stack.names.getOrNull(i).orEmpty()
                     if (i == 0) {
-                        Box(Modifier.fillMaxWidth().padding(bottom = 4.dp).background(tokens.panel2.color).padding(horizontal = 12.dp, vertical = 5.dp)) {
+                        Box(Modifier.fillMaxWidth().padding(bottom = 4.dp).background(tokens.chatBar().color).padding(horizontal = 12.dp, vertical = 5.dp)) {
                             if (blank) {
                                 BasicText("Row ${r + 1}", style = quiet)
                             } else {

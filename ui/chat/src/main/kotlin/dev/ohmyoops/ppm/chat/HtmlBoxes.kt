@@ -489,7 +489,7 @@ private class Builder(
             "pre" -> parent.copy(font = HtmlFont.MONO, size = 12f, whiteSpace = WhiteSpace.PRE)
             "ul" -> parent.copy(listStyle = ListStyle.DISC)
             "ol" -> parent.copy(listStyle = ListStyle.DECIMAL)
-            "table" -> parent.copy(size = 12f)
+            "table" -> parent.copy(size = if (chat) 13f else 12f)
             else -> parent
         }
     }
@@ -678,8 +678,11 @@ private class Builder(
             val at = "$path/$index"
             val header = cell.name == "th"
             // `.markdown-content th, td { text-align: left }`, unless react-markdown turned `align` into a style.
+            // `.md-chat .md-table`: a small quiet head, and the first column a weight up.
             val cellStyle = style.copy(
-                weight = if (header) 500 else style.weight,
+                size = if (chat && header) 12f else style.size,
+                color = if (chat && header) HtmlColor.SECONDARY else style.color,
+                weight = if (header || (chat && index == 0)) 500 else style.weight,
                 align = plainAlign(cell.text("align")?.lowercase()) ?: HtmlAlign.LEFT,
                 whiteSpace = if (cell.properties["noWrap"] != null) WhiteSpace.NOWRAP else style.whiteSpace,
             )
@@ -900,7 +903,7 @@ internal object Margins {
         is RuleBox -> if (prose) Collapsed(20f, 20f, false) else Collapsed(8f, 8f, false)
         is TableBox -> {
             box.rows.forEach { row -> row.forEach { flow(it.box, chatCode, prose) } }
-            Collapsed(0f, 0f, false)
+            if (prose) Collapsed(10f, 16f, false) else Collapsed(0f, 0f, false)
         }
     }
 

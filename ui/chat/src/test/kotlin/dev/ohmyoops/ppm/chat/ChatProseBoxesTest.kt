@@ -83,6 +83,18 @@ class ChatProseBoxesTest {
     }
 
     @Test
+    fun `a table's head is small and quiet, its first column a weight up, with room around it`() {
+        val root = build("a\n\n| Name | State |\n|---|---|\n| alpha | done |\n\nb")
+        val table = root.children.filterIsInstance<TableBox>().single()
+        val (head, body) = table.rows.map { row -> row.map { it.box.style } }
+        assertEquals(listOf(12f, 12f), head.map { it.size })
+        assertEquals(HtmlColor.SECONDARY, head.first().color)
+        assertEquals(listOf(13f, 13f), body.map { it.size })
+        assertEquals(listOf(500, 400), body.map { it.weight })
+        assertEquals(listOf(10f, 16f), root.children.drop(1).map { it.gap })
+    }
+
+    @Test
     fun `markdown outside a chat answer is as before`() {
         val root = build("# One\n\n> said\n\n- [x] done\n\n[a](https://example.com)", prose = false)
         assertEquals(16f, tagged(root, "h1").single().style.size)
