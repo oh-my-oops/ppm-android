@@ -1,5 +1,7 @@
 package dev.ohmyoops.ppm.chat
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -458,9 +460,14 @@ private fun HtmlLines(box: LinesBox, drawing: HtmlDrawing, modifier: Modifier) {
         remember(checkboxes, block.size, color, density) { checkboxes + disclosures(with(density) { block.size.dp.toPx() }, color, density) }
     }
     val strut = remember(block, base) { ChromeStrut(block.font.face(), block.size, block.size * base.lineHeightRatio) }
+    val stacked = LocalStackedCellWeight.current
+    val style = textStyle(block, base, tokens).let { own ->
+        // In a stacked block every cell starts beside its name, whatever its column's alignment says.
+        if (stacked == null) own else own.copy(textAlign = TextAlign.Start, fontWeight = if (block.weight == 400) stacked else own.fontWeight)
+    }
     ChromeText(
         text,
-        textStyle(block, base, tokens),
+        style,
         strut,
         modifier.fillMaxWidth(),
         softWrap = block.whiteSpace != WhiteSpace.NOWRAP && block.whiteSpace != WhiteSpace.PRE,
@@ -806,6 +813,9 @@ private class HtmlTableLayout(private val grid: TableGrid, private val exact: Cs
  */
 val LocalAppLinkHandler = androidx.compose.runtime.staticCompositionLocalOf<((String) -> Boolean)?> { null }
 
+/** Set around a stacked table's cell: the weight its plain text takes, its lines starting at the left. */
+private val LocalStackedCellWeight = compositionLocalOf<FontWeight?> { null }
+
 /**
  * A wide table on a phone, one block per row (ppm/289): the first cell names the row, each other
  * cell stands beside its column's name, and an empty one says "—" once the text has stopped growing.
@@ -822,6 +832,8 @@ private fun StackedTable(box: TableBox, stack: TableStack, drawing: HtmlDrawing,
             .fillMaxWidth()
             .clip(shape)
             .cssBorder(tokens.border.color, shape)
+            // Inside the border's own curve, or the first name's bar paints over the corners.
+            .clip(RoundedCornerShape(7.dp))
             .testTag("md-table-stacked"),
     ) {
         box.rows.drop(stack.headRows).forEachIndexed { r, cells ->
@@ -832,12 +844,22 @@ private fun StackedTable(box: TableBox, stack: TableStack, drawing: HtmlDrawing,
                     val name = stack.names.getOrNull(i).orEmpty()
                     if (i == 0) {
                         Box(Modifier.fillMaxWidth().padding(bottom = 4.dp).background(tokens.panel2.color).padding(horizontal = 12.dp, vertical = 5.dp)) {
-                            if (blank) BasicText("Row ${r + 1}", style = quiet) else HtmlFlow(cell.box, drawing)
+                            if (blank) {
+                                BasicText("Row ${r + 1}", style = quiet)
+                            } else {
+                                CompositionLocalProvider(LocalStackedCellWeight provides FontWeight(500)) { HtmlFlow(cell.box, drawing) }
+                            }
                         }
                     } else {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             if (name.isNotEmpty()) BasicText(name, Modifier.width(92.dp), style = quiet)
-                            Box(Modifier.weight(1f)) { if (blank) BasicText("—", style = quiet) else HtmlFlow(cell.box, drawing) }
+                            Box(Modifier.weight(1f)) {
+                                if (blank) {
+                                    BasicText("—", style = quiet)
+                                } else {
+                                    CompositionLocalProvider(LocalStackedCellWeight provides FontWeight(400)) { HtmlFlow(cell.box, drawing) }
+                                }
+                            }
                         }
                     }
                 }

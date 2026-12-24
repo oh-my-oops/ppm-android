@@ -3,8 +3,10 @@ package dev.ohmyoops.ppm.app.ui
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -23,16 +25,19 @@ import dev.ohmyoops.ppm.state.ChatBlock
 import dev.ohmyoops.ppm.state.ChatItem
 import dev.ohmyoops.ppm.state.ChatState
 import dev.ohmyoops.ppm.state.ToolBlock
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import java.time.Instant
 
 /** ppm/299: a wide table on a phone is a block per row, and the tasks bar names the task under way. */
 @RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w800dp-h1280dp")
 class TablesAndTasksUiTest {
     private val composeRule = createComposeRule()
@@ -68,6 +73,58 @@ class TablesAndTasksUiTest {
     fun `a three column table stays a table on a phone`() {
         answer(narrow, mobile = true)
         composeRule.onNodeWithTag("md-table-stacked", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    /** Columns written `---:` and `:---:`, which GFM sets on each cell. */
+    private val aligned = "| Name | State | Owner | Lines |\n|---|:---:|---|---:|\n| alpha | done | an | 212 |"
+
+    /** How far into the box of its line [text]'s first ink stands, and how wide that box is, px. */
+    private fun inkOf(text: String): Pair<Int, Int> {
+        val pixels = composeRule.onNodeWithText(text, useUnmergedTree = true).captureToImage().toPixelMap()
+        val paper = pixels[0, 0]
+        val first = (0 until pixels.width).first { x -> (0 until pixels.height).any { y -> pixels[x, y] != paper } }
+        return first to pixels.width
+    }
+
+    @Test
+    fun `a stacked value starts beside its name however its column is aligned`() {
+        answer(aligned, mobile = true)
+        for (value in listOf("212", "done")) assertTrue("$value starts at ", inkOf(value).first < 6)
+    }
+
+    @Test
+    fun `a table that stays a table keeps its column alignment`() {
+        answer(aligned, mobile = false)
+        val (first, width) = inkOf("212")
+        assertTrue("212 starts at $first of $width", first > width / 2)
+    }
+
+    private val head = "<thead><tr><th>Name</th><th>State</th><th>Owner</th><th>Notes</th></tr></thead>"
+
+    private fun staysATable(html: String) {
+        answer(html, mobile = true)
+        composeRule.onNodeWithText("alpha", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("md-table-stacked", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a table with merged cells stays a table`() =
+        staysATable("<table>$head<tbody><tr><td>alpha</td><td colspan=\"2\">done</td><td>x</td></tr></tbody></table>")
+
+    @Test
+    fun `a table holding a table stays a table`() = staysATable(
+        "<table>$head<tbody><tr><td>alpha</td><td><table><tbody><tr><td>in</td></tr></tbody></table></td><td>an</td><td>x</td></tr></tbody></table>",
+    )
+
+    @Test
+    fun `a table with no head stays a table`() =
+        staysATable("<table><tbody><tr><td>alpha</td><td>done</td><td>an</td><td>x</td></tr></tbody></table>")
+
+    @Test
+    fun `an empty cell of a table still being written says nothing`() {
+        show(mobile = true) { AssistantBlocks(listOf(ChatBlock.Text(wide)), live = true, actions = null) }
+        composeRule.onNodeWithTag("md-table-stacked", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onAllNodesWithText("—", useUnmergedTree = true).assertCountEquals(0)
     }
 
     private val tasks = listOf(
