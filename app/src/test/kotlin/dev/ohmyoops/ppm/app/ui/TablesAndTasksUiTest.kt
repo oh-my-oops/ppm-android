@@ -89,7 +89,7 @@ class TablesAndTasksUiTest {
     @Test
     fun `a stacked value starts beside its name however its column is aligned`() {
         answer(aligned, mobile = true)
-        for (value in listOf("212", "done")) assertTrue("$value starts at ", inkOf(value).first < 6)
+        for (value in listOf("212", "done")) assertTrue("$value starts at ${inkOf(value).first}", inkOf(value).first < 6)
     }
 
     @Test

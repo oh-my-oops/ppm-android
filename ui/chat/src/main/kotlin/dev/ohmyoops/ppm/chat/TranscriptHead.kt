@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -36,6 +37,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.ohmyoops.ppm.design.CssSides
 import dev.ohmyoops.ppm.design.LocalPpmMobile
 import dev.ohmyoops.ppm.design.LocalPpmTokens
@@ -135,7 +137,12 @@ internal fun TaskRow(status: TaskItem.Status, text: @Composable (TextStyle) -> U
         Modifier.fillMaxWidth().padding(vertical = 2.dp).testTag("task-row-${status.wire}"),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Box(Modifier.padding(top = if (mobile) 2.dp else 1.dp).then(if (word.isEmpty()) Modifier else Modifier.semantics { contentDescription = word })) {
+        // Centred on the text's first line, however large the font is set.
+        val firstLine = with(LocalDensity.current) { line.sp.toDp() }
+        Box(
+            Modifier.height(firstLine).then(if (word.isEmpty()) Modifier else Modifier.semantics { contentDescription = word }),
+            contentAlignment = Alignment.Center,
+        ) {
             PpmIcon(icon, 15.dp, color.color)
         }
         Box(Modifier.weight(1f)) { text(style) }
