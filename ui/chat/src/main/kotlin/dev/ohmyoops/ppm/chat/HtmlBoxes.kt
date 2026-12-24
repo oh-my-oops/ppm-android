@@ -275,6 +275,9 @@ private class Builder(
 ) {
     private var detailsSeen = 0
     private var listDepth = 0
+
+    /** The bullet lists around the one being built: `.md-chat ul ul` hollows only under one. */
+    private var bulletDepth = 0
     private var quoteDepth = 0
 
     /** A task item's own checkbox is its marker, so neither it nor the space after it is text. */
@@ -536,8 +539,12 @@ private class Builder(
 
     private fun list(node: SafeHtml.Element, style: HtmlStyle, path: String): FlowBox {
         val nested = listDepth > 0
+        val bullets = node.name == "ul"
+        val hollow = chat && bullets && bulletDepth > 0
         listDepth++
+        if (bullets) bulletDepth++
         val children = blocks(node.children, style, path)
+        if (bullets) bulletDepth--
         listDepth--
         // `ol start` and `li value` set the count; each item after counts on from the one before.
         var next = node.number("start")?.toInt() ?: 1
@@ -549,7 +556,7 @@ private class Builder(
             val marker = when {
                 child.marker is HtmlMarker.Task -> child.marker
                 child.style.listStyle == ListStyle.DECIMAL -> HtmlMarker.Ordinal(value)
-                chat && nested -> HtmlMarker.Circle
+                hollow -> HtmlMarker.Circle
                 else -> HtmlMarker.Disc
             }
             // A task list has no bullets at all, its other items' included.
@@ -915,6 +922,12 @@ internal object Margins {
         for (child in box.children) {
             var c = collapse(child, chatCode, prose)
             // `.md-chat :is(h1, h2, h3) + :is(h2, h3, h4) { margin-top: 8px }`.
+            // `.md-chat > .md-table:first-child, :last-child`: a pixel, of the answer's own tables alone.
+            if (prose && box.tag == null && child is TableBox) {
+                val top = if (child === box.children.first()) 1f else c.top
+                val bottom = if (child === box.children.last()) 1f else c.bottom
+                c = Collapsed(top, bottom, c.empty)
+            }
             val tag = (child as? FlowBox)?.tag
             if (prose && above in HEADINGS_ABOVE && tag in HEADINGS_BELOW) c = Collapsed(8f, c.bottom, c.empty)
             above = tag

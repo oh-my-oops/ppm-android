@@ -95,6 +95,26 @@ class ChatProseBoxesTest {
     }
 
     @Test
+    fun `a bullet is hollow only under another bullet list`() {
+        val markers = { markdown: String -> tagged(build(markdown), "li").last().marker }
+        assertEquals(HtmlMarker.Disc, markers("1. a\n   - b"))
+        assertEquals(HtmlMarker.Circle, markers("- a\n  - b"))
+        assertEquals(HtmlMarker.Circle, markers("- a\n  1. b\n     - c"))
+    }
+
+    @Test
+    fun `a table that opens or ends an answer keeps one pixel there`() {
+        val table = "| a | b |\n|---|---|\n| 1 | 2 |"
+        val alone = build(table)
+        assertEquals(listOf(1f, 1f), listOf(alone.insetTop, alone.insetBottom))
+        val between = build("x\n\n$table\n\ny")
+        assertEquals(listOf(10f, 16f), between.children.drop(1).map { it.gap })
+        // In a list it is not the answer's own child, so it keeps its room.
+        val listed = build("- " + table.replace("\n", "\n  "))
+        assertEquals(listOf(10f, 16f), listOf(listed.insetTop, listed.insetBottom))
+    }
+
+    @Test
     fun `markdown outside a chat answer is as before`() {
         val root = build("# One\n\n> said\n\n- [x] done\n\n[a](https://example.com)", prose = false)
         assertEquals(16f, tagged(root, "h1").single().style.size)
