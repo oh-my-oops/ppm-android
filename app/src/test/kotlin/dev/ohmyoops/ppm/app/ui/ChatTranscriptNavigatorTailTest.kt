@@ -1,9 +1,12 @@
 package dev.ohmyoops.ppm.app.ui
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -14,6 +17,9 @@ import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.ohmyoops.ppm.app.withComposeActivity
+import dev.ohmyoops.ppm.chat.ChatTimeline
+import dev.ohmyoops.ppm.chat.ChatTimelineBuild
+import dev.ohmyoops.ppm.chat.ChatTimelineItem
 import dev.ohmyoops.ppm.chat.ChatTranscriptView
 import dev.ohmyoops.ppm.chat.navigatorTailClearance
 import dev.ohmyoops.ppm.design.BuiltInThemes
@@ -124,6 +130,30 @@ class ChatTranscriptNavigatorTailTest {
         val reply = compose.onNodeWithText("Answer 13", substring = true).fetchSemanticsNode().boundsInRoot
         val puck = compose.onNodeWithContentDescription("Navigate messages").fetchSemanticsNode().boundsInRoot
         assertTrue("the last reply $reply is not above the puck $puck", clearOf(reply, puck))
+    }
+
+    /** The assistant's decision set is a timeline row after every message, its Send buttons at its foot. */
+    @Test
+    fun `a phone's puck never lies over the buttons of a last timeline row`() {
+        val row = ChatTimelineItem("decision-set", Long.MAX_VALUE, keep = true) {
+            Box(Modifier.fillMaxWidth().height(40.dp).testTag("row-buttons"))
+        }
+        val timeline = ChatTimeline(build = { ChatTimelineBuild(listOf(row), emptySet()) }, manualPaging = true)
+        compose.setContent {
+            PpmThemeProvider(theme = BuiltInThemes.auroraDark, mobile = true) {
+                Box(Modifier.size(width = 390.dp, height = 700.dp)) {
+                    ChatTranscriptView(lastReplyState(), onRespond = { _, _, _ -> }, onLoadEarlier = {}, onReload = {}, timeline = timeline)
+                }
+            }
+        }
+        repeat(3) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+        }
+        scrollToEnd()
+        val buttons = compose.onNodeWithTag("row-buttons").fetchSemanticsNode().boundsInRoot
+        val puck = compose.onNodeWithContentDescription("Navigate messages").fetchSemanticsNode().boundsInRoot
+        assertTrue("the buttons $buttons are not above the puck $puck", clearOf(buttons, puck))
     }
 
     @Test

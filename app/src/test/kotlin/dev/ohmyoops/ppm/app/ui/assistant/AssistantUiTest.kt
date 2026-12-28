@@ -21,6 +21,8 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
@@ -503,6 +505,71 @@ class AssistantUiTest {
         composeRule.onNodeWithTag("assistant-decision-send-one").assertIsEnabled()
         tap("c")
         composeRule.waitUntil(5_000) { picked() == listOf("a") }
+    }
+
+    /** The decision set of the tab, open on the card that takes several choices, with two of them ticked. */
+    private fun tickTwoInTheSet(extra: Map<String, String>): AssistantStore {
+        val (model, store) = start(listOf(several), extra)
+        composeRule.setContent {
+            PpmThemeProvider(theme = BuiltInThemes.auroraDark, mobile = true) {
+                Column(Modifier.verticalScroll(rememberScrollState())) { DecisionSetView(model, store) }
+            }
+        }
+        waitRead(store)
+        node("1 decision waiting").performClick()
+        fun tap(id: String) = composeRule.onNodeWithTag("assistant-decision-tile-choose:$id").performScrollTo().performClick()
+        tap("c")
+        tap("a")
+        composeRule.waitUntil(5_000) {
+            (store.view.value.decisions.picks["m1"]?.answer as? DecisionAnswer.ChooseMany)?.optionIds == listOf("a", "c")
+        }
+        return store
+    }
+
+    private fun sent() = bodies.filter { "optionIds" in it }
+
+    private fun waitFor(tag: String) =
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+
+    @Test
+    @Config(qualifiers = PHONE)
+    fun `Send this one sends every ticked choice, and an irreversible one only after a second yes`() {
+        val question = """{"ok":false,"error":"confirm_irreversible","data":{"question":"This cannot be undone. Wipe","card":$several}}"""
+        tickTwoInTheSet(mapOf("POST /api/assistant/cards/m1/choose" to question))
+        composeRule.onNodeWithTag("assistant-decision-send-one").performScrollTo().performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.waitForIdle()
+            composeRule.onAllNodesWithText("Yes, do it").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(1, sent().size)
+        assertTrue(sent()[0], """"optionIds":["a","c"]""" in sent()[0] && "confirmed" !in sent()[0])
+        composeRule.onNodeWithText("Yes, do it").performScrollTo().performClick()
+        composeRule.waitUntil(5_000) { sent().size == 2 }
+        assertTrue(sent()[1], """"confirmed":true""" in sent()[1])
+    }
+
+    @Test
+    @Config(qualifiers = PHONE)
+    fun `Send all reviews a multi-choice card and sends its ids`() {
+        tickTwoInTheSet(mapOf("POST /api/assistant/cards/m1/choose" to """{"card":$several}"""))
+        composeRule.onNodeWithTag("assistant-decision-send-all").performScrollTo().assertIsEnabled().performClick()
+        waitFor("assistant-decision-review-send")
+        assertTrue("the review sends nothing by itself", sent().isEmpty())
+        composeRule.onNodeWithTag("assistant-decision-review-send").performClick()
+        composeRule.waitUntil(5_000) { sent().size == 1 }
+        assertTrue(sent()[0], """"optionIds":["a","c"]""" in sent()[0])
+    }
+
+    @Test
+    @Config(qualifiers = PHONE)
+    fun `a choice the server refuses says why in the set`() {
+        val refused = """{"ok":false,"error":"Pick at least 2 of these."}"""
+        tickTwoInTheSet(mapOf("POST /api/assistant/cards/m1/choose" to refused))
+        composeRule.onNodeWithTag("assistant-decision-send-one").performScrollTo().performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.waitForIdle()
+            composeRule.onAllNodesWithText("Pick at least 2 of these.", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
     }
 
     private fun showCard(payload: String) {

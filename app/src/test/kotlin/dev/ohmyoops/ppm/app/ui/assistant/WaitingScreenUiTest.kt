@@ -191,6 +191,23 @@ class WaitingScreenUiTest {
         assertEquals(true, has("This request is answered, not dismissed"))
     }
 
+    @Config(qualifiers = PHONE)
+    @Test
+    fun `a card that takes several choices sends every ticked id from the Waiting screen`() {
+        val several = ScriptedAssistantServer.card(
+            "m1", "needs_decision",
+            payload = """{"rev":5,"multiple":true,"min":2,"options":[{"id":"a","label":"Wipe"},{"id":"b","label":"Keep"},{"id":"c","label":"Archive"}]}""",
+        )
+        show(400, true, several)
+        tap("waiting-row-m1")
+        for (id in listOf("c", "a")) composeRule.onNode(hasTestTag("assistant-card-choice-$id")).performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNode(hasTestTag("assistant-card-choices-send")).performScrollTo().performClick()
+        waitFor { server.bodyOf("POST /api/assistant/cards/m1/choose") != null }
+        val body = server.bodyOf("POST /api/assistant/cards/m1/choose").orEmpty()
+        assertEquals(true, """"optionIds":["a","c"]""" in body)
+    }
+
     @Test
     fun `dismiss sends the revision the card was read at`() {
         show(1100, mobile = false, decisionCard)
