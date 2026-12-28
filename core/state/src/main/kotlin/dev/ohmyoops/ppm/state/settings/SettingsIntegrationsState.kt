@@ -681,6 +681,11 @@ fun buildProxyEndpointUrl(state: ProxySettingsState, provider: String, useTunnel
     }
 }
 
+/** The base URL an SDK is given: it appends its own path to it, so the endpoint's is taken off. */
+fun buildProxyBaseUrl(state: ProxySettingsState, provider: String, useTunnel: Boolean): String =
+    buildProxyEndpointUrl(state, provider, useTunnel)
+        .removeSuffix(if (provider == "openai") "/chat/completions" else "/v1/messages")
+
 data class ExtensionItemRow(
     val id: String,
     val version: String,

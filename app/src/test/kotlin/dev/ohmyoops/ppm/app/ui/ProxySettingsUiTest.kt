@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
@@ -55,6 +56,8 @@ class ProxySettingsUiTest {
 
     @Volatile private var refuseReveal = false
 
+    @Volatile private var hasKey = true
+
     @Before
     fun start() {
         server.dispatcher = object : Dispatcher() {
@@ -69,10 +72,14 @@ class ProxySettingsUiTest {
                     // As the server does: the whole key only for ?reveal=1, its first characters otherwise.
                     val reveal = request.url.queryParameter("reveal") == "1"
                     if (reveal && refuseReveal) return json("""{"ok":false,"error":"no reveal"}""", 500)
-                    val key = if (reveal) "ppm-full-key" else "ppm-..."
+                    val key = if (!hasKey) "" else if (reveal) "ppm-full-key" else "ppm-..."
                     json(
                         """{"ok":true,"data":{"enabled":true,"authKey":"$key","authKeyRevealed":$reveal,""" +
-                            """"requestCount":3,"localEndpoint":"http://localhost:8080/proxy/v1/messages"$switch}}""",
+                            """"requestCount":3,"localEndpoint":"http://localhost:8080/proxy/v1/messages",""" +
+                            """"localOpenAiEndpoint":"http://localhost:8080/proxy/v1/chat/completions",""" +
+                            """"tunnelUrl":"https://ppm.example.com",""" +
+                            """"proxyEndpoint":"https://ppm.example.com/proxy/v1/messages",""" +
+                            """"openAiEndpoint":"https://ppm.example.com/proxy/v1/chat/completions"$switch}}""",
                     )
                 }
             }
@@ -158,17 +165,64 @@ class ProxySettingsUiTest {
         assertEquals("ppm-full-key", clipboard)
     }
 
+    private fun copiedEnv(): String? {
+        val before = clipboard
+        press("proxy-copy-env")
+        composeRule.waitUntil(5_000) { clipboard != before }
+        return clipboard
+    }
+
+    private fun anthropicEnv(base: String) =
+        "export ANTHROPIC_BASE_URL=\"$base\"\nexport ANTHROPIC_API_KEY=\"ppm-full-key\""
+
+    private fun openAiEnv(base: String) =
+        "export OPENAI_BASE_URL=\"$base\"\nexport OPENAI_API_KEY=\"ppm-full-key\""
+
+    /** The SDKs append their own path, so the snippet carries the base and the screen keeps the endpoint. */
     @Test
-    fun `Copy Env Snippet carries the whole key`() {
+    fun `Copy Env Snippet carries the whole key and the base URL the SDKs expect`() {
         show(mobile = true)
         composeRule.waitUntil(5_000) { shown("proxy-copy-key") }
-        press("proxy-copy-env")
-        composeRule.waitUntil(5_000) { clipboard != null }
-        assertEquals(
-            "export ANTHROPIC_BASE_URL=\"http://localhost:8080/proxy/v1/messages\"\n" +
-                "export ANTHROPIC_API_KEY=\"ppm-full-key\"",
-            clipboard,
-        )
+        assertEquals(anthropicEnv("http://localhost:8080/proxy"), copiedEnv())
+        composeRule.onNodeWithTag("proxy-endpoint-url").assertTextEquals("http://localhost:8080/proxy/v1/messages")
+        press("proxy-provider-openai")
+        assertEquals(openAiEnv("http://localhost:8080/proxy/v1"), copiedEnv())
+        composeRule.onNodeWithText("Local URL").performScrollTo().performClick()
+        assertEquals(openAiEnv("https://ppm.example.com/proxy/v1"), copiedEnv())
+        press("proxy-provider-anthropic")
+        assertEquals(anthropicEnv("https://ppm.example.com/proxy"), copiedEnv())
+        composeRule.onNodeWithTag("proxy-endpoint-url").assertTextEquals("https://ppm.example.com/proxy/v1/messages")
+    }
+
+    @Test
+    fun `without a key there is no env snippet to copy`() {
+        hasKey = false
+        show(mobile = true)
+        composeRule.waitUntil(5_000) { shown("proxy-tool-passthrough") }
+        composeRule.onNodeWithTag("proxy-copy-env").assertDoesNotExist()
+        composeRule.onNodeWithTag("proxy-endpoint-url").assertExists()
+    }
+
+    @Test
+    fun `a refused Enable is shown and the switch goes back`() {
+        refuse = true
+        show(mobile = true)
+        composeRule.waitUntil(5_000) { shown("proxy-tool-passthrough") }
+        press("proxy-enable-toggle")
+        composeRule.waitUntil(5_000) { shown("proxy-error") }
+        composeRule.waitForIdle()
+        press("proxy-enable-toggle")
+        composeRule.waitUntil(5_000) { writes.size == 2 }
+        assertEquals(writes[0], writes[1])
+    }
+
+    @Test
+    fun `a refused Generate Key is shown`() {
+        refuse = true
+        show(mobile = true)
+        composeRule.waitUntil(5_000) { shown("proxy-tool-passthrough") }
+        press("proxy-generate-key")
+        composeRule.waitUntil(5_000) { shown("proxy-error") }
     }
 
     @Test

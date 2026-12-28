@@ -170,6 +170,7 @@ import dev.ohmyoops.ppm.state.settings.applyPublicTunnelEnabledResult
 import dev.ohmyoops.ppm.state.settings.scheduleEditBody
 import dev.ohmyoops.ppm.state.settings.applyTailscaleLoginSnapshot
 import dev.ohmyoops.ppm.state.settings.blockingTailscaleSetupStep
+import dev.ohmyoops.ppm.state.settings.buildProxyBaseUrl
 import dev.ohmyoops.ppm.state.settings.buildProxyEndpointUrl
 import dev.ohmyoops.ppm.state.settings.canCancelJiraWatcherResult
 import dev.ohmyoops.ppm.state.settings.canDebugJiraWatcherResult
@@ -2312,19 +2313,28 @@ internal fun ProxySettingsSection(model: AppModel) {
     ProxySettingsContent(
         state = state,
         onToggleEnabled = { enabled ->
+            val before = state.enabled
             state = state.copy(enabled = enabled)
             val client = api ?: return@ProxySettingsContent
+            error = null
             scope.launch {
                 runCatchingNonCancelled {
                     parseProxySettings(client.settingsPutProxy(enabled = enabled, reveal = state.authKeyRevealed))
-                }.getOrNull()?.let { state = it }
+                }
+                    .onSuccess { state = it }
+                    .onFailure {
+                        state = state.copy(enabled = before)
+                        error = it.message
+                    }
             }
         },
         onGenerateKey = {
             val client = api ?: return@ProxySettingsContent
+            error = null
             scope.launch {
                 runCatchingNonCancelled { parseProxySettings(client.settingsPutProxy(generateKey = true, reveal = true)) }
-                    .getOrNull()?.let { state = it }
+                    .onSuccess { state = it }
+                    .onFailure { error = it.message }
             }
         },
         onToolPassthrough = passthrough@{ on ->
@@ -2373,10 +2383,11 @@ internal fun ProxySettingsContent(
     var useTunnel by remember { mutableStateOf(false) }
 
     val endpointUrl = buildProxyEndpointUrl(state, provider, useTunnel)
+    val baseUrl = buildProxyBaseUrl(state, provider, useTunnel)
     fun envSnippetWith(key: String) = if (provider == "openai") {
-        "export OPENAI_BASE_URL=\"$endpointUrl\"\nexport OPENAI_API_KEY=\"$key\""
+        "export OPENAI_BASE_URL=\"$baseUrl\"\nexport OPENAI_API_KEY=\"$key\""
     } else {
-        "export ANTHROPIC_BASE_URL=\"$endpointUrl\"\nexport ANTHROPIC_API_KEY=\"$key\""
+        "export ANTHROPIC_BASE_URL=\"$baseUrl\"\nexport ANTHROPIC_API_KEY=\"$key\""
     }
 
     // Copies always carry the whole key, as on web: what is on screen may be its first characters only.
@@ -2480,15 +2491,18 @@ internal fun ProxySettingsContent(
                 style = ppmText(11f, kind = FontKind.MONO).copy(color = tokens.accent.color),
                 modifier = Modifier.testTag("proxy-endpoint-url"),
             )
-            BasicText(
-                envSnippetWith(state.authKey),
-                style = ppmText(11f, kind = FontKind.MONO).copy(color = tokens.text2.color),
-            )
-            SettingsButton(
-                label = "Copy Env Snippet",
-                modifier = Modifier.testTag("proxy-copy-env"),
-                onClick = { copyWithKey("Proxy Env Snippet", ::envSnippetWith) },
-            )
+            // As on web: without a working key there is nothing to put in an environment.
+            if (state.enabled && state.authKey.isNotBlank()) {
+                BasicText(
+                    envSnippetWith(state.authKey),
+                    style = ppmText(11f, kind = FontKind.MONO).copy(color = tokens.text2.color),
+                )
+                SettingsButton(
+                    label = "Copy Env Snippet",
+                    modifier = Modifier.testTag("proxy-copy-env"),
+                    onClick = { copyWithKey("Proxy Env Snippet", ::envSnippetWith) },
+                )
+            }
         }
     }
 }
