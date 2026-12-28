@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -60,14 +61,22 @@ import kotlinx.coroutines.coroutineScope
  * PPM's Remote Desktop box (`console-host-container.tsx`, `use-console-host-path.ts`): before the old
  * viewer, ask PPM whether the Console Host service runs on the machine, and pick the way in. With no
  * service (another platform, not installed, switched off, or a PPM older than the service) it is the
- * old Remote Desktop, exactly as before. With the service on, the web never quietly bypasses it, and
- * neither does the app; but both of the service's ways in need a passkey bound to a web address, which
- * this app cannot use, so the app hands the person to the browser where it can (the service's own page
- * when this device reaches it over Tailscale) and otherwise says why it cannot open.
+ * old Remote Desktop, exactly as before. With the service on, every opening starts on PPM's own
+ * viewer (the ordinary door), without probing the service. The service's ways in are used only after
+ * "Unlock admin screens", which has a way back, or when that viewer cannot work at all. Both of those
+ * ways need a passkey bound to a web address, which this app cannot use, so the app hands the person
+ * to the browser where it can (the service's own page when this device reaches it over Tailscale)
+ * and otherwise says why it cannot open.
  */
 
 /** One opening's outcome: the choice, the service's page when it answered, and whether PPM has the route at all. */
-internal data class ConsoleHostDecision(val choice: AppPathChoice, val origin: String?, val routeKnown: Boolean)
+internal data class ConsoleHostDecision(
+    val choice: AppPathChoice,
+    val origin: String?,
+    val routeKnown: Boolean,
+    /** The service is on, so PPM's own viewer may offer "Unlock admin screens". */
+    val adminAvailable: Boolean = false,
+)
 
 private val LEGACY_NO_SERVER = ConsoleHostDecision(AppPathChoice("legacy", "no-service-here", false), null, routeKnown = false)
 
@@ -78,6 +87,8 @@ private val LEGACY_NO_SERVER = ConsoleHostDecision(AppPathChoice("legacy", "no-s
 internal suspend fun decideConsoleHostPath(
     api: ApiClient,
     probe: suspend (String) -> Boolean = { probeConsoleHostPage(it, CONSOLE_HOST_DIRECT_PROBE_MS) },
+    adminDoor: Boolean = false,
+    ordinaryUnavailable: Boolean = false,
 ): ConsoleHostDecision {
     val status = try {
         ConsoleHostOverview.from(api.consoleHostStatus())
@@ -94,7 +105,8 @@ internal suspend fun decideConsoleHostPath(
     }
     // `UNKNOWN` of `useConsoleHostPath`: an unreadable status takes the old path and is counted.
     val overview = status ?: ConsoleHostOverview(supported = true, service = "error")
-    val origin = consoleHostProbeOrigin(overview)
+    // PPM's own viewer needs no page of the service's: nothing to try.
+    val origin = if (adminDoor || ordinaryUnavailable) consoleHostProbeOrigin(overview) else null
     val ready = origin?.let { probe(it) }
     val choice = chooseAppPath(
         AppPathInput(
@@ -104,9 +116,17 @@ internal suspend fun decideConsoleHostPath(
             secureServer = api.baseUrl.isHttps,
             stableHost = isStablePasskeyHost(api.baseUrl.host),
             relayEnabled = overview.relayEnabled,
+            adminDoor = adminDoor,
+            ordinaryUnavailable = ordinaryUnavailable,
+            relayCapped = overview.relayRights == "user",
         ),
     )
-    return ConsoleHostDecision(choice, origin.takeIf { ready == true }, routeKnown = true)
+    return ConsoleHostDecision(
+        choice,
+        origin.takeIf { ready == true },
+        routeKnown = true,
+        adminAvailable = overview.supported && overview.service == "on",
+    )
 }
 
 @Composable
@@ -121,17 +141,22 @@ internal fun ConsoleHostGate(
     // With no server there is nothing to ask: straight to the old path, with no flash of "Connecting…".
     var decision by remember(api) { mutableStateOf(if (api == null) LEGACY_NO_SERVER else null) }
 
-    LaunchedEffect(api, attempt) {
+    // Every opening starts on PPM's own viewer.
+    var adminDoor by remember(api) { mutableStateOf(false) }
+    var ordinaryUnavailable by remember(api) { mutableStateOf(false) }
+
+    LaunchedEffect(api, attempt, adminDoor, ordinaryUnavailable) {
         val client = api ?: return@LaunchedEffect
         decision = null
-        val decided = decideConsoleHostPath(client, probe)
+        val decided = decideConsoleHostPath(client, probe, adminDoor, ordinaryUnavailable)
         decision = decided
         if (decided.routeKnown) {
             // One report per decision; a failed report never blocks the viewer.
             coroutineScope {
                 launch {
                     runCatching {
-                        client.consoleHostPathUsed(decided.choice.path, decided.choice.reason, decided.choice.fallback)
+                        val choice = decided.choice
+                        client.consoleHostPathUsed(choice.path, choice.countedAs ?: choice.reason, choice.fallback)
                     }
                 }
             }
@@ -140,7 +165,14 @@ internal fun ConsoleHostGate(
 
     val current = decision
     if (current?.choice?.path == "legacy") {
-        legacy()
+        val doors = remember(current.adminAvailable) {
+            if (current.adminAvailable) {
+                RemoteDesktopDoors(unlockAdmin = { adminDoor = true }, viewerCannotWork = { ordinaryUnavailable = true })
+            } else {
+                RemoteDesktopDoors()
+            }
+        }
+        CompositionLocalProvider(LocalRemoteDesktopDoors provides doors, content = legacy)
         return
     }
     ConsoleHostShell(
@@ -149,6 +181,7 @@ internal fun ConsoleHostGate(
         serverUrl = api?.baseUrl?.toString(),
         onClose = onClose,
         onRetry = { attempt++ },
+        onBack = if (adminDoor) ({ adminDoor = false }) else null,
     )
 }
 
@@ -160,10 +193,11 @@ internal fun ConsoleHostShell(
     serverUrl: String?,
     onClose: () -> Unit,
     onRetry: () -> Unit,
+    onBack: (() -> Unit)? = null,
 ) {
     val uri = LocalUriHandler.current
     Column(Modifier.fillMaxSize().background(Color.Black).testTag("console-host-shell")) {
-        ConsoleHostStrip(consoleHostStripLabel(choice), onClose)
+        ConsoleHostStrip(consoleHostStripLabel(choice), onClose, onBack)
         Box(
             Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp).testTag("console-host-container"),
             contentAlignment = Alignment.Center,
@@ -212,7 +246,7 @@ internal fun ConsoleHostShell(
  * or window has its own). The web's "…" menu (files, restart) belongs to a session, which the app never runs.
  */
 @Composable
-private fun ConsoleHostStrip(label: String, onClose: () -> Unit) {
+private fun ConsoleHostStrip(label: String, onClose: () -> Unit, onBack: (() -> Unit)?) {
     val mobile = LocalPpmMobile.current
     Row(
         Modifier
@@ -224,6 +258,20 @@ private fun ConsoleHostStrip(label: String, onClose: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        if (onBack != null) {
+            // Text, because an arrow alone does not say back to what.
+            Box(
+                Modifier
+                    .height(if (mobile) 36.dp else 24.dp)
+                    .ppmClickable(shape = RoundedCornerShape(50), onClickLabel = "Back to normal view", onClick = onBack)
+                    .background(Color.White.copy(alpha = 0.1f), RoundedCornerShape(50))
+                    .padding(horizontal = 10.dp)
+                    .testTag("console-host-back"),
+                contentAlignment = Alignment.Center,
+            ) {
+                BasicText("← Back to normal view", style = ppmText(11.5f).copy(color = Color.White), maxLines = 1)
+            }
+        }
         BasicText(
             label,
             Modifier.weight(1f),

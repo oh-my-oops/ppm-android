@@ -501,10 +501,12 @@ class Phase11bUiTest {
             },
         )
         var requestedMode: String? = null
+        var unlocks = 0
 
         composeRule.setContent {
             androidx.compose.runtime.CompositionLocalProvider(
                 androidx.compose.ui.platform.LocalConfiguration provides configuration,
+                LocalRemoteDesktopDoors provides RemoteDesktopDoors(unlockAdmin = { unlocks++ }),
             ) {
                 PpmThemeProvider(theme = BuiltInThemes.auroraDark, mobile = false) {
                     Column {
@@ -574,6 +576,11 @@ class Phase11bUiTest {
         composeRule.onNodeWithTag("remote-desktop-mobile-resolution-error").assertIsDisplayed()
         composeRule.onNodeWithText("The host refused the mode.").assertIsDisplayed()
         composeRule.onNodeWithText("Start recording (no audio)").assertIsDisplayed()
+
+        // The admin door's way in, on the toolbar and in the phone's panel
+        composeRule.onNodeWithTag("remote-desktop-unlock-admin-toolbar").performClick()
+        composeRule.onNodeWithTag("remote-desktop-unlock-admin").performClick()
+        composeRule.runOnIdle { assertEquals(2, unlocks) }
 
         // Tablet toolbar settings menu shows Fit local 1280×800 (`remote-desktop-toolbar.tsx:285`: no spaces around ×, no parentheses)
         composeRule.onNodeWithTag("remote-desktop-settings-trigger").performClick()

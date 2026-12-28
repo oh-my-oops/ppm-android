@@ -3,7 +3,13 @@ package dev.ohmyoops.ppm.app.ui.remotedesktop
 import android.app.Application
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import dev.ohmyoops.ppm.state.remotedesktop.InputBlocked
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.hasTestTag
@@ -103,6 +109,32 @@ class ConsoleHostUiTest {
         return Triple(body["path"].string, body["reason"].string, body["fallback"].bool)
     }
 
+    @Composable
+    private fun OldViewer() {
+        val doors = LocalRemoteDesktopDoors.current
+        Column {
+            BasicText("old viewer")
+            doors.unlockAdmin?.let { BasicText("unlock", Modifier.clickable(onClick = it).testTag("test-unlock")) }
+            doors.viewerCannotWork?.let { BasicText("cannot", Modifier.clickable(onClick = it).testTag("test-cannot-work")) }
+        }
+    }
+
+    private fun click(tag: String) {
+        waitForTag(tag)
+        composeRule.onNodeWithTag(tag, useUnmergedTree = true).performClick()
+    }
+
+    private fun reports(n: Int): List<Triple<String?, String?, Boolean?>> {
+        composeRule.waitUntil(5_000) { count("POST /api/console-host/path-used") >= n }
+        composeRule.waitForIdle()
+        return requests.filter { it.first == "POST /api/console-host/path-used" }.map {
+            val body = WireJson.parse(it.second)
+            Triple(body["path"].string, body["reason"].string, body["fallback"].bool)
+        }
+    }
+
+    private val ordinary = Triple<String?, String?, Boolean?>("legacy", "ordinary", false)
+
     private val on = """{"supported":true,"service":"on","relayEnabled":true,"directOrigin":"https://hien-pc.t.ts.net:8444",
         "directListening":true,"paths":{"counts":{},"fallbacks":0}}"""
 
@@ -165,10 +197,14 @@ class ConsoleHostUiTest {
                 override fun openUri(uri: String) { opened += uri }
             }) {
                 PpmThemeProvider(theme = BuiltInThemes.auroraDark, mobile = mobile) {
-                    ConsoleHostGate(model = model, onClose = { closed++ }, probe = { tried += it; true }) { BasicText("old viewer") }
+                    ConsoleHostGate(model = model, onClose = { closed++ }, probe = { tried += it; true }) { OldViewer() }
                 }
             }
         }
+        waitForText("old viewer")
+        assertEquals(listOf(ordinary), reports(1))
+        assertEquals("PPM's own viewer opens with no probe", emptyList<String>(), tried)
+        click("test-unlock")
         waitForTag("console-host-open-window")
         assertEquals(listOf("https://hien-pc.t.ts.net:8444"), tried)
         composeRule.onNodeWithText(CONSOLE_HOST_BROWSER_TEXT, useUnmergedTree = true).assertExists()
@@ -176,7 +212,7 @@ class ConsoleHostUiTest {
         assertEquals(0, composeRule.onAllNodes(hasText("old viewer")).fetchSemanticsNodes().size)
         composeRule.onNodeWithTag("console-host-open-window", useUnmergedTree = true).performClick()
         assertEquals(listOf("https://hien-pc.t.ts.net:8444"), opened)
-        assertEquals(Triple("direct-window", "tailscale-browser", false), pathUsed())
+        assertEquals(listOf(ordinary, Triple("direct-window", "tailscale-browser", false)), reports(2))
 
         // The phone's strip holds the only way to close the box; a tablet's tab or window has its own.
         if (mobile) {
@@ -199,24 +235,104 @@ class ConsoleHostUiTest {
         val model = model()
         composeRule.setContent {
             PpmThemeProvider(theme = BuiltInThemes.auroraDark, mobile = mobile) {
-                ConsoleHostGate(model = model, onClose = {}, probe = { false }) { BasicText("old viewer") }
+                ConsoleHostGate(model = model, onClose = {}, probe = { false }) { OldViewer() }
             }
         }
+        click("test-unlock")
         waitForTag("console-host-blocked")
         composeRule.onNodeWithText(consoleHostBlockedText("relay-off"), useUnmergedTree = true).assertExists()
-        // Never the old path while the service runs.
+        // The admin door never quietly falls back to the old path.
         assertEquals(0, composeRule.onAllNodes(hasText("old viewer")).fetchSemanticsNodes().size)
-        assertEquals(Triple("blocked", "relay-off", false), pathUsed())
+        assertEquals(Triple("blocked", "relay-off", false), reports(2).last())
         assertEquals(0, tagCount("console-host-open-ppm"))
-        composeRule.onNodeWithTag("console-host-retry", useUnmergedTree = true).performClick()
-        composeRule.waitUntil(5_000) { count("GET /api/console-host/status") == 2 }
-        composeRule.waitUntil(5_000) { count("POST /api/console-host/path-used") == 2 }
+        click("console-host-retry")
+        composeRule.waitUntil(5_000) { count("GET /api/console-host/status") == 3 }
+        assertEquals(3, reports(3).size)
         waitForTag("console-host-blocked")
+        // And there is a way back to PPM's own viewer.
+        click("console-host-back")
+        waitForText("old viewer")
+        assertEquals(ordinary, reports(4).last())
     }
 
     @Test fun `phone - with the service on and no way in, the box says why and tries again`() = serviceOnNoWayIn(true)
 
     @Test fun `tablet - with the service on and no way in, the box says why and tries again`() = serviceOnNoWayIn(false)
+
+    @Test
+    fun `with the service off PPM's viewer offers no unlock`() {
+        serveStatus("""{"supported":true,"service":"off","paths":{"counts":{},"fallbacks":0}}""")
+        val model = model()
+        composeRule.setContent {
+            PpmThemeProvider(theme = BuiltInThemes.auroraDark, mobile = true) {
+                ConsoleHostGate(model = model, onClose = {}, probe = { error("no page to try") }) { OldViewer() }
+            }
+        }
+        waitForText("old viewer")
+        assertEquals(listOf(Triple("legacy", "switched-off", true)), reports(1))
+        assertEquals(0, tagCount("test-unlock"))
+        assertEquals(0, tagCount("test-cannot-work"))
+    }
+
+    @Test
+    fun `a viewer that cannot work hands over to the service's paths, with no way back to it`() {
+        serveStatus(on)
+        val model = model()
+        composeRule.setContent {
+            PpmThemeProvider(theme = BuiltInThemes.auroraDark, mobile = false) {
+                ConsoleHostGate(model = model, onClose = {}, probe = { true }) { OldViewer() }
+            }
+        }
+        click("test-cannot-work")
+        waitForTag("console-host-open-window")
+        assertEquals(Triple("direct-window", "ordinary-unavailable", false), reports(2).last())
+        assertEquals(0, tagCount("console-host-back"))
+    }
+
+    @Test
+    fun `through PPM with user rights only, the admin door asks for Tailscale`() {
+        serveStatus(on.replace("\"relayEnabled\":true", "\"relayEnabled\":true,\"relayRights\":\"user\""))
+        val model = model()
+        composeRule.setContent {
+            PpmThemeProvider(theme = BuiltInThemes.auroraDark, mobile = true) {
+                ConsoleHostGate(model = model, onClose = {}, probe = { false }) { OldViewer() }
+            }
+        }
+        click("test-unlock")
+        waitForTag("console-host-blocked")
+        composeRule.onNodeWithText(consoleHostBlockedText("tailscale-only"), useUnmergedTree = true).assertExists()
+        assertEquals(Triple("blocked", "tailscale-only", false), reports(2).last())
+    }
+
+    @Test
+    fun `the real screen hands over when the host cannot show its screen`() {
+        serveStatus(on)
+        val model = model()
+        model.setRemoteDesktopWarningDismissedPref(true)
+        composeRule.setContent {
+            PpmThemeProvider(theme = BuiltInThemes.auroraDark, mobile = true) {
+                RemoteDesktopAppBody(model = model)
+            }
+        }
+        // The capabilities read fails here, which is one of the two ways the viewer cannot work.
+        waitForTag("console-host-shell")
+    }
+
+    @Test
+    fun `the input-blocked bar offers Unlock only where the box does`() {
+        var unlocked = 0
+        composeRule.setContent {
+            PpmThemeProvider(theme = BuiltInThemes.auroraDark, mobile = true) {
+                Column {
+                    CompositionLocalProvider(LocalRemoteDesktopDoors provides RemoteDesktopDoors(unlockAdmin = { unlocked++ })) {
+                        RemoteDesktopInputBlockedBar(InputBlocked(app = "regedit.exe"))
+                    }
+                }
+            }
+        }
+        click("remote-desktop-input-blocked-unlock")
+        assertEquals(1, unlocked)
+    }
 
     @Test
     fun `a relay that would work in a browser offers PPM's address there`() {

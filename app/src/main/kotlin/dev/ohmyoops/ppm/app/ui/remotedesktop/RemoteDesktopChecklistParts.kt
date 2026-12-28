@@ -291,7 +291,12 @@ internal fun RemoteDesktopInputBlockedBar(blocked: InputBlocked?, modifier: Modi
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         PpmIcon(ProductIcon.ShieldAlert, 16.dp, AMBER_300)
-        BasicText(inputBlockedText(blocked.app), Modifier.weight(1f, fill = false), style = ppmText(12f, lineHeight = 16f).copy(color = AMBER_50))
+        Column(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            BasicText(inputBlockedText(blocked.app), style = ppmText(12f, lineHeight = 16f).copy(color = AMBER_50))
+            LocalRemoteDesktopDoors.current.unlockAdmin?.let { unlock ->
+                UnlockAdminButton(unlock, "remote-desktop-input-blocked-unlock")
+            }
+        }
         Box(
             Modifier
                 .size(if (mobile) 22.dp else 24.dp)

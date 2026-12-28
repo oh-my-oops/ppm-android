@@ -1281,3 +1281,12 @@ fun buildOpusHeadCsd(channels: Int = 2, sampleRate: Int = 48_000, preSkipSamples
 /** Builds an 8-byte native-endian nanosecond buffer for `csd-1` (pre-skip) and `csd-2` (seek pre-roll). */
 fun buildOpusNanosecondsCsd(nanoseconds: Long = 80_000_000L): ByteArray =
     ByteBuffer.allocate(8).order(ByteOrder.nativeOrder()).putLong(nanoseconds).array()
+
+/** Web `ordinaryViewerCannotWork`: PPM's viewer cannot work here and the checklist has nothing to press. */
+fun ordinaryViewerCannotWork(caps: RemoteDesktopCapabilities?, failed: Boolean): Boolean = when {
+    failed -> true
+    caps == null -> false
+    !caps.platformSupported -> true
+    caps.videoReady -> false
+    else -> caps.requirements.filter { !it.ok && it.gates == "video" }.all { it.actions.isEmpty() }
+}

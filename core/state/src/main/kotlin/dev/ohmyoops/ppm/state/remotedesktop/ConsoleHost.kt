@@ -77,6 +77,8 @@ data class ConsoleHostOverview(
     val uiVersion: String? = null,
     val protocolVersion: Int? = null,
     val relayEnabled: Boolean? = null,
+    /** "user" means a relayed session holds this account's own rights only. */
+    val relayRights: String? = null,
     val directOrigin: String? = null,
     val directListening: Boolean? = null,
     val mode: String? = null,
@@ -110,6 +112,7 @@ data class ConsoleHostOverview(
                 uiVersion = json["uiVersion"].string?.takeIf { it.isNotEmpty() },
                 protocolVersion = json["protocolVersion"].int,
                 relayEnabled = json["relayEnabled"].bool,
+                relayRights = json["relayRights"].string,
                 directOrigin = json["directOrigin"].string?.takeIf { it.isNotEmpty() },
                 directListening = json["directListening"].bool,
                 mode = json["mode"].string?.takeIf { it == "test" || it == "real" },
@@ -219,6 +222,11 @@ data class AppPathInput(
     val secureServer: Boolean,
     val stableHost: Boolean,
     val relayEnabled: Boolean?,
+    /** Every open starts on PPM's own viewer; true once "Unlock admin screens" was pressed. */
+    val adminDoor: Boolean = false,
+    /** PPM's own viewer cannot work on this machine, so the service's paths take over. */
+    val ordinaryUnavailable: Boolean = false,
+    val relayCapped: Boolean = false,
 )
 
 /**
@@ -226,7 +234,7 @@ data class AppPathInput(
  * answered, and opens in the browser because the app cannot use its passkeys) and `relay-needs-browser`
  * (the relay would work in a browser on this PPM address, but not inside the app).
  */
-data class AppPathChoice(val path: String, val reason: String, val fallback: Boolean)
+data class AppPathChoice(val path: String, val reason: String, val fallback: Boolean, val countedAs: String? = null)
 
 fun chooseAppPath(i: AppPathInput): AppPathChoice {
     if (!i.supported) return AppPathChoice("legacy", "no-service-here", false)
@@ -238,7 +246,15 @@ fun chooseAppPath(i: AppPathInput): AppPathChoice {
         // person in, and the counter shows it happened.
         else -> return AppPathChoice("legacy", "status-unknown", true)
     }
+    if (!i.adminDoor && !i.ordinaryUnavailable) return AppPathChoice("legacy", "ordinary", false)
+    val service = servicePath(i)
+    return if (i.adminDoor) service else service.copy(countedAs = "ordinary-unavailable")
+}
+
+/** The ways the service itself offers, once it is on. */
+private fun servicePath(i: AppPathInput): AppPathChoice {
     if (i.directReady == true) return AppPathChoice("direct-window", "tailscale-browser", false)
+    if (i.adminDoor && i.relayCapped) return AppPathChoice("blocked", "tailscale-only", false)
     if (i.relayEnabled == false) return AppPathChoice("blocked", "relay-off", false)
     if (!i.secureServer) return AppPathChoice("blocked", "insecure-page", false)
     if (!i.stableHost) return AppPathChoice("blocked", "temporary-address", false)
@@ -281,6 +297,9 @@ fun consoleHostBlockedText(reason: String): String = when (reason) {
     "relay-needs-browser" ->
         "This device cannot reach the service over Tailscale, and this app cannot use a passkey for PPM's address. " +
             "Open PPM in your browser to use Remote Desktop through PPM, or use a device on your tailnet."
+    "tailscale-only" ->
+        "Admin screens open only from a device on your Tailscale: the sign-in and lock screens, administrator prompts " +
+            "and Ctrl+Alt+Del. Through PPM this machine acts with your own account's rights only."
     else -> "Remote Desktop cannot open from here."
 }
 

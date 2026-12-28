@@ -1,5 +1,7 @@
 package dev.ohmyoops.ppm.app.ui.remotedesktop
 
+import androidx.compose.ui.semantics.contentDescription
+import dev.ohmyoops.ppm.state.remotedesktop.ordinaryViewerCannotWork
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ContentValues
@@ -479,6 +481,13 @@ fun RemoteDesktopReadinessGate(
         } catch (_: Exception) {
             if (caps == null) failed = true
         }
+    }
+
+    // PPM's own viewer cannot show a picture here: the service's ways in take over, when it is on.
+    val doors = LocalRemoteDesktopDoors.current
+    val cannotWork = ordinaryViewerCannotWork(caps, failed)
+    LaunchedEffect(cannotWork, accepted) {
+        if (cannotWork && !accepted) doors.viewerCannotWork?.invoke()
     }
 
     LaunchedEffect(model.api, accepted, ready) {
@@ -2189,6 +2198,16 @@ internal fun RemoteDesktopTabletToolbar(
             }
         }
 
+        LocalRemoteDesktopDoors.current.unlockAdmin?.let { unlock ->
+            ToolbarIconButton(
+                icon = ProductIcon.ShieldCheck,
+                active = false,
+                onClick = unlock,
+                tag = "remote-desktop-unlock-admin-toolbar",
+                description = "Unlock admin screens",
+            )
+        }
+
         Box {
             ToolbarIconButton(
                 icon = ProductIcon.SlidersHorizontal,
@@ -2459,6 +2478,7 @@ private fun ToolbarIconButton(
     active: Boolean,
     onClick: () -> Unit,
     tag: String,
+    description: String? = null,
 ) {
     val shape = RoundedCornerShape(4.dp)
     Box(
@@ -2467,6 +2487,7 @@ private fun ToolbarIconButton(
             .clip(shape)
             .background(Color.Black.copy(alpha = if (active) 0.75f else 0.45f))
             .ppmClickable(shape = shape, onClick = onClick)
+            .semantics { if (description != null) contentDescription = description }
             .testTag(tag),
         contentAlignment = Alignment.Center,
     ) {
@@ -3083,6 +3104,10 @@ internal fun RemoteDesktopMobileSettingsPanel(
             .testTag("remote-desktop-mobile-settings"),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
+        // The web also offers this on a secure-screen card and a Ctrl+Alt+Del key; the app has neither.
+        LocalRemoteDesktopDoors.current.unlockAdmin?.let { unlock ->
+            UnlockAdminButton(unlock, "remote-desktop-unlock-admin", Modifier.fillMaxWidth())
+        }
         MobileSettingSwitchRow(
             label = "Quality monitor",
             checked = statsVisible,

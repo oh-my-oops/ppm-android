@@ -106,7 +106,44 @@ class ConsoleHostTest {
         secure: Boolean = true,
         stable: Boolean = true,
         relay: Boolean? = true,
-    ) = AppPathInput(supported, service, ready, secure, stable, relay)
+        admin: Boolean = true,
+        unavailable: Boolean = false,
+        capped: Boolean = false,
+    ) = AppPathInput(supported, service, ready, secure, stable, relay, admin, unavailable, capped)
+
+    @Test
+    fun `the ordinary door is PPM's own viewer unless it cannot work`() {
+        assertEquals(AppPathChoice("legacy", "ordinary", false), chooseAppPath(input(admin = false, ready = true)))
+        // It cannot work: the service's paths take over, counted as that.
+        assertEquals(
+            AppPathChoice("direct-window", "tailscale-browser", false, "ordinary-unavailable"),
+            chooseAppPath(input(admin = false, unavailable = true, ready = true)),
+        )
+        // A cap on relayed sessions is about admin screens only.
+        assertEquals(
+            AppPathChoice("blocked", "relay-needs-browser", false, "ordinary-unavailable"),
+            chooseAppPath(input(admin = false, unavailable = true, ready = false, capped = true)),
+        )
+        assertEquals(AppPathChoice("blocked", "tailscale-only", false), chooseAppPath(input(ready = false, capped = true)))
+        assertEquals(AppPathChoice("direct-window", "tailscale-browser", false), chooseAppPath(input(ready = true, capped = true)))
+        // No service: no door, whatever was asked.
+        assertEquals(AppPathChoice("legacy", "switched-off", true), chooseAppPath(input(service = "off", admin = false, unavailable = true)))
+        assertTrue(consoleHostBlockedText("tailscale-only").startsWith("Admin screens open only from a device on your Tailscale"))
+    }
+
+    @Test
+    fun `the viewer cannot work when the screen cannot be shown and nothing can be pressed`() {
+        fun need(gates: String, actions: List<RequirementAction> = emptyList(), ok: Boolean = false) =
+            RemoteDesktopRequirement(id = "r", ok = ok, gates = gates, title = "t", detail = "d", actions = actions)
+        fun caps(vararg needs: RemoteDesktopRequirement, video: Boolean = false, platform: Boolean = true) =
+            RemoteDesktopCapabilities(platform = "windows", platformSupported = platform, requirements = needs.toList(), videoReady = video, inputReady = false)
+        assertTrue(ordinaryViewerCannotWork(null, failed = true))
+        assertFalse(ordinaryViewerCannotWork(null, failed = false))
+        assertTrue(ordinaryViewerCannotWork(caps(video = true, platform = false), failed = false))
+        assertFalse(ordinaryViewerCannotWork(caps(need("input"), video = true), failed = false))
+        assertTrue(ordinaryViewerCannotWork(caps(need("video"), need("input")), failed = false))
+        assertFalse(ordinaryViewerCannotWork(caps(need("video", listOf(RequirementAction.Install("Install")))), failed = false))
+    }
 
     @Test
     fun `the way in, case by case`() {
