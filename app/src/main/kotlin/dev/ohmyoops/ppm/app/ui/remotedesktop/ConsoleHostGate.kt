@@ -180,7 +180,8 @@ internal fun ConsoleHostGate(
         origin = current?.origin,
         serverUrl = api?.baseUrl?.toString(),
         onClose = onClose,
-        onRetry = { attempt++ },
+        // A viewer that failed once gets another try: one bad read must not keep it closed.
+        onRetry = { ordinaryUnavailable = false; attempt++ },
         onBack = if (adminDoor) ({ adminDoor = false }) else null,
     )
 }

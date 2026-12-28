@@ -83,7 +83,7 @@ private fun outlineRows(model: OrgTreeModel, expanded: Set<String>, allChats: Se
         }
         if (all) split.older.forEach { rows += OutlineRow.Chat(it, node, below) }
         if (olderCount > 0) {
-            val text = if (all) "${split.total} chat(s) in all · ${split.notListed} not listed here"
+            val text = if (all) "${split.total} chat${if (split.total == 1) "" else "s"} in all · ${split.notListed} not listed here"
             else "+$olderCount older chat" + if (olderCount == 1) "" else "s"
             val button = if (split.older.isEmpty()) null else if (all) "Hide older" else "Show all"
             rows += OutlineRow.Older(node.id, text, button, below)

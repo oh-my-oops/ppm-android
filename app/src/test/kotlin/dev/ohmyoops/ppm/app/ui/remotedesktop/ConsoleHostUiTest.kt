@@ -290,6 +290,21 @@ class ConsoleHostUiTest {
     }
 
     @Test
+    fun `Try again after a failed viewer goes back to PPM's own viewer`() {
+        serveStatus(on.replace("\"relayEnabled\":true", "\"relayEnabled\":false"))
+        val model = model()
+        composeRule.setContent {
+            PpmThemeProvider(theme = BuiltInThemes.auroraDark, mobile = true) {
+                ConsoleHostGate(model = model, onClose = {}, probe = { false }) { OldViewer() }
+            }
+        }
+        click("test-cannot-work")
+        waitForTag("console-host-blocked")
+        click("console-host-retry")
+        waitForText("old viewer")
+    }
+
+    @Test
     fun `through PPM with user rights only, the admin door asks for Tailscale`() {
         serveStatus(on.replace("\"relayEnabled\":true", "\"relayEnabled\":true,\"relayRights\":\"user\""))
         val model = model()
