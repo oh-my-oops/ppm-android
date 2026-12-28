@@ -88,4 +88,17 @@ class AssistantCardFieldsTest {
         assertEquals(emptyList<CardUserSaid>(), plain.payload.userSaid)
         assertEquals(emptyList<CardReplyRequest>(), plain.replyRequests)
     }
+
+    @Test
+    fun `the reply a card answers and where a report went`() {
+        fun payload(json: String) = AssistantCard.from(
+            WireJson.parse("""{"id":"a","kind":"done","title":"t","body":"","status":"open","createdAt":1,"updatedAt":1,"payload":$json}"""),
+        )!!.payload
+        val p = payload("""{"replyTo":{"cardId":"old","replyId":"r1","title":"Before"},"handedTo":{"state":"not_handed","reason":"no manager","project":"web","kind":"manager"}}""")
+        assertEquals(CardReplyTo("old", "r1", "Before"), p.replyTo)
+        assertEquals(CardHandedTo("not_handed", "no manager", "web", "manager"), p.handedTo)
+        val odd = payload("""{"replyTo":{"replyId":"r1"},"handedTo":"later"}""")
+        assertNull(odd.replyTo)
+        assertNull(odd.handedTo)
+    }
 }

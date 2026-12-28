@@ -333,6 +333,9 @@ data class CardPayload(
     val overnight: CardOvernight? = null,
     /** On a report about a task: what the user last said about it, newest first. */
     val userSaid: List<CardUserSaid> = emptyList(),
+    /** The reply on an older card that this card answers. */
+    val replyTo: CardReplyTo? = null,
+    val handedTo: CardHandedTo? = null,
 ) {
     /** OK is the press that cannot be undone; with options, the choice carries the mark instead. */
     val okIrreversible: Boolean get() = irreversible && options.isEmpty()
@@ -447,6 +450,8 @@ data class CardPayload(
                 daily = DailyLessonsData.from(json["daily"]),
                 learningWaiting = json["learning"]["waiting"].int ?: 0,
                 overnight = CardOvernight.from(json["overnight"]),
+                replyTo = json["replyTo"]["cardId"].string?.let { CardReplyTo(it, json["replyTo"]["replyId"].string.orEmpty(), json["replyTo"]["title"].string) },
+                handedTo = json["handedTo"]["state"].string?.let { CardHandedTo(it, json["handedTo"]["reason"].string, json["handedTo"]["project"].string, json["handedTo"]["kind"].string) },
                 userSaid = json["userSaid"].array.orEmpty().mapNotNull { CardUserSaid(it["at"].long ?: 0, it["text"].string ?: return@mapNotNull null) },
             )
         }
@@ -461,6 +466,11 @@ data class CardSnooze(val until: Long, val at: Long?, val by: String?, val chann
 
 /** One thing the user said about a card's task. */
 data class CardUserSaid(val at: Long, val text: String)
+
+data class CardReplyTo(val cardId: String, val replyId: String, val title: String?)
+
+/** Where a report went: `handed` to a [kind] ("manager"/"assistant"), or `not_handed` for [reason]. */
+data class CardHandedTo(val state: String, val reason: String?, val project: String?, val kind: String?)
 
 /** A reply sent on a card whose result is still tracked; `state`: pending, blocked, result or closed. */
 data class CardReplyRequest(
