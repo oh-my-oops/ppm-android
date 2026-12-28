@@ -89,15 +89,21 @@ suspend fun ApiClient.answerAssistantQuestions(id: String, answersById: Map<Stri
         )["card"],
     )
 
-suspend fun ApiClient.dismissAssistantCard(id: String): AssistantCard? = AssistantCard.from(call("POST", "${cardPath(id)}/dismiss")["card"])
+suspend fun ApiClient.dismissAssistantCard(id: String, rev: Long = 0): AssistantCard? =
+    AssistantCard.from(call("POST", "${cardPath(id)}/dismiss", body = buildJsonObject { put("rev", rev) })["card"])
 
-/** OK on a needs-decision card, for the exact draft it showed (its hash), or none. */
-suspend fun ApiClient.okAssistantCard(id: String, draftSha256: String?): CardPress = CardPress.from(
+/**
+ * OK on a needs-decision card, for the exact draft it showed (its hash), or none. [rev] is the version
+ * of the card on screen; [confirmed] only answers the server's question about what cannot be undone.
+ */
+suspend fun ApiClient.okAssistantCard(id: String, draftSha256: String?, rev: Long = 0, confirmed: Boolean = false): CardPress = CardPress.from(
     call(
         "POST",
         "${cardPath(id)}/ok",
         body = buildJsonObject {
             put("draftSha256", draftSha256?.let(::JsonPrimitive) ?: JsonNull)
+            put("rev", rev)
+            if (confirmed) put("confirmed", true)
             put("deviceId", ChatClientId.value)
             // The app's id: a manager's `open_for_user` opens on the device its card was answered from.
             put(ChatClientId.PARAM, ChatClientId.value)
@@ -105,13 +111,15 @@ suspend fun ApiClient.okAssistantCard(id: String, draftSha256: String?): CardPre
     ),
 )
 
-/** A press on one of a card's choices, named by its id. */
-suspend fun ApiClient.chooseAssistantCardOption(id: String, optionId: String): CardPress = CardPress.from(
+/** A press on one of a card's choices, named by its id; [rev] and [confirmed] as for OK. */
+suspend fun ApiClient.chooseAssistantCardOption(id: String, optionId: String, rev: Long = 0, confirmed: Boolean = false): CardPress = CardPress.from(
     call(
         "POST",
         "${cardPath(id)}/choose",
         body = buildJsonObject {
             put("optionId", optionId)
+            put("rev", rev)
+            if (confirmed) put("confirmed", true)
             put("deviceId", ChatClientId.value)
             // The app's id: a manager's `open_for_user` opens on the device its card was answered from.
             put(ChatClientId.PARAM, ChatClientId.value)
@@ -170,10 +178,11 @@ suspend fun ApiClient.replyToAssistantCard(
 )
 
 /** A held rules change: approve or revert it, named by its hash. */
-suspend fun ApiClient.decideRulesChange(project: String, approve: Boolean, hash: String) {
+suspend fun ApiClient.decideRulesChange(project: String, approve: Boolean, hash: String, file: String = "rules") {
     call(
         "POST",
-        "$ASSISTANT/managers/${ApiClient.escape(project)}/rules/decision",
+        // [file]: which of the manager's files holds the change: `rules`, `glossary` or `child-rules`.
+        "$ASSISTANT/managers/${ApiClient.escape(project)}/$file/decision",
         body = buildJsonObject {
             put("action", if (approve) "approve" else "revert")
             put("hash", hash)

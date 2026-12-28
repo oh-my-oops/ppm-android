@@ -146,11 +146,24 @@ data class CardOpenChat(
 /** The states a round of reply and answer can be in before (or without) its answer (`CARD_FOLLOWUP_STATES`). */
 val FOLLOW_UP_STATES = setOf("waiting", "stopped", "unanswered")
 
-data class CardOption(val id: String, val label: String, val description: String? = null) {
+data class CardOption(
+    val id: String,
+    val label: String,
+    val description: String? = null,
+    /** Picking it cannot be undone: the server asks once before it sends the answer. */
+    val irreversible: Boolean = false,
+    val effectsText: String? = null,
+) {
     companion object {
         fun from(json: JsonElement?): CardOption? {
             val id = json["id"].string ?: return null
-            return CardOption(id, json["label"].string ?: id, json["description"].string)
+            return CardOption(
+                id,
+                json["label"].string ?: id,
+                json["description"].string,
+                irreversible = json["irreversible"].bool ?: false,
+                effectsText = json["effectsText"].string,
+            )
         }
     }
 }
@@ -245,6 +258,12 @@ data class CardTaskClosed(val closedAs: String?, val at: Long)
 data class CardPayload(
     val draft: CardDraft? = null,
     val options: List<CardOption> = emptyList(),
+    /** Which version of the card this is; every press names it, so an updated card refuses an old press. */
+    val rev: Long = 0,
+    /** What OK does, and whether it can be undone (a card without options). */
+    val does: String? = null,
+    val irreversible: Boolean = false,
+    val effectsText: String? = null,
     val items: List<String> = emptyList(),
     val date: String? = null,
     val projects: List<DigestProject> = emptyList(),
@@ -302,6 +321,9 @@ data class CardPayload(
     /** An Overnight card (ppm/162): its night, and on a report how the night went. */
     val overnight: CardOvernight? = null,
 ) {
+    /** OK is the press that cannot be undone; with options, the choice carries the mark instead. */
+    val okIrreversible: Boolean get() = irreversible && options.isEmpty()
+
     companion object {
         private fun strings(json: JsonElement?) = json.array.orEmpty().mapNotNull { it.string }
 
@@ -324,6 +346,10 @@ data class CardPayload(
             return CardPayload(
                 draft = draft,
                 options = json["options"].array.orEmpty().mapNotNull(CardOption::from),
+                rev = json["rev"].long ?: 0,
+                does = json["does"].string,
+                irreversible = json["irreversible"].bool ?: false,
+                effectsText = json["effectsText"].string,
                 items = strings(json["items"]),
                 date = json["date"].string,
                 projects = json["projects"].array.orEmpty().mapNotNull { p ->

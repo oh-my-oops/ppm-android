@@ -111,6 +111,31 @@ data class AssistantView(
         get() = orderWaitingCards(open.orEmpty()).filter { filter == null || it.projectName == filter }
 }
 
+/** Approve or keep a held rules change by its hash. Null when it went through, else the refusal. */
+suspend fun decideHeldRules(api: ApiClient, card: AssistantCard, approve: Boolean): String? {
+    val hash = card.payload.rulesHash ?: return "This change can only be decided in Settings."
+    // A held glossary or child rules edit is a file of the manager's project; a layer of the agent org
+    // chart is decided through the org rules; the manager's own change through its project.
+    val scope = card.payload.rulesScope
+    val file = when (scope?.kind) {
+        "glossary" -> "glossary"
+        "child_rules" -> "child-rules"
+        else -> null
+    }
+    val layer = scope?.takeIf { file == null }
+    val project = card.projectName
+    if (layer == null && project == null) return "This card names no project."
+    return try {
+        if (layer != null) api.decideOrgRulesLayer(OrgRuleScope(layer.kind, layer.id), approve, hash)
+        else api.decideRulesChange(project!!, approve, hash, file ?: "rules")
+        null
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        e.message ?: e.toString()
+    }
+}
+
 /**
  * The PPM Assistant's state on this device: cards (`assistant-cards-store.ts`), the waiting list
  * and counts (`assistant-open-cards-store.ts`, `assistant-waiting-store.ts`), manager chats, the
@@ -290,25 +315,9 @@ class AssistantStore(
     suspend fun answerQuestions(card: AssistantCard, answers: Map<String, List<String>>): String? =
         act { api.answerAssistantQuestions(card.id, answers) }
 
-    suspend fun dismiss(card: AssistantCard): String? = act { api.dismissAssistantCard(card.id) }
+    suspend fun dismiss(card: AssistantCard): String? = act { api.dismissAssistantCard(card.id, card.payload.rev) }
 
-    suspend fun decideRules(card: AssistantCard, approve: Boolean): String? {
-        val hash = card.payload.rulesHash ?: return "This change can only be decided in Settings."
-        // A layer of the agent org chart other than a managed project's is decided through the org rules;
-        // the manager's own change through its project.
-        val scope = card.payload.rulesScope
-        val project = card.projectName
-        if (scope == null && project == null) return "This card names no project."
-        return try {
-            if (scope != null) api.decideOrgRulesLayer(OrgRuleScope(scope.kind, scope.id), approve, hash)
-            else api.decideRulesChange(project!!, approve, hash)
-            null
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            e.message ?: e.toString()
-        }
-    }
+    suspend fun decideRules(card: AssistantCard, approve: Boolean): String? = decideHeldRules(api, card, approve)
 
     private suspend fun act(call: suspend () -> AssistantCard?): String? = try {
         call()?.let(::take)
@@ -321,16 +330,25 @@ class AssistantStore(
         refusal.question ?: if (refusal.error == "already_answered") ALREADY_ANSWERED_ELSEWHERE else refusal.error
     }
 
-    /** OK on a decision card, bound to the draft it shows. */
-    suspend fun ok(card: AssistantCard): String? = act { api.okAssistantCard(card.id, card.payload.draft?.sha256).card }
+    /**
+     * OK on a decision card, bound to the draft and version it shows. An OK that cannot be undone answers
+     * with the server's question; only the yes to it passes [confirmed].
+     */
+    suspend fun ok(card: AssistantCard, confirmed: Boolean = false): SendOutcome = press(card, DecisionAnswer.Ok(card.payload.draft?.sha256), confirmed)
 
-    /** One of a decision card's choices. */
-    suspend fun choose(card: AssistantCard, optionId: String): String? = act { api.chooseAssistantCardOption(card.id, optionId).card }
+    /** One of a decision card's choices; [confirmed] as for [ok]. */
+    suspend fun choose(card: AssistantCard, optionId: String, confirmed: Boolean = false): SendOutcome =
+        press(card, DecisionAnswer.Choose(optionId), confirmed)
+
+    private suspend fun press(card: AssistantCard, answer: DecisionAnswer, confirmed: Boolean): SendOutcome =
+        sendDecision(card, answer, sendApi, confirmAge = confirmed).also { it.card?.let(::take) }
 
     /** The routes a decision's send goes through. */
     val sendApi: DecisionSendApi = object : DecisionSendApi {
-        override suspend fun ok(cardId: String, draftSha256: String?) = api.okAssistantCard(cardId, draftSha256).card
-        override suspend fun choose(cardId: String, optionId: String) = api.chooseAssistantCardOption(cardId, optionId).card
+        override suspend fun ok(cardId: String, draftSha256: String?, rev: Long, confirmed: Boolean) =
+            api.okAssistantCard(cardId, draftSha256, rev, confirmed).card
+        override suspend fun choose(cardId: String, optionId: String, rev: Long, confirmed: Boolean) =
+            api.chooseAssistantCardOption(cardId, optionId, rev, confirmed).card
         override suspend fun reply(cardId: String, text: String, confirmAge: Boolean, images: List<InlineImage>) =
             api.replyToAssistantCard(cardId, text, images = images, confirmAge = confirmAge).card
 
@@ -411,7 +429,7 @@ class AssistantStore(
         val next = if (waiting.isEmpty() && d.sending.isEmpty()) {
             DecisionSetState()
         } else {
-            d.copy(picks = d.picks - departed - outdated.toSet(), notices = notices, confirms = d.confirms - departed, order = order)
+            d.copy(picks = d.picks - departed - outdated.toSet(), notices = notices, confirms = d.confirms - departed - outdated.toSet(), order = order)
         }
         if (next != d) _view.update { it.copy(decisions = next) }
     }
@@ -429,6 +447,9 @@ class AssistantStore(
         else d.copy(picks = d.picks + (card.id to DecisionPick(answer, cardVersion(card))), notices = d.notices - card.id, confirms = d.confirms - card.id)
     }
 
+    /** "Cancel" under a card's question: nothing was sent, and the pick stays. */
+    fun cancelConfirm(card: AssistantCard) = updateDecisions { it.copy(confirms = it.confirms - card.id) }
+
     private fun updateDecisions(change: (DecisionSetState) -> DecisionSetState) = _view.update { it.copy(decisions = change(it.decisions)) }
 
     /**
@@ -436,7 +457,7 @@ class AssistantStore(
      * waiting opens. Null when it went, else why not.
      */
     suspend fun dismissDecision(card: AssistantCard): String? = try {
-        val now = api.dismissAssistantCard(card.id)
+        val now = api.dismissAssistantCard(card.id, card.payload.rev)
         forgetCard(card.id)
         now?.let(::take)
         null

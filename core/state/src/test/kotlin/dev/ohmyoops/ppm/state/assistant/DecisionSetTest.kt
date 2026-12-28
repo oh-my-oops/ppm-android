@@ -118,13 +118,13 @@ class DecisionSetTest {
 
     private class FakeApi(val failWith: (String) -> Exception? = { null }) : DecisionSendApi {
         val calls = mutableListOf<String>()
-        override suspend fun ok(cardId: String, draftSha256: String?): AssistantCard? {
+        override suspend fun ok(cardId: String, draftSha256: String?, rev: Long, confirmed: Boolean): AssistantCard? {
             calls += "ok:$cardId:$draftSha256"
             failWith(cardId)?.let { throw it }
             return card(cardId, status = "answered")
         }
 
-        override suspend fun choose(cardId: String, optionId: String): AssistantCard? {
+        override suspend fun choose(cardId: String, optionId: String, rev: Long, confirmed: Boolean): AssistantCard? {
             calls += "choose:$cardId:$optionId"
             failWith(cardId)?.let { throw it }
             return card(cardId, status = "answered")
@@ -174,8 +174,8 @@ class DecisionSetTest {
         val held = dev.ohmyoops.ppm.protocol.HeldVoice("/u/voice-a.webm", 3.5, "rc", shown = "said")
         val spoken = object : DecisionSendApi {
             val calls = mutableListOf<String>()
-            override suspend fun ok(cardId: String, draftSha256: String?): AssistantCard? = null
-            override suspend fun choose(cardId: String, optionId: String): AssistantCard? = null
+            override suspend fun ok(cardId: String, draftSha256: String?, rev: Long, confirmed: Boolean): AssistantCard? = null
+            override suspend fun choose(cardId: String, optionId: String, rev: Long, confirmed: Boolean): AssistantCard? = null
             override suspend fun reply(cardId: String, text: String, confirmAge: Boolean, images: List<InlineImage>): AssistantCard? {
                 calls += "typed:$text"
                 return null
@@ -192,5 +192,15 @@ class DecisionSetTest {
         val typedOnly = FakeApi()
         assertTrue(sendDecision(card("a"), DecisionAnswer.Reply("said", voice = held), typedOnly) is SendOutcome.Failed)
         assertEquals(emptyList<String>(), typedOnly.calls)
+    }
+
+    @Test
+    fun `a press refused for an updated card is a change, and a new version of a card drops the pick`() = runBlocking {
+        val api = FakeApi { refusal("This card was updated after you saw it; look at it again before you answer.") }
+        assertTrue(sendDecision(card("c"), DecisionAnswer.Ok(null), api) is SendOutcome.Changed)
+        fun versionOf(json: String) = cardVersion(card("c", payload = CardPayload.from(WireJson.parse(json))))
+        val seen = versionOf("""{"options":[{"id":"a","label":"A"}]}""")
+        assertTrue(seen != versionOf("""{"rev":1,"options":[{"id":"a","label":"A"}]}"""))
+        assertTrue(seen != versionOf("""{"options":[{"id":"a","label":"A","irreversible":true}]}"""))
     }
 }

@@ -33,13 +33,25 @@ sealed interface DecisionAnswer {
 data class DecisionPick(val answer: DecisionAnswer, val version: String)
 
 /** One pressable answer on a card: one of its choices, or one OK. */
-data class DecisionTile(val key: String, val label: String, val description: String, val answer: DecisionAnswer)
+data class DecisionTile(
+    val key: String,
+    val label: String,
+    val description: String,
+    val answer: DecisionAnswer,
+    val irreversible: Boolean = false,
+    val effectsText: String? = null,
+)
 
 /** What a pick depends on, and only that: the words read, the draft and who it goes to, the choices. */
 fun cardVersion(card: AssistantCard): String {
     val draft = card.payload.draft
-    val options = card.payload.options.joinToString("\u0001") { "${it.id}\u0002${it.label}\u0002${it.description.orEmpty()}" }
-    return listOf(card.title, card.body, draft?.let { "${it.sha256}\u0002${it.to}" } ?: "-", options, card.okOffered.toString()).joinToString("\u0000")
+    val p = card.payload
+    val options = p.options.joinToString("\u0001") {
+        "${it.id}\u0002${it.label}\u0002${it.description.orEmpty()}\u0002${it.irreversible}\u0002${it.effectsText.orEmpty()}"
+    }
+    val effects = "${p.irreversible}\u0002${p.does.orEmpty()}\u0002${p.effectsText.orEmpty()}\u0002${p.rev}"
+    return listOf(card.title, card.body, draft?.let { "${it.sha256}\u0002${it.to}" } ?: "-", options, card.okOffered.toString(), effects)
+        .joinToString("\u0000")
 }
 
 /**
@@ -83,7 +95,9 @@ const val NO_MANAGER_CHAT_NOTE = "This project has no manager chat, so no answer
 fun decisionTiles(card: AssistantCard): List<DecisionTile> {
     if (!card.okOffered || !cardTakesAnswersHere(card)) return emptyList()
     val options = card.payload.options
-    if (options.isNotEmpty()) return options.map { DecisionTile("choose:${it.id}", it.label, it.description.orEmpty(), DecisionAnswer.Choose(it.id)) }
+    if (options.isNotEmpty()) return options.map {
+        DecisionTile("choose:${it.id}", it.label, it.description.orEmpty(), DecisionAnswer.Choose(it.id), it.irreversible, it.effectsText)
+    }
     val draft = card.payload.draft
     if (draft != null) {
         return listOf(
@@ -92,10 +106,13 @@ fun decisionTiles(card: AssistantCard): List<DecisionTile> {
                 "OK, send this draft",
                 "Sends the draft above to ${escapeHiddenCharacters(draft.to)}, character for character.",
                 DecisionAnswer.Ok(draft.sha256),
+                card.payload.okIrreversible,
+                card.payload.effectsText,
             ),
         )
     }
-    return listOf(DecisionTile("ok", "OK, go ahead", "Tells the manager to go ahead as the card describes.", DecisionAnswer.Ok(null)))
+    val go = "Tells the manager to go ahead as the card describes."
+    return listOf(DecisionTile("ok", "OK, go ahead", go, DecisionAnswer.Ok(null), card.payload.okIrreversible, card.payload.effectsText))
 }
 
 fun sameAnswer(a: DecisionAnswer?, b: DecisionAnswer?): Boolean = when {
@@ -215,8 +232,8 @@ data class SetFlash(val sent: Boolean, val text: String)
 
 /** The routes a send goes through; the app passes its API client, a test a fake. */
 interface DecisionSendApi {
-    suspend fun ok(cardId: String, draftSha256: String?): AssistantCard?
-    suspend fun choose(cardId: String, optionId: String): AssistantCard?
+    suspend fun ok(cardId: String, draftSha256: String?, rev: Long, confirmed: Boolean): AssistantCard?
+    suspend fun choose(cardId: String, optionId: String, rev: Long, confirmed: Boolean): AssistantCard?
     suspend fun reply(cardId: String, text: String, confirmAge: Boolean, images: List<InlineImage>): AssistantCard?
 
     /** A spoken reply: [text] is the transcript as the user left it, [voice] its recording. */
@@ -235,9 +252,13 @@ sealed interface SendOutcome {
 }
 
 const val ALREADY_ANSWERED_ELSEWHERE = "This card was already answered elsewhere."
-private val CHANGED = Regex("not the one this OK was given for|not one of this card's choices|not shown in full", RegexOption.IGNORE_CASE)
+private val CHANGED = Regex("not the one this OK was given for|not one of this card's choices|not shown in full|updated after you saw it", RegexOption.IGNORE_CASE)
 
-/** Sends one card's answer and says how it went. Never throws (but for cancellation). */
+/**
+ * Sends one card's answer and says how it went. Never throws (but for cancellation). [confirmAge]
+ * is the person's second press: it answers the server's question, about the card's age or about what
+ * cannot be undone, so a first press never carries it.
+ */
 suspend fun sendDecision(
     card: AssistantCard,
     answer: DecisionAnswer,
@@ -247,8 +268,8 @@ suspend fun sendDecision(
 ): SendOutcome = try {
     SendOutcome.Sent(
         when (answer) {
-            is DecisionAnswer.Ok -> api.ok(card.id, answer.draftSha256)
-            is DecisionAnswer.Choose -> api.choose(card.id, answer.optionId)
+            is DecisionAnswer.Ok -> api.ok(card.id, answer.draftSha256, card.payload.rev, confirmAge)
+            is DecisionAnswer.Choose -> api.choose(card.id, answer.optionId, card.payload.rev, confirmAge)
             is DecisionAnswer.Reply -> answer.voice?.let { api.replySpoken(card.id, answer.text, confirmAge, it.route()) }
                 ?: api.reply(card.id, answer.text, confirmAge, answer.images.map { it.image })
         },
@@ -265,6 +286,11 @@ suspend fun sendDecision(
             confirmStale && !confirmAge && answer is DecisionAnswer.Reply && now?.status == "open" ->
                 sendDecision(card, answer, api, confirmAge = true)
             else -> SendOutcome.Confirm(refusal.question ?: "Send anyway?", now)
+        }
+        // Never retried here: only the person may confirm what cannot be undone.
+        refusal.error == "confirm_irreversible" -> when {
+            now != null && now.status != "open" -> SendOutcome.Elsewhere(ALREADY_ANSWERED_ELSEWHERE, now)
+            else -> SendOutcome.Confirm(refusal.question ?: "This cannot be undone. Go ahead?", now)
         }
         CHANGED.containsMatchIn(refusal.error) -> SendOutcome.Changed(refusal.error, now)
         else -> SendOutcome.Failed(refusal.error, now)

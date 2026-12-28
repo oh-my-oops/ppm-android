@@ -54,9 +54,6 @@ import dev.ohmyoops.ppm.chat.CardVoiceTarget
 import dev.ohmyoops.ppm.chat.MarkdownView
 import dev.ohmyoops.ppm.chat.MirroredQuestionForm
 import dev.ohmyoops.ppm.chat.RememberApprovalControl
-import dev.ohmyoops.ppm.client.OrgRuleScope
-import dev.ohmyoops.ppm.client.decideOrgRulesLayer
-import dev.ohmyoops.ppm.client.decideRulesChange
 import dev.ohmyoops.ppm.client.designShot
 import dev.ohmyoops.ppm.design.FontKind
 import dev.ohmyoops.ppm.design.LocalPpmMobile
@@ -89,6 +86,9 @@ import dev.ohmyoops.ppm.state.assistant.isAnsweredDecision
 import dev.ohmyoops.ppm.state.assistant.NO_MANAGER_CHAT_NOTE
 import dev.ohmyoops.ppm.state.assistant.cardTakesAnswersHere
 import dev.ohmyoops.ppm.state.assistant.isOvernightCard
+import dev.ohmyoops.ppm.state.assistant.SendOutcome
+import dev.ohmyoops.ppm.state.assistant.cardVersion
+import dev.ohmyoops.ppm.state.assistant.decideHeldRules
 import dev.ohmyoops.ppm.state.overnightOutcomeLook
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -440,10 +440,27 @@ fun CardChoices(options: List<CardOption>, pressable: Boolean, chosenId: String?
                 Column(Modifier.weight(1f)) {
                     BasicText(escapeHiddenCharacters(o.label), style = ppmText(14f, FontWeight.Medium).copy(color = tokens.text.color))
                     o.description?.let { BasicText(escapeHiddenCharacters(it), style = ppmText(13f, lineHeight = 19f).copy(color = tokens.text2.color)) }
+                    if (o.irreversible) CannotBeUndone(o.effectsText)
                 }
             }
         }
     }
+}
+
+/** The mark on an answer that cannot be undone, with what it does when the card says so. */
+@Composable
+internal fun CannotBeUndone(effects: String?) {
+    Subtle("Cannot be undone: asks again.", warning = true)
+    effects?.let { Subtle(escapeHiddenCharacters(it)) }
+}
+
+/** What a lone OK does, when the card says so (`data-card-ok-does`). */
+@Composable
+private fun OkDoes(card: AssistantCard, label: String) {
+    val does = card.payload.does?.trim()?.ifEmpty { null } ?: card.payload.draft?.let { "Sends this message to ${it.to}." }
+    if (does != null) Subtle("$label: ")
+    if (card.payload.okIrreversible) CannotBeUndone(card.payload.effectsText)
+    else if (does != null) card.payload.effectsText?.let { Subtle(escapeHiddenCharacters(it)) }
 }
 
 /** A manager asking the user to decide (`DecisionCard`). */
@@ -458,13 +475,34 @@ fun DecisionCardView(model: AppModel, card: AssistantCard) {
     val open = card.status == "open"
     // An OK or a choice goes to the manager chat; with none, the server refuses it whatever okOffered says.
     val pressable = card.okOffered && cardTakesAnswersHere(card)
+    // The server's question about an answer that cannot be undone, with the option it was asked for
+    // (null for OK). Kept for this version of the card only: a changed card is pressed again.
+    var asking by remember(card.id, cardVersion(card)) { mutableStateOf<Pair<String?, String>?>(null) }
+    fun press(optionId: String?, confirmed: Boolean = false) = action.run {
+        val answers = store ?: return@run null
+        val outcome = if (optionId == null) answers.ok(card, confirmed) else answers.choose(card, optionId, confirmed)
+        asking = (outcome as? SendOutcome.Confirm)?.let { optionId to it.question }
+        when (outcome) {
+            is SendOutcome.Sent, is SendOutcome.Confirm -> null
+            is SendOutcome.Elsewhere -> outcome.message
+            is SendOutcome.Changed -> outcome.message
+            is SendOutcome.Failed -> outcome.message
+        }
+    }
     CardShell(
         model, card,
         CardLook(if (urgent) "Urgent" else "Needs your decision", if (urgent) ProductIcon.TriangleAlert else ProductIcon.BellRing, CardTone.NEED),
         error = action.error,
         actions = {
             if (pressable && options.isEmpty()) {
-                CardButton(if (draft != null) "OK, send" else "OK", { action.run { store?.ok(card) } }, icon = ProductIcon.Check, variant = CardButtonVariant.PRIMARY, enabled = !action.busy)
+                val danger = card.payload.okIrreversible
+                CardButton(
+                    if (draft != null) "OK, send" else "OK",
+                    { press(null) },
+                    icon = if (danger) ProductIcon.TriangleAlert else ProductIcon.Check,
+                    variant = if (danger) CardButtonVariant.DANGER else CardButtonVariant.PRIMARY,
+                    enabled = !action.busy,
+                )
             }
             // An Overnight card takes no words: there is no chat to send them to.
             if (!isOvernightCard(card)) CardButton("Reply", { (host?.replyTo ?: { c -> store?.replyTo(c) })(card) }, icon = ProductIcon.Undo2, enabled = card.sessionId != null)
@@ -480,12 +518,20 @@ fun DecisionCardView(model: AppModel, card: AssistantCard) {
         CardFiles(model, card.payload.files)
         if (open && !cardTakesAnswersHere(card)) Subtle(NO_MANAGER_CHAT_NOTE)
         if (options.isNotEmpty()) {
-            CardChoices(options, pressable = open && pressable, chosenId = card.answer?.choice?.id, disabled = action.busy) { id -> action.run { store?.choose(card, id) } }
+            CardChoices(options, pressable = open && pressable, chosenId = card.answer?.choice?.id, disabled = action.busy) { id -> press(id) }
             if (!card.okOffered && open && cardTakesAnswersHere(card)) Subtle("These choices are too long or hold a hidden value, so they cannot be pressed here. Answer with Reply, or open the manager chat.")
         }
         if (draft != null) {
             CardDraftView(draft)
             if (!card.okOffered && open) Subtle("This draft is too long or holds a hidden value, so it cannot be approved here. Answer with Reply, or open the manager chat.")
+        }
+        if (options.isEmpty()) OkDoes(card, if (draft != null) "OK, send" else "OK")
+        asking?.takeIf { open }?.let { (optionId, question) ->
+            Subtle(question, warning = true)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CardButton("Yes, do it", { press(optionId, confirmed = true) }, Modifier.testTag("assistant-card-confirm"), variant = CardButtonVariant.DANGER, enabled = !action.busy)
+                CardButton("Cancel", { asking = null }, Modifier.testTag("assistant-card-confirm-cancel"), variant = CardButtonVariant.GHOST)
+            }
         }
         if (card.payload.urgentCapped) Subtle("Held for the morning: this manager already raised its urgent reports tonight.")
     }
@@ -986,23 +1032,8 @@ fun RulesChangeCard(
  * without the Assistant's store too (the `/rules-change/<id>` viewer).
  */
 private suspend fun decideRulesCard(model: AppModel, card: AssistantCard, approve: Boolean): String? {
-    model.assistant.store?.let { return it.decideRules(card, approve) }
     val api = model.api ?: return "Not connected"
-    val hash = card.payload.rulesHash ?: return "This change can only be decided in Settings."
-    val scope = card.payload.rulesScope
-    val project = card.projectName
-    return try {
-        when {
-            scope != null -> api.decideOrgRulesLayer(OrgRuleScope(scope.kind, scope.id), approve, hash)
-            project != null -> api.decideRulesChange(project, approve, hash)
-            else -> return "This card names no project."
-        }
-        null
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        e.message ?: e.toString()
-    }
+    return decideHeldRules(api, card, approve)
 }
 
 /** Cards opened again from their fold, by id: the stream re-places a card as messages arrive. */

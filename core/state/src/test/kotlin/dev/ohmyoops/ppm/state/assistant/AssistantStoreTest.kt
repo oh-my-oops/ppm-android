@@ -1,7 +1,11 @@
 package dev.ohmyoops.ppm.state.assistant
 
 import dev.ohmyoops.ppm.client.ApiClient
+import dev.ohmyoops.ppm.protocol.AssistantCard
 import dev.ohmyoops.ppm.protocol.WireJson
+import dev.ohmyoops.ppm.protocol.bool
+import dev.ohmyoops.ppm.protocol.get
+import dev.ohmyoops.ppm.protocol.int
 import dev.ohmyoops.ppm.state.GlobalEvents
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -26,18 +30,27 @@ class AssistantStoreTest {
     private fun cardJson(id: String, at: Long, status: String = "open", project: String = "web", kind: String = "needs_decision") =
         """{"id":"$id","kind":"$kind","projectName":"$project","sessionId":"m1","title":"T$id","body":"","payload":{},"status":"$status","okOffered":true,"createdAt":$at,"updatedAt":$at}"""
 
-    private class Routes(val answers: Map<String, String>) : Dispatcher() {
+    private class Routes(val answers: Map<String, String>, val refusals: Map<String, String> = emptyMap()) : Dispatcher() {
         val asked = CopyOnWriteArrayList<String>()
+        val bodies = CopyOnWriteArrayList<Pair<String, String>>()
         override fun dispatch(request: RecordedRequest): MockResponse {
-            val target = request.target
-            asked += "${request.method} $target"
-            val key = answers.keys.firstOrNull { "${request.method} $target".startsWith(it) }
+            val line = "${request.method} ${request.target}"
+            asked += line
+            bodies += line to (request.body?.utf8() ?: "")
+            refusals.keys.firstOrNull { line.startsWith(it) }?.let { return MockResponse.Builder().code(409).body(refusals.getValue(it)).build() }
+            val key = answers.keys.firstOrNull { line.startsWith(it) }
             return key?.let { MockResponse.Builder().body("""{"ok":true,"data":${answers[it]}}""").build() } ?: MockResponse.Builder().code(404).build()
         }
+
+        fun sent(path: String) = bodies.filter { it.first.endsWith(path) }.map { WireJson.parse(it.second) }
     }
 
-    private fun withStore(answers: Map<String, String>, block: suspend (AssistantStore, Routes) -> Unit) = runBlocking {
-        val routes = Routes(answers)
+    private fun withStore(
+        answers: Map<String, String>,
+        refusals: Map<String, String> = emptyMap(),
+        block: suspend (AssistantStore, Routes) -> Unit,
+    ) = runBlocking {
+        val routes = Routes(answers, refusals)
         val server = MockWebServer()
         server.dispatcher = routes
         server.start()
@@ -252,5 +265,101 @@ class AssistantStoreTest {
             job.cancel()
             server.close()
         }
+    }
+
+    private fun asking(id: String, payload: String) =
+        """{"id":"$id","kind":"needs_decision","projectName":"web","sessionId":"m1","title":"T$id","body":"","payload":$payload,"status":"open","okOffered":true,"createdAt":1,"updatedAt":1}"""
+
+    private fun waiting(vararg cards: String) =
+        base + ("GET /api/assistant/cards/open" to """{"cards":[${cards.joinToString(",")}]}""")
+
+    private suspend fun AssistantStore.open(): List<AssistantCard> {
+        start()
+        waitFor("the waiting list") { view.value.open != null && view.value.cards != null }
+        syncDecisionOrder()
+        return view.value.open!!
+    }
+
+    private val wipe = """{"rev":3,"options":[{"id":"a","label":"Wipe","irreversible":true},{"id":"b","label":"Keep"}]}"""
+    private val cannotUndo = "This cannot be undone. “Wipe”: deletes the branch"
+    private fun unconfirmed(id: String) =
+        """{"ok":false,"error":"confirm_irreversible","data":{"question":"$cannotUndo","card":${asking(id, wipe)}}}"""
+
+    @Test
+    fun `every press names the version of the card it answers`() = waiting(
+        asking("w1", wipe),
+        asking("w2", """{"rev":2,"draft":{"to":"api","text":"go","sha256":"h"}}"""),
+    ).let { routes ->
+        withStore(routes) { store, server ->
+            val (w1, w2) = store.open()
+            store.choose(w1, "b")
+            store.ok(w2)
+            store.dismiss(w1)
+            store.dismissDecision(w2)
+            assertEquals(3, server.sent("/w1/choose").single()["rev"].int)
+            assertEquals(2, server.sent("/w2/ok").single()["rev"].int)
+            assertEquals(3, server.sent("/w1/dismiss").single()["rev"].int)
+            assertEquals(2, server.sent("/w2/dismiss").single()["rev"].int)
+        }
+    }
+
+    @Test
+    fun `the first press of a choice that cannot be undone only asks, and yes confirms that version`() =
+        withStore(waiting(asking("w1", wipe)), mapOf("POST /api/assistant/cards/w1/choose" to unconfirmed("w1"))) { store, server ->
+            val w1 = store.open().single()
+            store.pick(w1, DecisionAnswer.Choose("a"))
+            store.sendOne(w1)
+            waitFor("the question") { store.view.value.decisions.confirms["w1"] == cannotUndo }
+            assertNull(server.sent("/w1/choose").single()["confirmed"])
+            store.sendOne(w1, confirmAge = true)
+            waitFor("the second press") { server.sent("/w1/choose").size == 2 }
+            val yes = server.sent("/w1/choose").last()
+            assertEquals(true, yes["confirmed"].bool)
+            assertEquals(3, yes["rev"].int)
+        }
+
+    @Test
+    fun `a single card's choice hands back the question, and only the yes says confirmed`() =
+        withStore(waiting(asking("w1", wipe)), mapOf("POST /api/assistant/cards/w1/choose" to unconfirmed("w1"))) { store, server ->
+            val w1 = store.open().single()
+            val first = store.choose(w1, "a")
+            assertEquals(cannotUndo, (first as SendOutcome.Confirm).question)
+            store.choose(w1, "a", confirmed = true)
+            val sent = server.sent("/w1/choose")
+            assertNull(sent.first()["confirmed"])
+            assertEquals(true, sent.last()["confirmed"].bool)
+        }
+
+    @Test
+    fun `send all never confirms what cannot be undone`() = withStore(
+        waiting(asking("w1", wipe), asking("w2", """{"rev":1,"options":[{"id":"x","label":"X"}]}""")) +
+            ("POST /api/assistant/cards/w2/choose" to """{"card":${cardJson("w2", 1, status = "answered")}}"""),
+        mapOf("POST /api/assistant/cards/w1/choose" to unconfirmed("w1")),
+    ) { store, server ->
+        val (w1, w2) = store.open()
+        store.pick(w1, DecisionAnswer.Choose("a"))
+        store.pick(w2, DecisionAnswer.Choose("x"))
+        store.sendAll(listOf(w1, w2))
+        waitFor("the send") { store.view.value.decisions.flash != null }
+        assertEquals(cannotUndo, store.view.value.decisions.confirms["w1"])
+        assertNull(server.sent("/w1/choose").single()["confirmed"])
+        assertNull(server.sent("/w2/choose").single()["confirmed"])
+    }
+
+    @Test
+    fun `a held glossary or child rules edit is decided by its own file`() = withStore(
+        waiting(
+            asking("g", """{"rulesHash":"h1","rulesScope":{"kind":"glossary","id":"web"}}"""),
+            asking("c", """{"rulesHash":"h2","rulesScope":{"kind":"child_rules","id":"web"}}"""),
+        ) + mapOf(
+            "POST /api/assistant/managers/web/glossary/decision" to "{}",
+            "POST /api/assistant/managers/web/child-rules/decision" to "{}",
+        ),
+    ) { store, server ->
+        val (glossary, childRules) = store.open()
+        assertNull(store.decideRules(glossary, approve = true))
+        assertNull(store.decideRules(childRules, approve = false))
+        assertTrue("POST /api/assistant/managers/web/glossary/decision" in server.asked)
+        assertTrue("POST /api/assistant/managers/web/child-rules/decision" in server.asked)
     }
 }
