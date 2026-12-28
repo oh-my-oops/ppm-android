@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -32,6 +32,7 @@ import dev.ohmyoops.ppm.protocol.SessionPhase
 import dev.ohmyoops.ppm.state.DraftLocalStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import mockwebserver3.Dispatcher
@@ -59,7 +60,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34], qualifiers = "w900dp-h1200dp-xxhdpi")
 class ChatPaneQueueTest {
 
-    private val compose = createComposeRule()
+    private val compose = createComposeRule(StandardTestDispatcher())
 
     @get:Rule
     val rules: RuleChain = withComposeActivity(compose)

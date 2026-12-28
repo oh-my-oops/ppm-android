@@ -123,6 +123,8 @@ class AiRecoveryMemorySettingsTest {
         composeRule.waitUntil(5_000) { sent().size == 1 }
         assertEquals("""{"heavy_max_parallel":8}""", sent()[0])
 
+        // The answer to the save replaces the page's settings, so the server has to say "off" too.
+        extra = ""","heavy_jobs_max":8,"heavy_gate_enabled":false"""
         composeRule.onNodeWithTag("phone-ai-heavy-gate").performScrollTo().performClick()
         composeRule.waitUntil(5_000) { sent().size == 2 }
         assertEquals("""{"heavy_gate_enabled":false}""", sent()[1])
