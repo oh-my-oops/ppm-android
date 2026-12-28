@@ -88,7 +88,7 @@ object MemoryGuardSettings {
             listOfNotNull(settings.heavyMaxParallel, settings.heavyJobsMax).firstOrNull { it in 0..MAX_HEAVY_MAX_PARALLEL }
                 ?: DEFAULT_HEAVY_MAX_PARALLEL
             ).toDouble()
-        chatMemory.key -> settings.chatMemoryMaxGb?.takeIf { it in 0.0..MAX_CHAT_MEMORY_MAX_GB } ?: DEFAULT_CHAT_MEMORY_MAX_GB
+        chatMemory.key -> settings.chatMemoryMaxGb?.takeIf { it in 0.0..MAX_CHAT_MEMORY_MAX_GB && it % 1 == 0.0 } ?: DEFAULT_CHAT_MEMORY_MAX_GB
         else -> (settings.idleCliReleaseMinutes?.takeIf { it in 0..MAX_IDLE_CLI_RELEASE_MINUTES } ?: DEFAULT_IDLE_CLI_RELEASE_MINUTES).toDouble()
     }
 
@@ -106,8 +106,8 @@ object MemoryGuardSettings {
     /** `String(n)`: 15, 7.5. */
     fun format(n: Double): String = if (n == floor(n)) n.toLong().toString() else n.toString()
 
-    /** The number as the server stores it: whole minutes and jobs, GB as given. */
-    fun wire(field: Field, n: Double): Number = if (field.key == idleRelease.key || field.key == heavyParallel.key) n.toInt() else n
+    /** The number as the server stores it: whole minutes, jobs and cap GB, free GB as given. */
+    fun wire(field: Field, n: Double): Number = if (field.key == warn.key || field.key == block.key) n else n.toInt()
 
     /** The settings with [field] set to [n], as a save shows it before the server answers. */
     fun applied(settings: AiSettings, field: Field, n: Double): AiSettings = when (field.key) {

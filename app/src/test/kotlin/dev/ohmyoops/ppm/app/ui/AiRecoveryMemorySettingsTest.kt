@@ -132,7 +132,7 @@ class AiRecoveryMemorySettingsTest {
         composeRule.onNodeWithTag("phone-ai-chat-memory-max").performScrollTo().performTextReplacement("2000")
         composeRule.onNodeWithTag("phone-ai-chat-memory-max").performImeAction()
         composeRule.waitUntil(5_000) { sent().size == 3 }
-        assertEquals("""{"chat_memory_max_gb":1024.0}""", sent()[2])
+        assertEquals("""{"chat_memory_max_gb":1024}""", sent()[2])
     }
 
     @Test
