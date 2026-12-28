@@ -628,6 +628,9 @@ data class UsageSnapshotPoint(
      * the order the provider listed them. Read from the row's `extra_json`; empty on older rows.
      */
     val scoped: List<Pair<String, Double>> = emptyList(),
+    /** False when the row did not record that window: the chart skips it rather than count 0%. */
+    val hasFiveHour: Boolean = true,
+    val hasSevenDay: Boolean = true,
 )
 
 /** `extra_json`'s `scoped` list (`deserializeUsageExtra`): malformed JSON reads as nothing. */
@@ -667,9 +670,12 @@ fun parseUsageHistory(json: JsonElement?): List<UsageSnapshotPoint> =
             ?: row["created_at"].long?.toString()
             ?: return@mapNotNull null
         val ts = parseRecordedAtEpochMs(recordedAt) ?: row["timestamp"].long ?: row["created_at"].long ?: 0L
-        val fh = row["five_hour_util"].double ?: row["five_hour"].double ?: row["fiveHour"].double ?: 0.0
-        val sd = row["weekly_util"].double ?: row["seven_day"].double ?: row["sevenDay"].double ?: 0.0
-        UsageSnapshotPoint(recordedAt = recordedAt, timestamp = ts, fiveHour = fh, sevenDay = sd, scoped = usageExtraScoped(row["extra_json"].string))
+        val fh = row["five_hour_util"].double ?: row["five_hour"].double ?: row["fiveHour"].double
+        val sd = row["weekly_util"].double ?: row["seven_day"].double ?: row["sevenDay"].double
+        UsageSnapshotPoint(
+            recordedAt = recordedAt, timestamp = ts, fiveHour = fh ?: 0.0, sevenDay = sd ?: 0.0,
+            scoped = usageExtraScoped(row["extra_json"].string), hasFiveHour = fh != null, hasSevenDay = sd != null,
+        )
     }
 
 /**

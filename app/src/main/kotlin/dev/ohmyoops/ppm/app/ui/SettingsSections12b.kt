@@ -475,6 +475,7 @@ private fun ClaudeAccountsPane(model: AppModel, focus: AccountFocusRequest? = nu
     var testingBusy by remember { mutableStateOf(false) }
     var historyAccount by remember { mutableStateOf<AccountInfo?>(null) }
     var historyPoints by remember { mutableStateOf<List<UsageSnapshotPoint>>(emptyList()) }
+    var historyLoading by remember { mutableStateOf(false) }
 
     suspend fun reload(refresh: Boolean = false) {
         val client = api ?: return
@@ -694,10 +695,13 @@ private fun ClaudeAccountsPane(model: AppModel, focus: AccountFocusRequest? = nu
                             onClick = {
                                 val client = api ?: return@SettingsButton
                                 historyAccount = info
+                                historyPoints = emptyList()
+                                historyLoading = true
                                 scope.launch {
                                     historyPoints = runCatching {
                                         parseUsageHistory(client.accountsUsageHistory(info.id))
                                     }.getOrDefault(emptyList())
+                                    historyLoading = false
                                 }
                             },
                         )
@@ -1170,13 +1174,19 @@ private fun ClaudeAccountsPane(model: AppModel, focus: AccountFocusRequest? = nu
                     .clip(shape)
                     .background(tokens.bgSolid.color)
                     .cssBorder(tokens.border.color, shape)
+                    .verticalScroll(rememberScrollState())
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 SettingsSectionTitle("Usage History: ${acc.label ?: acc.id.take(8)}")
-                if (historyPoints.isEmpty()) {
-                    BasicText("No usage snapshots recorded yet.", style = ppmText(11f).copy(color = tokens.text3.color))
+                if (historyLoading) {
+                    BasicText("Loading…", style = ppmText(11f).copy(color = tokens.text3.color))
+                } else if (historyPoints.isEmpty()) {
+                    BasicText("No usage history yet", style = ppmText(11f).copy(color = tokens.text3.color))
                 } else {
+                    UsagePatternChart(historyPoints)
+                    // The list this dialog showed before the chart.
+                    BasicText("Recent snapshots", style = ppmText(10f).copy(color = tokens.text3.color))
                     for (pt in historyPoints.takeLast(12)) {
                         val sPct = "${(pt.fiveHour * 100).toInt()}%"
                         val wPct = "${(pt.sevenDay * 100).toInt()}%"
