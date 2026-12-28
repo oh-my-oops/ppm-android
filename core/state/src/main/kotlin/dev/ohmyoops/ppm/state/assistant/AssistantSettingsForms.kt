@@ -217,3 +217,27 @@ fun defaultManagerTitle(projectName: String): String {
 const val BYPASS_DEFAULT_CONSEQUENCE =
     "New manager chats will run without approval prompts, and PPM Assistant messages them without asking"
 const val RULES_GUARD_HINT = "PPM guards only .ppm/manager.md. Files it points to are the manager's own working files."
+
+const val WATCHED_MACHINES_MAX = 8
+private const val MACHINE_NAME_MAX = 64
+
+/** The names typed in the Watched machines field, or why they cannot be saved ([error]). */
+data class WatchedMachinesParse(val names: List<String> = emptyList(), val error: String? = null)
+
+/**
+ * `parseWatchedMachines`, the check the server makes: comma or line separated, up to
+ * [WATCHED_MACHINES_MAX] names of 1-64 characters, no control characters, repeats dropped ignoring case.
+ */
+fun parseWatchedMachines(text: String): WatchedMachinesParse {
+    val names = mutableListOf<String>()
+    for (raw in text.split(',', '\n')) {
+        val name = raw.trim()
+        if (name.isEmpty()) continue
+        if (name.length > MACHINE_NAME_MAX || name.any { it < ' ' || it.code == 127 }) {
+            return WatchedMachinesParse(error = "\"" + name.take(20) + "…\" is not a machine name (at most " + MACHINE_NAME_MAX + " characters).")
+        }
+        if (names.none { it.equals(name, ignoreCase = true) }) names += name
+    }
+    if (names.size > WATCHED_MACHINES_MAX) return WatchedMachinesParse(error = "At most " + WATCHED_MACHINES_MAX + " machines.")
+    return WatchedMachinesParse(names)
+}

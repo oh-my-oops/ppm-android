@@ -90,4 +90,15 @@ class AssistantSettingsFormsTest {
         assertEquals("s-b", rows[1].manager?.sessionId)
         assertEquals(listOf(true, true, false), rows.map { it.registered })
     }
+
+    @Test
+    fun `watched machines are trimmed, deduplicated and limited as on web`() {
+        assertEquals(listOf("mac", "NAS"), parseWatchedMachines(" mac, NAS\nmac,, nas ,").names)
+        assertEquals(emptyList<String>(), parseWatchedMachines("  , ").names)
+        assertNull(parseWatchedMachines("a".repeat(64)).error)
+        assertEquals("\"" + "a".repeat(20) + "…\" is not a machine name (at most 64 characters).", parseWatchedMachines("a".repeat(65)).error)
+        assertEquals("\"a\tb…\" is not a machine name (at most 64 characters).", parseWatchedMachines("a\tb").error)
+        assertNull(parseWatchedMachines((1..8).joinToString(",") { "m" + it }).error)
+        assertEquals("At most 8 machines.", parseWatchedMachines((1..9).joinToString(",") { "m" + it }).error)
+    }
 }

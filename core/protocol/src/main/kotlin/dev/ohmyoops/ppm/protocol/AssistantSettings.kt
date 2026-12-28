@@ -42,6 +42,7 @@ val ASSISTANT_KEYS_SAVED_ELSEWHERE: List<String> = listOf(
     "digest", "quiet_hours", "timezone", "manager_default_mode", "manager_template", "restart_news",
     "auto_readonly_commands", "act_on_own", "permission_mode", "db_write_connections", "settings_tools",
     "rule_changes_need_approval", "full_mode_uncapped", "full_mode_escalation", "telegram_script_approval",
+    "watched_machines",
 )
 
 /** `ASSISTANT_PERMISSION_MODE_EVENT` on `/ws/global`: `{ mode: "full" | "ask" | null }`. */
@@ -188,6 +189,8 @@ data class AssistantSettingsView(
     val managerDefaultMode: String,
     val managerTemplate: String,
     val restartNews: Boolean,
+    /** Tailscale machines the Assistant sees online or offline on every turn; none by default. */
+    val watchedMachines: List<String> = emptyList(),
     val autoReadonlyCommands: Boolean,
     val actOnOwn: Boolean,
     /** `full`, `ask`, or `unset` while the user has not chosen (`permission_mode`). */
@@ -222,6 +225,7 @@ data class AssistantSettingsView(
                 managerTemplate = raw["manager_template"].string.orEmpty(),
                 // A server older than these switches sends none: the news and read-only commands on, acting alone off.
                 restartNews = raw["restart_news"].bool != false,
+                watchedMachines = raw["watched_machines"].array.orEmpty().mapNotNull { it.string },
                 autoReadonlyCommands = raw["auto_readonly_commands"].bool != false,
                 actOnOwn = raw["act_on_own"].bool == true,
                 permissionMode = assistantPermissionMode(raw["permission_mode"].string),

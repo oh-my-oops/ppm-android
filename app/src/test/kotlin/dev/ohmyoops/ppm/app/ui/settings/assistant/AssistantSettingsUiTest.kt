@@ -9,6 +9,8 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -376,6 +378,39 @@ class AssistantSettingsUiTest {
     }
 
     /** The settings answer with more fields; a save answers the same unless [saved] says otherwise. */
+    @Test
+    fun `watched machines save alone on Done, and a bad list puts the saved one back (tablet)`() {
+        answer("\"watched_machines\":[\"mac\"]", saved = "\"watched_machines\":[\"mac\",\"nas\"]")
+        start(mobile = false, tab = "digest")
+        waitTag("asst-watched-machines")
+        val field = composeRule.onNodeWithTag("asst-watched-machines")
+        field.performScrollTo().performTextReplacement("a".repeat(65))
+        field.performImeAction()
+        field.assertTextEquals("mac")
+        assertFalse(bodies.any { it.first.startsWith("PUT /api/assistant/settings") })
+        field.performTextReplacement("mac, nas, MAC")
+        field.performImeAction()
+        composeRule.waitUntil(5_000) { bodies.any { it.first.startsWith("PUT /api/assistant/settings") } }
+        val sent = body("PUT /api/assistant/settings")
+        assertEquals("""["mac","nas"]""", sent["watched_machines"].toString())
+        assertFalse("digest" in sent)
+        assertFalse("timezone" in sent)
+    }
+
+    @Test
+    fun `a refused watched machines save puts the saved list back (phone)`() {
+        answer("\"watched_machines\":[\"mac\"]")
+        routes.remove("PUT /api/assistant/settings")
+        val model = start(mobile = true, tab = "digest")
+        waitTag("asst-watched-machines")
+        val field = composeRule.onNodeWithTag("asst-watched-machines")
+        field.performScrollTo().performTextReplacement("mac, nas")
+        field.performImeAction()
+        composeRule.waitUntil(5_000) { model.toasts.any { it.message.title == "Could not save" } }
+        composeRule.waitForIdle()
+        field.assertTextEquals("mac")
+    }
+
     private fun answer(extra: String, saved: String = extra) {
         val field = "\"act_on_own\":false"
         routes["GET /api/assistant/settings"] = settings.replace(field, "$field,$extra")

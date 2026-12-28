@@ -42,9 +42,11 @@ import dev.ohmyoops.ppm.design.cssBorder
 import dev.ohmyoops.ppm.design.ppmText
 import dev.ohmyoops.ppm.protocol.AssistantSettingsView
 import dev.ohmyoops.ppm.state.assistant.isClockTime
+import dev.ohmyoops.ppm.state.assistant.parseWatchedMachines
 import dev.ohmyoops.ppm.state.assistant.zoneLine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -61,6 +63,9 @@ internal const val DIGEST_HINT = "Asks each manager chat (queued while it is bus
 internal const val QUIET_HINT = "Messages are held until quiet hours end. Urgent items go out at once."
 internal const val RESTART_NEWS_LABEL = "Tell the Assistant after PPM restarts"
 internal const val RESTART_NEWS_HINT = "After every restart, PPM wakes the Assistant with why it restarted and which chats were cut off, so it can ask their managers to continue."
+
+internal const val WATCHED_MACHINES_LABEL = "Watched machines"
+internal const val WATCHED_MACHINES_HINT = "Tailscale names (host or MagicDNS), comma-separated, up to 8. The Assistant sees each one online or offline on every turn, and hears when one is back after being offline. Only these machines are read."
 
 private fun deviceZone(): String? = runCatching { ZoneId.systemDefault().id }.getOrNull()
 
@@ -133,6 +138,15 @@ internal fun AssistantDigestPane(model: AppModel, api: ApiClient) {
                 }
             }
         }
+        Box(Modifier.padding(top = 12.dp).testTag("assistant-watched-machines")) {
+            AsstCard(ProductIcon.Monitor, "Machines") {
+                AsstLine(WATCHED_MACHINES_LABEL, WATCHED_MACHINES_HINT) {
+                    MachinesField(s.watchedMachines, !saving, onRefused = { model.toast(ErrorToastMessage("Could not save", it)) }) { names ->
+                        save(buildJsonObject { put("watched_machines", JsonArray(names.map(::JsonPrimitive))) }, false)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -170,5 +184,53 @@ private fun TimeField(label: String, value: String, enabled: Boolean, tag: Strin
             .background(tokens.bgSolid.color)
             .cssBorder(tokens.border.color, shape)
             .padding(horizontal = 10.dp, vertical = 8.dp),
+    )
+}
+
+/**
+ * The watched machines' names, saved once the field is left or Done is pressed. A list that cannot
+ * be saved, or one the server refuses, puts the saved names back.
+ */
+@Composable
+private fun MachinesField(saved: List<String>, enabled: Boolean, onRefused: (String) -> Unit, onCommit: (List<String>) -> Unit) {
+    val shown = saved.joinToString(", ")
+    // Keyed by [enabled] too: after a save, accepted or not, the field shows what is stored.
+    var text by remember(shown, enabled) { mutableStateOf(shown) }
+    var focused by remember { mutableStateOf(false) }
+    fun commit() {
+        val parsed = parseWatchedMachines(text)
+        val error = parsed.error
+        if (error != null) onRefused(error)
+        if (error == null && parsed.names != saved) onCommit(parsed.names) else text = shown
+    }
+    val tokens = LocalPpmTokens.current
+    val shape = RoundedCornerShape(8.dp)
+    BasicTextField(
+        value = text,
+        onValueChange = { text = it },
+        enabled = enabled,
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done, autoCorrectEnabled = false),
+        keyboardActions = KeyboardActions(onDone = { commit() }),
+        textStyle = ppmText(14f, kind = FontKind.MONO).copy(color = tokens.text.color),
+        cursorBrush = SolidColor(tokens.accent.color),
+        modifier = Modifier
+            .width(256.dp)
+            .testTag("asst-watched-machines")
+            .semantics { contentDescription = WATCHED_MACHINES_LABEL }
+            .onFocusChanged { f ->
+                if (focused && !f.isFocused) commit()
+                focused = f.isFocused
+            }
+            .clip(shape)
+            .background(tokens.bgSolid.color)
+            .cssBorder(tokens.border.color, shape)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        decorationBox = { field ->
+            Box {
+                if (text.isEmpty()) BasicText("e.g. my-macbook, nas", style = asstNote())
+                field()
+            }
+        },
     )
 }
