@@ -41,6 +41,10 @@ class OrgNode internal constructor(
     val archived: Boolean = false,
     val departmentId: String? = null,
     val member: OrgMember? = null,
+    /** A chat only: running, waiting, scheduled or recently active. */
+    val inUse: Boolean = false,
+    /** A chat only: its newest activity, ms. */
+    val lastActiveAt: Long? = null,
 ) {
     var parentId: String? = null
         internal set
@@ -57,6 +61,10 @@ class OrgNode internal constructor(
 
     /** Chats it started beyond those listed. */
     var moreChats: Int = 0
+        internal set
+
+    /** Of all its chats, listed or not, how many are in use. */
+    var activeChats: Int = 0
         internal set
 
     internal val reportList = ArrayList<OrgNode>()
@@ -80,6 +88,9 @@ private fun chatNode(info: OrgChatInfo, projectName: String): OrgNode = OrgNode(
     id = info.sessionId, kind = OrgNodeKind.CHAT, name = info.chatTitle?.trim().takeUnless { it.isNullOrEmpty() } ?: "Chat",
     sessionId = info.sessionId, providerId = info.providerId, projectName = projectName, state = info.state,
     schedules = info.schedules, currentTask = info.currentTask,
+    // An older server sends no flag: what it can still tell is a chat that is busy or scheduled.
+    inUse = info.inUse ?: (info.state != OrgChatState.IDLE || info.schedules > 0),
+    lastActiveAt = info.lastActiveAt,
 )
 
 /** Counts, bottom-up, the chats in each subtree that wait on the user. */
@@ -171,6 +182,7 @@ fun buildOrgTree(view: OrgView, project: String? = null, showArchived: Boolean =
         }
         for (parent in placed.values) {
             parent.moreChats = maxOf(0, (p.childCounts[parent.id] ?: 0) - (listed[parent.id] ?: 0))
+            parent.activeChats = p.activeChildCounts[parent.id] ?: parent.chats.count { it.inUse }
         }
     }
     countNeeds(root)

@@ -78,6 +78,10 @@ data class OrgChatInfo(
     val schedules: Int,
     val currentTask: OrgTaskRef?,
     val parentSessionId: String? = null,
+    /** Its newest activity, ms; absent from older servers. */
+    val lastActiveAt: Long? = null,
+    /** Running, waiting, scheduled or recently active; absent from older servers. */
+    val inUse: Boolean? = null,
 ) {
     companion object {
         fun from(json: JsonElement?): OrgChatInfo? {
@@ -90,6 +94,8 @@ data class OrgChatInfo(
                 schedules = json["schedules"].int ?: 0,
                 currentTask = OrgTaskRef.from(json["currentTask"]),
                 parentSessionId = json["parentSessionId"].string,
+                lastActiveAt = json["lastActiveAt"].long,
+                inUse = json["inUse"].bool,
             )
         }
     }
@@ -157,6 +163,8 @@ data class OrgProjectView(
     val members: List<OrgMember>,
     val children: List<OrgChatInfo>,
     val childCounts: Map<String, Int>,
+    /** Of those, how many are in use; absent from older servers. */
+    val activeChildCounts: Map<String, Int> = emptyMap(),
 )
 
 /** `GET /api/org` (`OrgView`). An answer with no project list reads as the chart turned off. */
@@ -179,6 +187,7 @@ data class OrgView(val enabled: Boolean, val assistantSessionId: String?, val pr
                         members = p["members"].array.orEmpty().mapNotNull(OrgMember::from),
                         children = p["children"].array.orEmpty().mapNotNull(OrgChatInfo::from).filter { it.parentSessionId != null },
                         childCounts = p["childCounts"].obj.orEmpty().mapNotNull { (k, v) -> v.int?.let { k to it } }.toMap(),
+                        activeChildCounts = p["activeChildCounts"].obj.orEmpty().mapNotNull { (k, v) -> v.int?.let { k to it } }.toMap(),
                     )
                 },
             )
