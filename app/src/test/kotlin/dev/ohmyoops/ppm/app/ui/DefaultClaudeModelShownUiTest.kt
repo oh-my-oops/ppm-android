@@ -50,7 +50,7 @@ class DefaultClaudeModelShownUiTest {
                         """{"ok":true,"data":{"default_provider":"claude","providers":{"claude":{"type":"agent-sdk"}}}}"""
                     path.endsWith("/models") ->
                         """{"ok":true,"data":[{"value":"claude-fable-5-2","label":"Claude Fable 5.2"},
-                            {"value":"claude-opus-5-5","label":"Claude Opus 5.5"}]}"""
+                            {"value":"claude-opus-5-6","label":"Claude Opus 5.6"}]}"""
                     path.endsWith("/providers/status") -> """{"ok":true,"data":[]}"""
                     else -> """{"ok":true,"data":{}}"""
                 }
@@ -69,10 +69,10 @@ class DefaultClaudeModelShownUiTest {
         composeRule.onAllNodes(hasText(text, substring = true), useUnmergedTree = true).fetchSemanticsNodes().size
 
     private fun showsOnlyTheDefault() {
-        composeRule.waitUntil(5_000) { count("Opus 5.5") > 0 || count("Fable 5.2") > 0 }
+        composeRule.waitUntil(5_000) { count("Opus 5.6") > 0 || count("Fable 5.2") > 0 }
         composeRule.waitForIdle()
         assertEquals("the list's first row is not shown", 0, count("Fable 5.2"))
-        assertTrue("the model such a chat runs on is", count("Opus 5.5") > 0)
+        assertTrue("the model such a chat runs on is", count("Opus 5.6") > 0)
     }
 
     @Test
