@@ -76,6 +76,56 @@ class VoiceReplyTest {
         assertEquals("""{"enabled":true,"speed":1.1}""", voiceReplyPatch(enabled = true, speed = 1.1).toString())
     }
 
+    private fun model(id: String, engine: String, voice: String, installed: Boolean = true, int8: Boolean = true) =
+        """{"id":"$id","name":"$id","engine":"$engine","langs":["vi","en"],"defaultVoice":4,"voices":[{"sid":0,"name":"$voice","gender":"male"}],
+            "license":{"name":"Apache 2.0","url":"u","kind":"apache2","notice":"n","caveats":["c"],"restrictions":[]},
+            "installed":$installed,"downloadBytes":5,"cpuNote":"","int8Supported":$int8}"""
+
+    private fun withModels(settings: String, vararg models: String) = TtsStatus.from(
+        WireJson.parse(
+            """{"supported":true,"installed":true,"models":[${models.joinToString(",")}],"reads":{"model":"supertonic-3","sid":1},"settings":$settings}""",
+        ),
+    )!!
+
+    @Test
+    fun `the host's models and the one reading are parsed, a chosen model keeps a voice past the first ten`() {
+        val s = withModels(
+            """{"model":"vieneu-v3-turbo","sid":23}""",
+            model("supertonic-3", "supertonic", "F1"),
+            model("vieneu-v3-turbo", "vieneu", "An", int8 = false),
+        )
+        assertEquals("vieneu-v3-turbo", s.chosenId)
+        assertEquals(23, s.settings.sid)
+        assertEquals(TtsReads("supertonic-3", 1), s.reads)
+        assertEquals(listOf("supertonic-3"), s.usable.map { it.id })
+        assertEquals("supertonic-3", s.shown?.id)
+        assertTrue(s.readsModel!!.tunable)
+        assertFalse(s.chosen!!.tunable)
+        assertEquals("apache2", s.chosen!!.license.kind)
+        assertEquals(listOf("c"), s.chosen!!.license.caveats)
+    }
+
+    @Test
+    fun `Supertonic 3 named or missing is the same choice`() {
+        assertNull(VoiceReplyConfig.from(WireJson.parse("""{"model":"supertonic-3"}""")).model)
+        assertEquals("supertonic-3", withModels("{}").chosenId)
+    }
+
+    @Test
+    fun `picking a model keeps the voice only between the same voices`() {
+        val s = withModels(
+            """{"sid":1}""",
+            model("supertonic-3", "supertonic", "F1"),
+            model("korva-tts", "supertonic", "Lan"),
+            model("vieneu-v3-turbo", "vieneu", "F1"),
+            model("absent", "vieneu", "F1", installed = false),
+        )
+        assertEquals("""{"model":"korva-tts","sid":4}""", s.pickPatch("korva-tts").toString())
+        assertEquals("""{"model":"vieneu-v3-turbo","sid":1}""", s.pickPatch("vieneu-v3-turbo").toString())
+        assertNull(s.pickPatch("supertonic-3"))
+        assertNull(s.pickPatch("absent"))
+    }
+
     @Test
     fun `done carries the result kind Auto-listen checks`() {
         val done = ChatEvent.from(WireJson.parse("""{"type":"done","resultSubtype":"error_max_turns"}""")) as ChatEvent.Done
