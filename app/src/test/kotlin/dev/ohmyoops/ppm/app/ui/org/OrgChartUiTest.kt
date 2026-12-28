@@ -1,5 +1,9 @@
 package dev.ohmyoops.ppm.app.ui.org
 
+import dev.ohmyoops.ppm.app.PrefsStore
+import dev.ohmyoops.ppm.state.org.OrgLayoutPref
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
 import android.app.Application
 import android.os.Looper
 import androidx.compose.foundation.layout.Box
@@ -128,6 +132,11 @@ class OrgChartUiTest {
             selectedProject = "ppm"
             projects = listOf(ProjectInfo(name = "ppm", path = "/p"))
         }
+    }
+
+    private fun pickLevels() {
+        waitForTag("org-layout-horizontal")
+        composeRule.onNodeWithTag("org-layout-horizontal").performClick()
     }
 
     private fun show(mobile: Boolean, content: @Composable () -> Unit) = composeRule.setContent {
@@ -404,9 +413,59 @@ class OrgChartUiTest {
 
     @Test
     @Config(qualifiers = PHONE)
+    fun `the phone opens on the vertical tree, which folds and still shows who is waiting`() {
+        val m = model()
+        show(true) { OrgChartApp(m, phone = true) }
+        waitForTag("org-outline")
+        // Everyone with reports starts open.
+        for (id in listOf("assistant", "m1", "s1", "s2", "s3")) composeRule.onNodeWithTag("org-line-$id").assertExists()
+        // s1's only chat is quiet, so it waits behind Show all.
+        assertTrue(noTag("org-line-c1"))
+        composeRule.onNodeWithTag("org-older-s1").performClick()
+        waitForTag("org-line-c1")
+        composeRule.onNodeWithContentDescription("Fold Reviewer").performClick()
+        composeRule.waitUntil(5_000L) { noTag("org-line-s2") }
+        composeRule.onNodeWithTag("org-needs-s1", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithContentDescription("Unfold Reviewer").performClick()
+        waitForTag("org-line-s2")
+        composeRule.onAllNodes(hasClickAction() and hasAnyAncestor(hasTestTag("org-line-s3"))).onLast().performClick()
+        waitForTag("org-detail-s3")
+    }
+
+    @Test
+    @Config(qualifiers = PHONE)
+    fun `the chosen layout is kept for the next start`() {
+        val m = model()
+        show(true) { OrgChartApp(m, phone = true) }
+        pickLevels()
+        waitForTag("org-focus-assistant")
+        assertTrue(noTag("org-outline"))
+        val again = AppModel(ApplicationProvider.getApplicationContext<Application>())
+        again.org.attachPrefs(PrefsStore(ApplicationProvider.getApplicationContext<Application>()))
+        assertEquals(OrgLayoutPref.HORIZONTAL, again.org.layoutPref)
+    }
+
+    @Test
+    fun `a tablet switches between the canvas and the vertical tree`() {
+        val m = model()
+        show(false) { OrgChartApp(m) }
+        waitForTag("org-layout-vertical")
+        assertTrue(noTag("org-outline"))
+        composeRule.onNodeWithTag("org-layout-vertical").performClick()
+        waitForTag("org-outline")
+        composeRule.onAllNodes(hasClickAction() and hasAnyAncestor(hasTestTag("org-line-s3"))).onLast().performClick()
+        waitForTag("org-panel")
+        waitForTag("org-detail-s3")
+        composeRule.onNodeWithTag("org-layout-horizontal").performClick()
+        composeRule.waitUntil(5_000L) { noTag("org-outline") }
+    }
+
+    @Test
+    @Config(qualifiers = PHONE)
     fun `the phone reads one level at a time, with details in a sheet`() {
         val m = model()
         show(true) { OrgChartApp(m, phone = true) }
+        pickLevels()
         waitForTag("org-focus-assistant")
         composeRule.onNodeWithTag("org-row-m1").assertExists()
         // The manager has reports below it: a tap goes down a level.
@@ -426,6 +485,7 @@ class OrgChartUiTest {
     fun `the phone folds a level's chats into one button and floats Add agent in the thumb zone`() {
         val m = model()
         show(true) { OrgChartApp(m, phone = true) }
+        pickLevels()
         waitForTag("org-focus-assistant")
         composeRule.onAllNodes(hasClickAction() and hasAnyAncestor(hasTestTag("org-row-m1"))).onFirst().performClick()
         waitForTag("org-focus-m1")

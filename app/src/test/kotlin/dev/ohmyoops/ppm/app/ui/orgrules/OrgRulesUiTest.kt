@@ -458,6 +458,9 @@ class OrgRulesUiTest {
     fun `on a phone the node's sheet opens its rules too, and the shell follows once`() {
         val m = model()
         show(true) { OrgChartApp(m, phone = true) }
+        // A phone opens on the vertical tree; this test walks the levels.
+        waitForTag("org-layout-horizontal")
+        click("org-layout-horizontal")
         waitForTag("org-row-m1")
         // The agent reports to the manager: one level down.
         composeRule.onAllNodes(androidx.compose.ui.test.hasClickAction() and hasAnyAncestor(hasTestTag("org-row-m1"))).onFirst().performClick()

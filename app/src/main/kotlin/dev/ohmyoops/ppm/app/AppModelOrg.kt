@@ -17,6 +17,7 @@ import dev.ohmyoops.ppm.client.orgView
 import dev.ohmyoops.ppm.client.restoreOrgMember
 import dev.ohmyoops.ppm.client.setOrgEnabled
 import dev.ohmyoops.ppm.state.GlobalEvents
+import dev.ohmyoops.ppm.state.org.OrgLayoutPref
 import dev.ohmyoops.ppm.state.org.ASSISTANT_NODE_ID
 import dev.ohmyoops.ppm.state.org.ORG_REUSE_MS
 import dev.ohmyoops.ppm.state.org.OrgAgentMark
@@ -105,6 +106,10 @@ class AppOrg internal constructor(private val model: AppModel) {
     var savedProject by mutableStateOf<String?>(null)
         private set
 
+    /** Tree, canvas or levels, as picked on this device. */
+    var layoutPref by mutableStateOf(OrgLayoutPref.AUTO)
+        private set
+
     private var prefs: KeyValueStore? = null
     private var readFor: ApiClient? = null
     private var users = 0
@@ -120,11 +125,17 @@ class AppOrg internal constructor(private val model: AppModel) {
         if (prefs != null) return
         prefs = store
         savedProject = store.get(PROJECT_KEY)?.takeIf { it.isNotEmpty() }
+        layoutPref = OrgLayoutPref.from(store.get(LAYOUT_KEY))
     }
 
     fun saveProject(project: String?) {
         savedProject = project
         prefs?.put(PROJECT_KEY, project.orEmpty())
+    }
+
+    fun saveLayout(pref: OrgLayoutPref) {
+        layoutPref = pref
+        prefs?.put(LAYOUT_KEY, pref.key)
     }
 
     /** Keeps the chart fresh while the caller is on screen; the answer stops it. Several callers share one feed. */
@@ -299,6 +310,7 @@ class AppOrg internal constructor(private val model: AppModel) {
         const val TAB_TYPE = "org-chart"
         const val TITLE = "Agent team"
         const val PROJECT_KEY = "ppm:org-chart-project"
+const val LAYOUT_KEY = "ppm:org-chart-layout"
         const val WINDOW_W = 1180.0
         const val WINDOW_H = 720.0
     }

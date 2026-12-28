@@ -1,5 +1,9 @@
 package dev.ohmyoops.ppm.app.ui.org
 
+import dev.ohmyoops.ppm.state.org.OrgLayoutPref
+import dev.ohmyoops.ppm.state.org.OrgLayoutView
+import dev.ohmyoops.ppm.state.org.defaultExpanded
+import dev.ohmyoops.ppm.state.org.resolveOrgLayout
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -79,6 +83,9 @@ fun OrgChartApp(model: AppModel, modifier: Modifier = Modifier, phone: Boolean =
     var showArchived by remember { mutableStateOf(false) }
     var selectedId by remember { mutableStateOf<String?>(null) }
     var path by remember { mutableStateOf<List<String>>(emptyList()) }
+    // The vertical tree: what was folded by hand (for one project filter), and whose older chats are listed.
+    var folded by remember { mutableStateOf<Pair<String, Set<String>>?>(null) }
+    var allChats by remember { mutableStateOf<Set<String>>(emptySet()) }
     var dialog by remember { mutableStateOf<OrgDialog?>(null) }
 
     // Something asked for while the chart was closed ("Turn into agent" in a chat's menu).
@@ -97,6 +104,9 @@ fun OrgChartApp(model: AppModel, modifier: Modifier = Modifier, phone: Boolean =
     }
     val agentIds = remember(view) { view?.projects?.flatMap { p -> p.members.map { it.sessionId } }?.toSet().orEmpty() }
     val selected = selectedId?.let { shown?.nodes?.get(it) }
+    val layout = shown?.let { resolveOrgLayout(org.layoutPref, it, phone) }
+    val treeKey = "${project ?: "*"}|$showArchived"
+    val expanded = folded?.takeIf { it.first == treeKey }?.second ?: remember(shown) { shown?.let(::defaultExpanded).orEmpty() }
 
     fun chooseProject(name: String?) {
         org.saveProject(name)
@@ -130,6 +140,9 @@ fun OrgChartApp(model: AppModel, modifier: Modifier = Modifier, phone: Boolean =
                 onProject = ::chooseProject,
                 showArchived = showArchived,
                 onShowArchived = { showArchived = it },
+                layoutPref = org.layoutPref,
+                layout = layout,
+                onLayout = org::saveLayout,
                 counts = countTree(shown),
                 onAdd = { dialog = OrgDialog.Add(project = project) },
                 onDepartments = { dialog = OrgDialog.Departments(project ?: view.projects.firstOrNull()?.name.orEmpty()) },
@@ -142,7 +155,7 @@ fun OrgChartApp(model: AppModel, modifier: Modifier = Modifier, phone: Boolean =
                 T("The agent team is turned off.", 12f, tokens.text3.color, maxLines = 2)
                 if (!org.unsupported) OrgButton("Turn on", modifier = Modifier.testTag("org-turn-on"), primary = true) { org.turnOn() }
             }
-            phone -> OrgPhoneLevels(
+            layout == OrgLayoutView.LEVELS -> OrgPhoneLevels(
                 level = levelAt(shown, path, showChats = false),
                 onPath = { path = it },
                 openChats = openChats,
@@ -154,7 +167,18 @@ fun OrgChartApp(model: AppModel, modifier: Modifier = Modifier, phone: Boolean =
             )
             else -> Row(Modifier.weight(1f).fillMaxWidth()) {
                 Box(Modifier.weight(1f).fillMaxHeight()) {
-                    OrgTreeCanvas(
+                    if (layout == OrgLayoutView.VERTICAL) OrgOutline(
+                        model = shown,
+                        expanded = expanded,
+                        onToggle = { id -> folded = treeKey to if (id in expanded) expanded - id else expanded + id },
+                        allChats = allChats,
+                        onToggleAllChats = { id -> allChats = if (id in allChats) allChats - id else allChats + id },
+                        selectedId = selectedId,
+                        onSelect = { selectedId = it },
+                        onDialog = { dialog = it },
+                        phone = phone,
+                        modifier = Modifier.fillMaxSize(),
+                    ) else OrgTreeCanvas(
                         model = shown,
                         openChats = openChats,
                         onToggleChats = toggleChats,
@@ -166,7 +190,8 @@ fun OrgChartApp(model: AppModel, modifier: Modifier = Modifier, phone: Boolean =
                         },
                     )
                 }
-                if (selected != null) {
+                // A phone shows the details in the bottom sheet below, never beside the tree.
+                if (selected != null && !phone) {
                     Box(Modifier.fillMaxHeight().width(1.dp).background(tokens.border.color))
                     Column(Modifier.width(340.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(14.dp).testTag("org-panel")) {
                         androidx.compose.runtime.key(selected.id) {
@@ -233,6 +258,9 @@ private fun OrgToolbar(
     onProject: (String?) -> Unit,
     showArchived: Boolean,
     onShowArchived: (Boolean) -> Unit,
+    layoutPref: OrgLayoutPref,
+    layout: OrgLayoutView?,
+    onLayout: (OrgLayoutPref) -> Unit,
     counts: OrgTreeCounts,
     onAdd: () -> Unit,
     onDepartments: () -> Unit,
@@ -260,6 +288,18 @@ private fun OrgToolbar(
                 }
             }
             OrgChip("Archived", showArchived, Modifier.testTag("org-toggle-archived"), icon = ProductIcon.Archive) { onShowArchived(!showArchived) }
+            // Pressing the one already shown keeps it, so a chart that grows does not switch under the reader.
+            // A phone cannot fit a horizontal tree: its other choice is the level-by-level list.
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (phone) {
+                    OrgChip("Tree", layout == OrgLayoutView.VERTICAL, Modifier.testTag("org-layout-vertical"), icon = ProductIcon.IndentIncrease) { onLayout(OrgLayoutPref.VERTICAL) }
+                    OrgChip("Levels", layout == OrgLayoutView.LEVELS, Modifier.testTag("org-layout-horizontal"), icon = ProductIcon.Columns3) { onLayout(OrgLayoutPref.HORIZONTAL) }
+                } else {
+                    OrgChip("Horizontal", layout == OrgLayoutView.HORIZONTAL, Modifier.testTag("org-layout-horizontal"), icon = ProductIcon.Columns3) { onLayout(OrgLayoutPref.HORIZONTAL) }
+                    OrgChip("Vertical", layout == OrgLayoutView.VERTICAL, Modifier.testTag("org-layout-vertical"), icon = ProductIcon.IndentIncrease) { onLayout(OrgLayoutPref.VERTICAL) }
+                    if (layoutPref == OrgLayoutPref.AUTO) T("auto", 10.5f, tokens.text3.color)
+                }
+            }
             Spacer(Modifier.weight(1f))
             OrgButton("Departments", ProductIcon.FolderTree, Modifier.testTag("org-departments-button"), onClick = onDepartments)
             OrgButton("Add agent", ProductIcon.UserPlus, Modifier.testTag("org-add-agent-button"), primary = true, onClick = onAdd)
