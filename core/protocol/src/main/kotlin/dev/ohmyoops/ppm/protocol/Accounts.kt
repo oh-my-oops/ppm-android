@@ -27,6 +27,13 @@ data class AccountInfo(
     val organizationName: String? = null,
     /** `usageCaps` and `capState` of the record: the caps the card names and the server's verdict on them. */
     val caps: AccountCaps = AccountCaps(),
+    /** Which account a chat takes first: -100..100, higher first, 0 by default. */
+    val priority: Int = 0,
+    /** A limit the server is waiting out, and until when (Unix seconds). */
+    val limitUntil: Long? = null,
+    val limitReason: String? = null,
+    /** While [status] is `cooldown`: when the account comes back (Unix seconds). */
+    val cooldownUntil: Long? = null,
 ) {
     companion object {
         fun from(value: JsonElement?): AccountInfo? {
@@ -49,6 +56,10 @@ data class AccountInfo(
                 organizationType = profileOrg["organization_type"].string,
                 organizationName = profileOrg["name"].string,
                 caps = AccountCaps.from(value),
+                priority = (value["priority"].int ?: 0).coerceIn(-100, 100),
+                limitUntil = value["limitUntil"].long,
+                limitReason = value["limitReason"].string,
+                cooldownUntil = value["cooldownUntil"].long,
             )
         }
     }
@@ -119,6 +130,7 @@ data class CodexAccount(
     /** The server saw this account's login refused (revoked or expired). Live, not stored. */
     val signedOut: Boolean,
     val caps: AccountCaps = AccountCaps(),
+    val creditHold: CreditHold? = null,
 ) {
     companion object {
         fun from(value: JsonElement?): CodexAccount? {
@@ -132,6 +144,32 @@ data class CodexAccount(
                 dailyGuardEnabled = value["dailyGuardEnabled"].bool == true,
                 signedOut = value["signedOut"].bool == true,
                 caps = AccountCaps.from(value),
+                creditHold = value["creditHold"].takeIf { it.obj != null }
+                    ?.let { CreditHold(it["until"].long, it["clearedAt"].long != null) },
+            )
+        }
+    }
+}
+
+/** A Codex account the server keeps back from spending credits; no [until] means until it is cleared. */
+data class CreditHold(val until: Long?, val cleared: Boolean)
+
+/** One chat running on an account now (`GET /api/accounts/running-chats`). */
+data class RunningChat(
+    val provider: String,
+    val accountId: String,
+    val sessionId: String,
+    val project: String,
+    val title: String?,
+) {
+    companion object {
+        fun from(value: JsonElement?): RunningChat? {
+            return RunningChat(
+                provider = value["provider"].string ?: return null,
+                accountId = value["accountId"].string ?: return null,
+                sessionId = value["sessionId"].string ?: return null,
+                project = value["project"].string.orEmpty(),
+                title = value["title"].string,
             )
         }
     }
@@ -151,6 +189,8 @@ data class AntigravityAccount(
     val addedAt: String = "",
     /** Caps and their verdict per model group, by `gemini` / `claudeGpt`. */
     val groupCaps: Map<String, AccountCaps> = emptyMap(),
+    /** Google refused this account's sign-in. */
+    val authFailed: Boolean = false,
 ) {
     val isDefault: Boolean
         get() = id == DEFAULT_ID
@@ -173,6 +213,7 @@ data class AntigravityAccount(
                 status = value["status"].string ?: "active",
                 addedAt = value["addedAt"].string.orEmpty(),
                 groupCaps = AccountCaps.groupsFrom(value),
+                authFailed = value["authFailed"].bool == true,
             )
         }
     }

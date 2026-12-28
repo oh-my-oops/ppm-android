@@ -43,9 +43,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import dev.ohmyoops.ppm.app.AppModel
 import dev.ohmyoops.ppm.client.accountUsages
+import dev.ohmyoops.ppm.client.setAccountPriority
 import dev.ohmyoops.ppm.client.spendClaudeLimitReset
 import dev.ohmyoops.ppm.client.spendCodexResetCredit
+import dev.ohmyoops.ppm.protocol.RunningChat
+import dev.ohmyoops.ppm.state.antigravityAccountHold
+import dev.ohmyoops.ppm.state.claudeAccountHold
 import dev.ohmyoops.ppm.state.claudeResetResultMessage
+import dev.ohmyoops.ppm.state.codexAccountHold
 import dev.ohmyoops.ppm.state.resetCreditOutcome
 import dev.ohmyoops.ppm.client.accounts
 import dev.ohmyoops.ppm.client.accountsAddManual
@@ -416,6 +421,9 @@ private fun ClaudeAccountsPane(model: AppModel, focus: AccountFocusRequest? = nu
     var togglingId by remember { mutableStateOf<String?>(null) }
     var guardTogglingId by remember { mutableStateOf<String?>(null) }
     var capsEdit by remember { mutableStateOf<CapsEditTarget?>(null) }
+    var priorityAccount by remember { mutableStateOf<AccountInfo?>(null) }
+    var chatsAccount by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val runningChats = rememberRunningChats(api)
 
     // Dialog states
     var oauthFlow by remember { mutableStateOf<OAuthCodeFlowStart?>(null) }
@@ -542,6 +550,7 @@ private fun ClaudeAccountsPane(model: AppModel, focus: AccountFocusRequest? = nu
             )
         }
 
+        val heldAt = System.currentTimeMillis()
         for (entry in usages) {
             val info = infoById[entry.accountId]
             val shape = RoundedCornerShape(10.dp)
@@ -625,6 +634,12 @@ private fun ClaudeAccountsPane(model: AppModel, focus: AccountFocusRequest? = nu
                         }
                     },
                 )
+                val label = entry.accountLabel ?: entry.accountId.take(8)
+                RunningChatsChip(entry.accountId, label, runningChats[runningChatsKey("claude", entry.accountId)].orEmpty()) {
+                    chatsAccount = entry.accountId to label
+                }
+                claudeAccountHold(info, entry.usage, heldAt)?.let { AccountHoldLine(entry.accountId, it) }
+                if (info != null) AccountPriorityRow(entry.accountId, info.priority) { priorityAccount = info }
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -658,6 +673,25 @@ private fun ClaudeAccountsPane(model: AppModel, focus: AccountFocusRequest? = nu
                 }
             }
         }
+    }
+
+    priorityAccount?.let { account ->
+        AccountPrioritySheet(
+            name = account.label ?: account.id.take(8),
+            current = account.priority,
+            onSave = { priority ->
+                val client = api ?: error("Not connected")
+                client.setAccountPriority(account.id, priority)
+                accounts = accounts.map { if (it.id == account.id) it.copy(priority = priority) else it }
+                priorityAccount = null
+                scope.launch { reload() }
+            },
+            onCancel = { priorityAccount = null },
+            forceBottomSheet = false,
+        )
+    }
+    chatsAccount?.let { (id, label) ->
+        RunningChatsDialog(model, runningChats[runningChatsKey("claude", id)].orEmpty(), label) { chatsAccount = null }
     }
 
     // OAuth Code Exchange Dialog
@@ -1170,6 +1204,8 @@ private fun CodexAccountsPane(model: AppModel, focus: AccountFocusRequest? = nul
     var deletingAccount by remember { mutableStateOf<CodexAccount?>(null) }
     var guardTogglingId by remember { mutableStateOf<String?>(null) }
     var capsEdit by remember { mutableStateOf<CapsEditTarget?>(null) }
+    var chatsAccount by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val runningChats = rememberRunningChats(api)
 
     suspend fun reload() {
         val client = api ?: return
@@ -1414,6 +1450,10 @@ private fun CodexAccountsPane(model: AppModel, focus: AccountFocusRequest? = nul
                         )
                     },
                 )
+                RunningChatsChip(account.id, account.label, runningChats[runningChatsKey("codex", account.id)].orEmpty()) {
+                    chatsAccount = account.id to account.label
+                }
+                codexAccountHold(account, u, now)?.let { AccountHoldLine(account.id, it) }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SettingsButton(
                         label = "Delete",
@@ -1440,6 +1480,10 @@ private fun CodexAccountsPane(model: AppModel, focus: AccountFocusRequest? = nul
             },
             onCancel = { capsEdit = null },
         )
+    }
+
+    chatsAccount?.let { (id, label) ->
+        RunningChatsDialog(model, runningChats[runningChatsKey("codex", id)].orEmpty(), label) { chatsAccount = null }
     }
 
     // Device Login Dialog
@@ -1722,6 +1766,8 @@ private fun AntigravityAccountsPane(model: AppModel) {
     var statusMsg by remember { mutableStateOf<String?>(null) }
     var isError by remember { mutableStateOf(false) }
     var guardTogglingId by remember { mutableStateOf<String?>(null) }
+    var chatsAccount by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val runningChats = rememberRunningChats(api)
 
     // Add / Re-login dialog state
     var showAddDialog by remember { mutableStateOf(false) }
@@ -1795,7 +1841,13 @@ private fun AntigravityAccountsPane(model: AppModel) {
         }
     }
 
+    chatsAccount?.let { (id, label) ->
+        RunningChatsDialog(model, runningChats[runningChatsKey("antigravity", id)].orEmpty(), label) { chatsAccount = null }
+    }
+
     AntigravityAccountsContent(
+        runningChats = runningChats,
+        onOpenChats = { account -> chatsAccount = account.id to account.label },
         accounts = accounts,
         usages = usages,
         strategy = strategy,
@@ -2011,6 +2063,9 @@ internal fun AntigravityAccountsContent(
     onSubmitAuthCode: () -> Unit = {},
     onCancelDialog: () -> Unit = {},
     now: Long = System.currentTimeMillis(),
+    /** The chats running on each account, by [runningChatsKey]. */
+    runningChats: Map<String, List<RunningChat>> = emptyMap(),
+    onOpenChats: (AntigravityAccount) -> Unit = {},
 ) {
     val tokens = LocalPpmTokens.current
     var capsEdit by remember { mutableStateOf<Pair<AntigravityAccount, CapsView>?>(null) }
@@ -2173,6 +2228,11 @@ internal fun AntigravityAccountsContent(
                     dailyGuardToggling = guardTogglingId == account.id,
                     onDailyGuardToggle = if (enabled && guard != null) ({ onToggleDailyGuard(account, guard.enabled) }) else null,
                 )
+
+                RunningChatsChip(account.id, account.label, runningChats[runningChatsKey("antigravity", account.id)].orEmpty()) {
+                    onOpenChats(account)
+                }
+                antigravityAccountHold(account, u, now)?.let { AccountHoldLine(account.id, it) }
 
                 if (stale) {
                     val fetchedMs = isoMillis(u.lastFetchedAt!!) ?: now
@@ -3306,4 +3366,23 @@ internal fun DesignSettingsContent(
             }
         }
     }
+}
+
+/** The list behind a card's "N running" chip; a row opens that chat. Closes by itself once the account runs none. */
+@Composable
+private fun RunningChatsDialog(model: AppModel, chats: List<RunningChat>, accountName: String, onClose: () -> Unit) {
+    if (chats.isEmpty()) {
+        LaunchedEffect(Unit) { onClose() }
+        return
+    }
+    RunningChatsSheet(
+        accountName = accountName,
+        chats = chats,
+        onOpen = { chat ->
+            onClose()
+            model.openLinkedSession(chat.project, chat.sessionId, chat.provider, chat.title ?: "Chat")
+        },
+        onDismiss = onClose,
+        forceBottomSheet = false,
+    )
 }

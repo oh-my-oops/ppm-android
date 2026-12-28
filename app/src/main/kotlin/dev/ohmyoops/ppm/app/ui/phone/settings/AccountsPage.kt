@@ -2,19 +2,32 @@ package dev.ohmyoops.ppm.app.ui.phone.settings
 
 import dev.ohmyoops.ppm.app.ui.AccountFocus
 import dev.ohmyoops.ppm.app.ui.AccountFocusRequest
+import dev.ohmyoops.ppm.app.ui.AccountHoldLine
+import dev.ohmyoops.ppm.app.ui.AccountPriorityRow
+import dev.ohmyoops.ppm.app.ui.AccountPrioritySheet
 import dev.ohmyoops.ppm.app.ui.AccountReveal
 import dev.ohmyoops.ppm.app.ui.ClaudeLimitResetsButton
 import dev.ohmyoops.ppm.app.ui.AccountCapsEditor
 import dev.ohmyoops.ppm.app.ui.CapsBlock
 import dev.ohmyoops.ppm.app.ui.CodexResetCreditButton
 import dev.ohmyoops.ppm.app.ui.DailyGuardBox
+import dev.ohmyoops.ppm.app.ui.RunningChatsChip
+import dev.ohmyoops.ppm.app.ui.RunningChatsSheet
 import dev.ohmyoops.ppm.app.ui.rememberAccountReveal
+import dev.ohmyoops.ppm.app.ui.rememberRunningChats
+import dev.ohmyoops.ppm.app.ui.runningChatsKey
+import dev.ohmyoops.ppm.client.setAccountPriority
 import dev.ohmyoops.ppm.client.spendClaudeLimitReset
 import dev.ohmyoops.ppm.client.spendCodexResetCredit
 import dev.ohmyoops.ppm.protocol.ClaudeLimitResetGrant
 import dev.ohmyoops.ppm.protocol.ClaudeLimitResets
+import dev.ohmyoops.ppm.protocol.RunningChat
+import dev.ohmyoops.ppm.state.AccountHold
 import dev.ohmyoops.ppm.state.CodexCredit
+import dev.ohmyoops.ppm.state.antigravityAccountHold
+import dev.ohmyoops.ppm.state.claudeAccountHold
 import dev.ohmyoops.ppm.state.claudeResetResultMessage
+import dev.ohmyoops.ppm.state.codexAccountHold
 import dev.ohmyoops.ppm.state.resetCreditOutcome
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
@@ -209,6 +222,10 @@ data class PhoneAccountCardData(
     val dailyGuard: DailyGuard? = null,
     /** What the card says about the account's usage caps, read only; an Antigravity account has one per model group. */
     val capsViews: List<CapsView> = emptyList(),
+    /** A Claude account's place in the order chats take accounts; null where there is none to set. */
+    val priority: Int? = null,
+    /** Why chats skip the account for now, and until when. */
+    val hold: AccountHold? = null,
 ) {
     val isEnabled: Boolean
         get() = status != "disabled"
@@ -251,6 +268,8 @@ fun PhoneAccountsPage(
     var codexBrowserFlow by remember { mutableStateOf<CodexBrowserLoginFlow?>(null) }
     var antigravityFlow by remember { mutableStateOf<AntigravityLoginFlow?>(null) }
 
+    val runningChats = rememberRunningChats(api)
+
     suspend fun reloadAll(refresh: Boolean = false) {
         val client = api ?: return
         loading = true
@@ -281,6 +300,8 @@ fun PhoneAccountsPage(
                     tokenNote = view.tokenNote?.text,
                     usageStale = view.stale,
                     usageUpdated = view.updatedAgo,
+                    priority = info?.priority,
+                    hold = claudeAccountHold(info, entry.usage, now),
                 )
             }
 
@@ -301,6 +322,7 @@ fun PhoneAccountsPage(
                     meters = codexPhoneMeters(u, now),
                     dailyGuard = u?.dailyGuard,
                     capsViews = listOf(capsView(null, acc.caps.caps, acc.caps.state, codexCapWindows(u ?: UsageInfo()), now)),
+                    hold = codexAccountHold(acc, u ?: UsageInfo(), now),
                 )
             }
 
@@ -328,6 +350,7 @@ fun PhoneAccountsPage(
                         val group = acc.groupCaps[key]
                         capsView(name, group?.caps, group?.state, AGY_CAP_WINDOWS, now, group = key)
                     },
+                    hold = antigravityAccountHold(acc, u, now),
                 )
             }
         } catch (e: CancellationException) {
@@ -466,6 +489,18 @@ fun PhoneAccountsPage(
                     client.renameAccount(card.id, label)
                     isError = false
                     statusMsg = "Account renamed to \"$label\"."
+                    scope.launch { reloadAll() }
+                }
+            },
+            runningChats = runningChats,
+            onOpenRunningChat = { chat ->
+                model.openLinkedSession(chat.project, chat.sessionId, chat.provider, chat.title ?: "Chat")
+            },
+            onSavePriority = api?.let { client ->
+                { card, priority ->
+                    // Throws the server's reason, which the sheet shows while staying open.
+                    client.setAccountPriority(card.id, priority)
+                    claudeCards = claudeCards.map { if (it.id == card.id) it.copy(priority = priority) else it }
                     scope.launch { reloadAll() }
                 }
             },
@@ -619,8 +654,15 @@ fun PhoneAccountsContent(
     onResetDone: (message: String, failed: Boolean) -> Unit = { _, _ -> },
     /** Opens every account setting the tablet shows; null leaves the row out. */
     onOpenAllSettings: (() -> Unit)? = null,
+    /** The chats running on each account, by [runningChatsKey]. */
+    runningChats: Map<String, List<RunningChat>> = emptyMap(),
+    onOpenRunningChat: (RunningChat) -> Unit = {},
+    /** Saves a Claude account's priority; null leaves the card without the row. */
+    onSavePriority: (suspend (PhoneAccountCardData, Int) -> Unit)? = null,
 ) {
     val tokens = LocalPpmTokens.current
+    var priorityCard by remember { mutableStateOf<PhoneAccountCardData?>(null) }
+    var chatsCard by remember { mutableStateOf<PhoneAccountCardData?>(null) }
     var menuCard by remember { mutableStateOf<PhoneAccountCardData?>(null) }
     var renameCard by remember { mutableStateOf<PhoneAccountCardData?>(null) }
     var capsEdit by remember { mutableStateOf<Pair<PhoneAccountCardData, CapsView>?>(null) }
@@ -702,6 +744,9 @@ fun PhoneAccountsContent(
                     onEditCaps = onSaveCaps?.let { { view -> capsEdit = card to view } },
                     onOpenSignIn = { signInSheetOpen = true },
                     onOpenMenu = { menuCard = card },
+                    chats = runningChats[runningChatsKey(card.provider, card.id)].orEmpty(),
+                    onOpenChats = { chatsCard = card },
+                    onEditPriority = onSavePriority?.let { { priorityCard = card } },
                     reveal = rememberAccountReveal(focus, card.id),
                     resets = when {
                         claudeSpend != null -> {
@@ -803,6 +848,34 @@ fun PhoneAccountsContent(
         }
     }
 
+    val prioritised = priorityCard
+    val prioritisedValue = prioritised?.priority
+    if (prioritised != null && prioritisedValue != null && onSavePriority != null) {
+        AccountPrioritySheet(
+            name = prioritised.label,
+            current = prioritisedValue,
+            onSave = { priority -> onSavePriority(prioritised, priority); priorityCard = null },
+            onCancel = { priorityCard = null },
+            forceBottomSheet = true,
+        )
+    }
+
+    chatsCard?.let { card ->
+        val chats = runningChats[runningChatsKey(card.provider, card.id)].orEmpty()
+        // The last chat ended while the list was open: it closes rather than come back by itself later.
+        if (chats.isEmpty()) {
+            LaunchedEffect(card.id) { chatsCard = null }
+        } else {
+            RunningChatsSheet(
+                accountName = card.label,
+                chats = chats,
+                onOpen = { chat -> chatsCard = null; onOpenRunningChat(chat) },
+                onDismiss = { chatsCard = null },
+                forceBottomSheet = true,
+            )
+        }
+    }
+
     val editing = capsEdit
     if (editing != null && onSaveCaps != null) {
         AccountCapsEditor(
@@ -884,6 +957,9 @@ private fun PhoneAccountCard(
     onEditCaps: ((CapsView) -> Unit)?,
     onOpenSignIn: () -> Unit,
     onOpenMenu: () -> Unit,
+    chats: List<RunningChat>,
+    onOpenChats: () -> Unit,
+    onEditPriority: (() -> Unit)?,
     reveal: AccountReveal? = null,
     resets: (@Composable () -> Unit)? = null,
 ) {
@@ -1003,6 +1079,8 @@ private fun PhoneAccountCard(
             }
         }
 
+        RunningChatsChip(card.id, card.label, chats, onOpenChats)
+
         // What is wrong with the login: said once, above the numbers it makes untrustworthy.
         if (card.tokenNote != null) {
             BasicText(
@@ -1079,8 +1157,11 @@ private fun PhoneAccountCard(
             }
         }
 
-        // Under the bars, in the order of every provider's card: caps, then the Daily guard.
+        card.hold?.let { AccountHoldLine(card.id, it) }
+
+        // Under the bars, in the order of every provider's card: caps, then priority, then the Daily guard.
         if (onEditCaps != null || card.capsViews.any { !it.isEmpty }) CapsBlock(card.capsViews, onEdit = onEditCaps)
+        if (card.priority != null && onEditPriority != null) AccountPriorityRow(card.id, card.priority, onEditPriority)
         card.dailyGuard?.let { DailyGuardBox(it, onToggleDailyGuard, guardToggling) }
 
         // The account's free resets, a section of its own at the bottom of the card.

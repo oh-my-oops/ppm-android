@@ -7,6 +7,7 @@ import dev.ohmyoops.ppm.protocol.ClaudeLimitResetAnswer
 import dev.ohmyoops.ppm.protocol.CapWindow
 import dev.ohmyoops.ppm.protocol.CodexAccount
 import dev.ohmyoops.ppm.protocol.ContributingRange
+import dev.ohmyoops.ppm.protocol.RunningChat
 import dev.ohmyoops.ppm.protocol.UsageContributing
 import dev.ohmyoops.ppm.protocol.UsageInfo
 import dev.ohmyoops.ppm.protocol.array
@@ -72,6 +73,15 @@ suspend fun ApiClient.usageContributing(range: ContributingRange, accountId: Str
 suspend fun ApiClient.setAccountStatus(id: String, status: String) {
     call("PATCH", "/api/accounts/${ApiClient.escape(id)}", body = buildJsonObject { put("status", status) })
 }
+
+/** `PATCH /api/accounts/:id {priority}`: higher is used first; 0 is the default order. */
+suspend fun ApiClient.setAccountPriority(id: String, priority: Int) {
+    call("PATCH", "/api/accounts/${ApiClient.escape(id)}", body = buildJsonObject { put("priority", priority) })
+}
+
+/** `GET /api/accounts/running-chats`: the chats running right now on an account of any provider. */
+suspend fun ApiClient.runningChats(): List<RunningChat> =
+    call("GET", "/api/accounts/running-chats")["items"].array.orEmpty().mapNotNull(RunningChat::from)
 
 /**
  * `PATCH /api/accounts/:id {label}`: gives a Claude account a name of its own (`account-rename-dialog.tsx`).
