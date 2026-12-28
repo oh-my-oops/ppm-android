@@ -259,18 +259,24 @@ class AppTasks internal constructor(private val model: AppModel) {
      * Runs one write (`useTaskWrite().run`): its answer is folded in, a stale one re-read (null,
      * already told), a manager project asked "Tell the manager now?", any other failure a toast.
      */
-    fun write(taskId: String?, run: suspend (ApiClient) -> TaskWriteResult, then: (TaskWriteResult) -> Unit = {}) {
+    fun write(
+        taskId: String?,
+        run: suspend (ApiClient) -> TaskWriteResult,
+        refused: () -> Unit = {},
+        then: (TaskWriteResult) -> Unit = {},
+    ) {
         val api = model.api ?: return
         val s = store ?: return
         model.scope.launch {
             try {
-                val answer = s.write(taskId) { run(api) } ?: return@launch
+                val answer = s.write(taskId) { run(api) } ?: return@launch refused()
                 offerManagerPrompt(answer)
                 then(answer)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 model.toast(ErrorToastMessage(e.message?.ifBlank { null } ?: "Could not save the task"))
+                refused()
             }
         }
     }

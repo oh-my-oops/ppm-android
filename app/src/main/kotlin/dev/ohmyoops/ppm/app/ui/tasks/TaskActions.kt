@@ -70,6 +70,9 @@ interface TaskActions {
     /** A `TaskPatch` (null clears a field). */
     fun patch(task: TaskDto, patch: JsonObject)
 
+    /** [patch] for a form: [done] says whether it landed, so a refused one keeps what was typed. */
+    fun patch(task: TaskDto, patch: JsonObject, done: (Boolean) -> Unit)
+
     fun close(task: TaskDto)
 
     fun reopen(task: TaskDto)
@@ -152,10 +155,12 @@ class AppTaskActions(private val model: AppModel, private val clipboard: (String
         }
     }
 
-    override fun patch(task: TaskDto, patch: JsonObject) {
+    override fun patch(task: TaskDto, patch: JsonObject) = patch(task, patch) {}
+
+    override fun patch(task: TaskDto, patch: JsonObject, done: (Boolean) -> Unit) {
         val t = fresh(task)
         tasks.keepTab(t.id)
-        tasks.write(t.id, { api -> api.taskPatch(t.id, t.revision, patch) })
+        tasks.write(t.id, { api -> api.taskPatch(t.id, t.revision, patch) }, then = { done(true) }, refused = { done(false) })
     }
 
     override fun close(task: TaskDto) {

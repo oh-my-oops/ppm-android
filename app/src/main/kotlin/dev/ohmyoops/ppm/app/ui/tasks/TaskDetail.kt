@@ -71,6 +71,7 @@ import dev.ohmyoops.ppm.protocol.fieldValueText
 import dev.ohmyoops.ppm.protocol.get
 import dev.ohmyoops.ppm.protocol.string
 import dev.ohmyoops.ppm.protocol.bool
+import dev.ohmyoops.ppm.state.tasks.milestoneScheduleIds
 import dev.ohmyoops.ppm.state.settings.ScheduleRowState
 import dev.ohmyoops.ppm.state.settings.nextRunText
 import dev.ohmyoops.ppm.state.settings.parseSchedulesList
@@ -207,8 +208,10 @@ private fun TaskDetailTablet(p: TaskPagePieces, preview: Boolean) {
     BoxWithConstraints(Modifier.fillMaxSize().background(tokens.bgSolid.color).testTag("task-detail")) {
         val main: @Composable ColumnScope.() -> Unit = {
             TaskDetailHeader(p, preview)
+            TaskWakeWarnings(p.detail.wakeWarnings)
             if (task.type == "decision" || task.decision != null) DecisionCard(p)
-            RemindersCard(p.model, task.id)
+            RemindersCard(p.model, task.id, milestoneScheduleIds(task.milestones))
+            TaskMilestonesCard(p)
             ResultCard(p)
             NotesCard(p)
             LinksCard(p)
@@ -382,7 +385,7 @@ private fun DecisionCard(p: TaskPagePieces) {
 
 /** The reminders this task owns, each with Remove; nothing while there is none. */
 @Composable
-private fun RemindersCard(model: AppModel, taskId: String) {
+private fun RemindersCard(model: AppModel, taskId: String, exclude: Set<Int>) {
     val tokens = LocalPpmTokens.current
     val api = model.api
     var tick by remember { mutableStateOf(0) }
@@ -390,7 +393,7 @@ private fun RemindersCard(model: AppModel, taskId: String) {
         val off = model.events?.onSchedulesChanged { tick++ }
         onDispose { off?.invoke() }
     }
-    val reminders by produceState(emptyList<ScheduleRowState>(), api, taskId, tick) {
+    val all by produceState(emptyList<ScheduleRowState>(), api, taskId, tick) {
         if (api == null) return@produceState
         try {
             value = parseSchedulesList(api.taskReminders(taskId))
@@ -401,6 +404,7 @@ private fun RemindersCard(model: AppModel, taskId: String) {
         }
     }
     val scope = rememberCoroutineScope()
+    val reminders = all.filter { it.id !in exclude }
     if (reminders.isEmpty()) return
     Column(Modifier.fillMaxWidth().testTag("task-reminders"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         for (r in reminders) {
@@ -1017,8 +1021,10 @@ private fun TaskDetailPhone(p: TaskPagePieces, sheet: TaskSheetControls?, onBack
                         T("$away ${if (away == 1) "change" else "changes"} · see Activity", 12f, tokens.text2.color)
                     }
                 }
+                TaskWakeWarnings(p.detail.wakeWarnings)
                 if (task.type == "decision" || task.decision != null) DecisionCard(p)
-                RemindersCard(p.model, task.id)
+                RemindersCard(p.model, task.id, milestoneScheduleIds(task.milestones))
+                TaskMilestonesCard(p)
                 WorkingSessionBlock(p, phone = true)
                 ResultCard(p)
                 NotesCard(p)

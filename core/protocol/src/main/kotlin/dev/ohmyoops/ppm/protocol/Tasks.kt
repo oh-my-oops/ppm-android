@@ -159,6 +159,8 @@ data class TaskDto(
     val notes: String?,
     val dueDate: String?,
     val dueAt: TaskDueAt? = null,
+    /** Times along the way; null when an older server sends none. */
+    val milestones: List<TaskMilestone>? = null,
     val tags: List<String>,
     val assigneeMemberId: String?,
     val waitingOnMemberId: String?,
@@ -220,6 +222,7 @@ data class TaskDto(
                     val zone = d["timezone"].string
                     if (at == null || zone == null) null else TaskDueAt(at, zone, d["atMs"].long)
                 },
+                milestones = json["milestones"].array?.mapNotNull(TaskMilestone::from),
                 tags = json["tags"].array.orEmpty().mapNotNull { it.string },
                 assigneeMemberId = json["assigneeMemberId"].string,
                 waitingOnMemberId = json["waitingOnMemberId"].string,
@@ -295,7 +298,28 @@ data class TaskListResponse(val tasks: List<TaskDto>, val projects: List<TaskPro
     }
 }
 
-data class TaskDetail(val task: TaskDto, val children: List<TaskDto>, val linkStates: List<TaskLinkState>, val jiraSite: String?) {
+/** A time along the way; [scheduleId] is the schedule that wakes a chat for it, null when nothing does. */
+data class TaskMilestone(val id: String, val label: String, val at: String, val timezone: String, val atMs: Long, val scheduleId: Int?) {
+    companion object {
+        fun from(json: JsonElement?): TaskMilestone? {
+            val id = json["id"].string ?: return null
+            val at = json["at"].string ?: return null
+            val zone = json["timezone"].string ?: return null
+            return TaskMilestone(id, json["label"].string ?: "", at, zone, json["atMs"].long ?: 0, json["scheduleId"].int)
+        }
+    }
+}
+
+/** A time in the next 24 h that no schedule wakes a chat for, in the server's own words. */
+data class TaskWakeWarning(val label: String, val atMs: Long, val message: String)
+
+data class TaskDetail(
+    val task: TaskDto,
+    val children: List<TaskDto>,
+    val linkStates: List<TaskLinkState>,
+    val jiraSite: String?,
+    val wakeWarnings: List<TaskWakeWarning> = emptyList(),
+) {
     companion object {
         fun from(json: JsonElement?): TaskDetail? {
             val task = TaskDto.from(json["task"]) ?: return null
@@ -304,6 +328,9 @@ data class TaskDetail(val task: TaskDto, val children: List<TaskDto>, val linkSt
                 json["children"].array.orEmpty().mapNotNull(TaskDto::from),
                 json["linkStates"].array.orEmpty().mapNotNull(TaskLinkState::from),
                 json["jiraSite"].string,
+                json["wakeWarnings"].array.orEmpty().mapNotNull { w ->
+                    w["message"].string?.let { TaskWakeWarning(w["label"].string ?: "", w["atMs"].long ?: 0, it) }
+                },
             )
         }
     }

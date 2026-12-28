@@ -41,43 +41,59 @@ import kotlinx.serialization.json.JsonObject
 @Composable
 internal fun DueTimeField(dueAt: TaskDueAt?, onSave: (JsonObject) -> Unit) {
     val tokens = LocalPpmTokens.current
+    val device = ZoneId.systemDefault()
+    var zone by remember(dueAt) { mutableStateOf(dueAt?.timezone ?: device.id) }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        ZonedTimeInput(
+            dueAt?.at, zone, "Due time", "task-due-time",
+            onPick = { onSave(dueAtPatch(it, zone)) },
+            onClear = { onSave(dueAtPatch(null, zone)) },
+            onZone = { next ->
+                zone = next
+                dueZonePatch(dueAt, next)?.let(onSave)
+            },
+        )
+        if (dueAt != null && dueAt.timezone != device.id) T(dueTimeLabel(dueAt, device), 12f, tokens.text3.color, maxLines = 3)
+    }
+}
+
+/** A wall clock and its zone: the row opens the date and time pickers, × clears it. */
+@Composable
+internal fun ZonedTimeInput(
+    at: String?,
+    zone: String,
+    label: String,
+    tag: String,
+    onPick: (String) -> Unit,
+    onClear: () -> Unit,
+    onZone: (String) -> Unit,
+) {
+    val tokens = LocalPpmTokens.current
     val context = LocalContext.current
     val shape = RoundedCornerShape(6.dp)
     val device = ZoneId.systemDefault()
-    var zone by remember(dueAt) { mutableStateOf(dueAt?.timezone ?: device.id) }
     val zones = remember(zone, device) {
         val all = ZoneId.getAvailableZoneIds().sorted()
         (if (zone in all) all else listOf(zone) + all).map { SelectOption(it, if (it == device.id) "$it (this device)" else it) }
     }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 28.dp).clip(shape).border(1.dp, tokens.borderSoft.color, shape)
-                .ppmClickable(shape = shape, onClickLabel = "Due time") {
-                    val start = dueAt?.at?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() } ?: LocalDateTime.now()
-                    pickDay(context, start.toLocalDate().toString(), null) { day ->
-                        TimePickerDialog(context, { _, hour, minute ->
-                            onSave(dueAtPatch("%sT%02d:%02d".format(Locale.ROOT, day, hour, minute), zone))
-                        }, start.hour, start.minute, true).show()
-                    }
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 28.dp).clip(shape).border(1.dp, tokens.borderSoft.color, shape)
+            .ppmClickable(shape = shape, onClickLabel = label) {
+                val start = at?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() } ?: LocalDateTime.now()
+                pickDay(context, start.toLocalDate().toString(), null) { day ->
+                    TimePickerDialog(context, { _, hour, minute ->
+                        onPick("%sT%02d:%02d".format(Locale.ROOT, day, hour, minute))
+                    }, start.hour, start.minute, true).show()
                 }
-                .testTag("task-due-time")
-                .padding(start = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            dev.ohmyoops.ppm.design.PpmIcon(TaskIcons.Calendar, 13.dp, tokens.text3.color)
-            T(dueAt?.at?.replace('T', ' ') ?: "—", 13f, if (dueAt == null) tokens.text3.color else tokens.text.color, modifier = Modifier.weight(1f))
-            if (dueAt != null) IconBtn(ProductIcon.X, "Clear due time", size = 26.dp) { onSave(dueAtPatch(null, zone)) }
-        }
-        SelectField(
-            zone,
-            zones,
-            { next ->
-                zone = next
-                dueZonePatch(dueAt, next)?.let(onSave)
-            },
-            Modifier.fillMaxWidth().testTag("task-due-time-zone"),
-        )
-        if (dueAt != null && dueAt.timezone != device.id) T(dueTimeLabel(dueAt, device), 12f, tokens.text3.color, maxLines = 3)
+            }
+            .testTag(tag)
+            .padding(start = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        dev.ohmyoops.ppm.design.PpmIcon(TaskIcons.Calendar, 13.dp, tokens.text3.color)
+        T(at?.replace('T', ' ') ?: "—", 13f, if (at == null) tokens.text3.color else tokens.text.color, modifier = Modifier.weight(1f))
+        if (at != null) IconBtn(ProductIcon.X, "Clear " + label.lowercase(), size = 26.dp) { onClear() }
     }
+    SelectField(zone, zones, onZone, Modifier.fillMaxWidth().testTag("$tag-zone"))
 }

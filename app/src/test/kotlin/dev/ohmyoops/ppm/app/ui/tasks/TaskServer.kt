@@ -56,6 +56,9 @@ class TaskServer(
     val enabled: Boolean = true,
     val managers: String = """{"managers":[{"sessionId":"mgr-1","projectName":"ppm","providerId":"claude"}]}""",
     val history: String = """[{"id":5,"taskId":"$TASK_A","at":1700000000000,"actor":{"kind":"ai","label":"Claude","sessionId":"chat-1"},"via":"tool","kind":"field","field":"urgency","from":"week","to":"now","reason":"Release is today","unattended":false,"undoable":true,"undoneBy":null}]""",
+    var wakeWarnings: String = "[]",
+    var schedules: String = "[]",
+    var refusePatch: Boolean = false,
 ) : Dispatcher() {
     val seen = CopyOnWriteArrayList<Pair<String, String>>()
 
@@ -78,7 +81,7 @@ class TaskServer(
         val id = path.removePrefix("/api/tasks/").substringBefore('/')
         return when {
             path == "/api/assistant/managers" -> ok(managers)
-            path == "/api/schedules" -> ok("""{"schedules":[]}""")
+            path == "/api/schedules" -> ok("""{"schedules":$schedules}""")
             path == "/api/tasks" && method == "GET" -> {
                 val session = request.url.queryParameter("session")
                 val rows = tasks.values.filter { session == null || it.contains("\"workingSessionId\":\"$session\"") }
@@ -89,12 +92,14 @@ class TaskServer(
             path == "/api/tasks/link-states" -> ok("""{"tasks":{}}""")
             path.endsWith("/history") -> ok(history)
             path.startsWith("/api/tasks/history/") -> written(TASK_A)
-            method == "GET" && id in tasks -> ok("""{"task":${tasks[id]},"children":[],"linkStates":[],"jiraSite":null}""")
+            method == "GET" && id in tasks -> ok("""{"task":${tasks[id]},"children":[],"linkStates":[],"jiraSite":null,"wakeWarnings":$wakeWarnings}""")
             method == "POST" && path.endsWith("/close") && id in tasks -> {
                 tasks[id] = tasks.getValue(id).replace("\"baseGroup\":\"not_started\"", "\"baseGroup\":\"closed\"")
                     .replace("\"baseGroup\":\"active\"", "\"baseGroup\":\"closed\"").replace("\"revision\":1", "\"revision\":2")
                 written(id)
             }
+            method == "PATCH" && refusePatch -> MockResponse.Builder().code(409).addHeader("Content-Type", "application/json")
+                .body("""{"ok":false,"error":"This task changed in the meantime"}""").build()
             id in tasks -> written(id)
             else -> ok("null")
         }
