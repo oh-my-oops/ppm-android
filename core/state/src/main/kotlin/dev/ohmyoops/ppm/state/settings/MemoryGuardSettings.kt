@@ -20,6 +20,8 @@ object MemoryGuardSettings {
     const val MAX_IDLE_CLI_RELEASE_MINUTES = 7 * 24 * 60
     const val DEFAULT_HEAVY_MAX_PARALLEL = 1
     const val MAX_HEAVY_MAX_PARALLEL = 8
+    const val DEFAULT_CHAT_MEMORY_MAX_GB = 16.0
+    const val MAX_CHAT_MEMORY_MAX_GB = 1024.0
 
     const val HEAVY_GATE_LABEL = "Queue heavy jobs (tests, builds)"
     const val HEAVY_GATE_DESCRIPTION =
@@ -61,9 +63,16 @@ object MemoryGuardSettings {
         "Even with its tab open. The subprocess and its MCP servers take about 1.2 GB; the chat's next message starts a new one, which takes a few seconds.",
         MAX_IDLE_CLI_RELEASE_MINUTES.toDouble(), 1.0, "ai-idle-cli-release",
     )
+    val chatMemory = Field(
+        "chat_memory_max_gb",
+        "Memory cap per chat (GB, 0 = off)",
+        "The most one chat's commands may hold at once, RAM and swap together: its test runs, builds, servers and MCP servers, not the chat's own Claude process. The command that crosses it is stopped by the kernel, and you and the chat are told which. A change applies to running chats within seconds. Linux with systemd only.",
+        MAX_CHAT_MEMORY_MAX_GB, 1.0, "ai-chat-memory-max",
+    )
+
     /** The fields above the heavy-jobs switch, then those below it; the job limit shows only while the switch is on. */
     val beforeGate: List<Field> = listOf(warn, block)
-    fun afterGate(settings: AiSettings): List<Field> = listOfNotNull(heavyParallel.takeIf { gateOn(settings) }, idleRelease)
+    fun afterGate(settings: AiSettings): List<Field> = listOfNotNull(heavyParallel.takeIf { gateOn(settings) }, idleRelease, chatMemory)
 
     /** `heavy_gate_enabled !== false`: on until switched off. */
     fun gateOn(settings: AiSettings): Boolean = settings.heavyGateEnabled != false
@@ -79,6 +88,7 @@ object MemoryGuardSettings {
             listOfNotNull(settings.heavyMaxParallel, settings.heavyJobsMax).firstOrNull { it in 0..MAX_HEAVY_MAX_PARALLEL }
                 ?: DEFAULT_HEAVY_MAX_PARALLEL
             ).toDouble()
+        chatMemory.key -> settings.chatMemoryMaxGb?.takeIf { it in 0.0..MAX_CHAT_MEMORY_MAX_GB } ?: DEFAULT_CHAT_MEMORY_MAX_GB
         else -> (settings.idleCliReleaseMinutes?.takeIf { it in 0..MAX_IDLE_CLI_RELEASE_MINUTES } ?: DEFAULT_IDLE_CLI_RELEASE_MINUTES).toDouble()
     }
 
@@ -104,6 +114,7 @@ object MemoryGuardSettings {
         warn.key -> settings.copy(memoryWarnFreeGb = n)
         block.key -> settings.copy(memoryBlockFreeGb = n)
         heavyParallel.key -> settings.copy(heavyMaxParallel = n.toInt())
+        chatMemory.key -> settings.copy(chatMemoryMaxGb = n)
         else -> settings.copy(idleCliReleaseMinutes = n.toInt())
     }
 }

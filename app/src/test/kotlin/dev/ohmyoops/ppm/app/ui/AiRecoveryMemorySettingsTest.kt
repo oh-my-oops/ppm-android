@@ -127,6 +127,12 @@ class AiRecoveryMemorySettingsTest {
         composeRule.waitUntil(5_000) { sent().size == 2 }
         assertEquals("""{"heavy_gate_enabled":false}""", sent()[1])
         composeRule.waitUntil(5_000) { !shown("phone-ai-heavy-jobs-max") }
+
+        assertEquals("the default cap", "16", text("phone-ai-chat-memory-max"))
+        composeRule.onNodeWithTag("phone-ai-chat-memory-max").performScrollTo().performTextReplacement("2000")
+        composeRule.onNodeWithTag("phone-ai-chat-memory-max").performImeAction()
+        composeRule.waitUntil(5_000) { sent().size == 3 }
+        assertEquals("""{"chat_memory_max_gb":1024.0}""", sent()[2])
     }
 
     @Test
