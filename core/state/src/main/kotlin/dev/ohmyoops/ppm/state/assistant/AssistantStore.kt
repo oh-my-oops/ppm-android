@@ -2,26 +2,28 @@ package dev.ohmyoops.ppm.state.assistant
 
 import dev.ohmyoops.ppm.client.ApiClient
 import dev.ohmyoops.ppm.client.CardRefusal
+import dev.ohmyoops.ppm.client.OrgRuleScope
+import dev.ohmyoops.ppm.client.ReplyRequestAction
 import dev.ohmyoops.ppm.client.answerAssistantCard
 import dev.ohmyoops.ppm.client.answerAssistantQuestions
 import dev.ohmyoops.ppm.client.assistantAwaitingCards
 import dev.ohmyoops.ppm.client.assistantBasics
-import dev.ohmyoops.ppm.client.assistantSnoozedCards
 import dev.ohmyoops.ppm.client.assistantCards
 import dev.ohmyoops.ppm.client.assistantMainSession
 import dev.ohmyoops.ppm.client.assistantOpenCards
+import dev.ohmyoops.ppm.client.assistantReplyRequest
 import dev.ohmyoops.ppm.client.assistantSettings
-import dev.ohmyoops.ppm.client.patchAssistantSettings
+import dev.ohmyoops.ppm.client.assistantSnoozedCards
 import dev.ohmyoops.ppm.client.assistantTelegram
 import dev.ohmyoops.ppm.client.assistantWaiting
 import dev.ohmyoops.ppm.client.chooseAssistantCardOption
 import dev.ohmyoops.ppm.client.chooseAssistantCardOptions
-import dev.ohmyoops.ppm.client.decideRulesChange
 import dev.ohmyoops.ppm.client.decideOrgRulesLayer
-import dev.ohmyoops.ppm.client.OrgRuleScope
+import dev.ohmyoops.ppm.client.decideRulesChange
 import dev.ohmyoops.ppm.client.dismissAssistantCard
 import dev.ohmyoops.ppm.client.managerChats
 import dev.ohmyoops.ppm.client.okAssistantCard
+import dev.ohmyoops.ppm.client.patchAssistantSettings
 import dev.ohmyoops.ppm.client.replyToAssistantCard
 import dev.ohmyoops.ppm.client.restoreAssistantCard
 import dev.ohmyoops.ppm.client.setAssistantMainSession
@@ -383,6 +385,10 @@ class AssistantStore(
         act { api.answerAssistantQuestions(card.id, answers) }
 
     suspend fun dismiss(card: AssistantCard): String? = act { api.dismissAssistantCard(card.id, card.payload.rev) }
+
+    /** Moves a tracked reply request on; the answer to the original card is not touched. */
+    suspend fun replyRequest(cardId: String, replyId: String, action: ReplyRequestAction): String? =
+        act { api.assistantReplyRequest(cardId, replyId, action) }
 
     suspend fun decideRules(card: AssistantCard, approve: Boolean): String? = decideHeldRules(api, card, approve)
 

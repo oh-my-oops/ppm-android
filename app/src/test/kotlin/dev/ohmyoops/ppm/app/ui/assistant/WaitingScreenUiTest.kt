@@ -202,4 +202,37 @@ class WaitingScreenUiTest {
         show(1100, mobile = false)
         assertEquals(true, has("You're all caught up"))
     }
+
+    private fun replyCard(unread: Boolean, state: String = "blocked") = ScriptedAssistantServer.card(
+        "o1", "needs_decision",
+        extra = ""","replyRequests":[{"id":"q","cardId":"o1","state":"$state","reply":"Check the host","result":"Cannot reach it",
+            |"resultCard":"r9","createdAt":1000,"updatedAt":2000,"unread":$unread,"userNotified":true}]""".trimMargin(),
+    )
+
+    @Test
+    fun `a card's reply request shows where it stands and each of its controls reaches the server`() {
+        server.route("POST /api/assistant/cards/o1/replies/q/read") { """{"card":""" + replyCard(unread = false) + "}" }
+        server.route("POST /api/assistant/cards/o1/replies/q/retry") { """{"card":""" + replyCard(unread = false, state = "pending") + "}" }
+        server.route("POST /api/assistant/cards/o1/replies/q/close") { """{"card":""" + replyCard(unread = false, state = "closed") + "}" }
+        show(1100, mobile = false, replyCard(unread = true))
+        assertEquals(true, has("Your request", substring = true))
+        assertEquals(true, has("Check the host"))
+        assertEquals(true, has("Result blocked \u00B7 New"))
+        assertEquals(true, has("Cannot reach it"))
+        assertEquals(true, has("Linked result card"))
+        assertEquals(true, has("Still waiting. Automatic reminders have stopped."))
+
+        fun press(tag: String) {
+            composeRule.onNode(hasTestTag(tag)).performScrollTo().performClick()
+            composeRule.waitForIdle()
+        }
+        press("assistant-reply-read-q")
+        waitFor { has("Result blocked") }
+        assertEquals(0, count("assistant-reply-read-q"))
+        press("assistant-reply-retry-q")
+        waitFor { has("Waiting for result") }
+        press("assistant-reply-close-q")
+        waitFor { has("Closed") }
+        assertEquals(0, count("assistant-reply-close-q"))
+    }
 }
