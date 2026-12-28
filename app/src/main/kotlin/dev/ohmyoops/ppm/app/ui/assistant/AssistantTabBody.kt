@@ -124,7 +124,7 @@ fun AssistantTabBody(model: AppModel, tab: WorkspaceTab) {
 }
 
 @Composable
-private fun Notice(text: String, fill: Boolean = true) {
+internal fun Notice(text: String, fill: Boolean = true) {
     val tokens = LocalPpmTokens.current
     Box(if (fill) Modifier.fillMaxSize() else Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
         BasicText(

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -22,10 +23,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -174,6 +177,27 @@ fun AssistantCardView(model: AppModel, card: AssistantCard) {
 }
 
 /**
+ * How the Waiting screen draws the card it has open: the body scrolls, with the screen's own lines
+ * above and below it, and the buttons stay pinned over the reply box. A card that is not framed is
+ * the bordered card of a list.
+ */
+class WaitingCardFrame(
+    val above: @Composable () -> Unit,
+    val below: @Composable () -> Unit,
+    val footer: @Composable () -> Unit,
+)
+
+val LocalWaitingCardFrame = compositionLocalOf<WaitingCardFrame?> { null }
+
+/** The frame's head has written the title, so the card does not write it again. */
+private val LocalCardTitleInHead = compositionLocalOf { false }
+
+@Composable
+private fun ColumnScope.CardPane(framed: Boolean, content: @Composable ColumnScope.() -> Unit) {
+    if (framed) Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()), content = content) else content()
+}
+
+/**
  * The frame every card shares (`CardShell`): the head (kind, project, time), the provenance line,
  * the body, the manager's answer to a reply, and the buttons while it waits or how it ended.
  * A long press opens its menu: Reply, Open manager chat, Dismiss.
@@ -194,20 +218,27 @@ fun CardShell(
     val status = cardStatusLine(card)
     val waiting = card.status == "open" && look.tone == CardTone.NEED
     val host = LocalCardReplyHost.current
+    val frame = LocalWaitingCardFrame.current
     var menu by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(12.dp)
     // A card's buttons are the app's standard: 28 dp, the chip row's 26 dp on a phone.
-    CompositionLocalProvider(LocalCardButtonPhoneHeight provides 26.dp, LocalCardButtonStandard provides true) {
+    // The frame is this card's alone: a card drawn inside it is an ordinary one.
+    CompositionLocalProvider(LocalCardButtonPhoneHeight provides 26.dp, LocalCardButtonStandard provides true, LocalWaitingCardFrame provides null, LocalCardTitleInHead provides (frame != null)) {
     Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(tokens.panel.color, shape)
-            .cssBorder((if (waiting) tokens.error.opacity(0.35) else tokens.border).color, shape)
+        (
+            if (frame != null) Modifier.fillMaxSize()
+            else Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(tokens.panel.color, shape)
+                .cssBorder((if (waiting) tokens.error.opacity(0.35) else tokens.border).color, shape)
+            )
             .contextMenuGesture { menu = true }
             .testTag("assistant-card-${card.kind}"),
     ) {
-        Row(
+        CardPane(frame != null) {
+        if (frame != null) frame.above()
+        else Row(
             Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -231,6 +262,7 @@ fun CardShell(
                 CardTaskClosedLine(card)
             }
         }
+        frame?.below?.invoke()
         // Each reply the user gave on this card, with the manager's answer under it, in order.
         CardFollowUpThread(model, card)
         val note = card.answer?.note
@@ -241,37 +273,41 @@ fun CardShell(
                 style = ppmText(12f).copy(color = tokens.error.color),
             )
         }
+        }
+        // The screen's own bar holds Open chat and Dismiss, so a framed card leaves them out.
+        val lesser = secondary.takeIf { frame == null }
         if (status != null) {
             Box(Modifier.fillMaxWidth().height(1.dp).background(tokens.border.color))
             BasicText(status, Modifier.padding(horizontal = 14.dp, vertical = 8.dp).testTag("assistant-card-status"), style = ppmText(12f).copy(color = tokens.text3.color))
             if (card.withdrawal != null) WithdrawnCardActions(model, card)
             if (error != null) CardError(error, Modifier.padding(start = 14.dp, end = 14.dp, bottom = 10.dp))
-        } else if (actions != null || secondary != null) {
+        } else if (actions != null || lesser != null) {
             Box(Modifier.fillMaxWidth().height(1.dp).background(tokens.border.color))
             Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (error != null) CardError(error)
                 // On a phone the lesser actions sit above, the answers under the thumb, first on the right.
                 if (mobile) {
-                    if (secondary != null) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), content = secondary)
+                    if (lesser != null) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), content = lesser)
                     if (actions != null) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), content = actions)
                 } else {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (actions != null) actions()
                         Spacer(Modifier.weight(1f))
-                        if (secondary != null) secondary()
+                        if (lesser != null) lesser()
                     }
                 }
             }
         } else if (error != null) {
             CardError(error, Modifier.padding(start = 14.dp, end = 14.dp, bottom = 10.dp))
         }
+        frame?.footer?.invoke()
     }
     }
     if (menu) CardMenuSheet(model, card, host, onDismiss = { menu = false })
 }
 
 @Composable
-private fun toneColors(tone: CardTone): Pair<Rgba, Rgba> {
+internal fun toneColors(tone: CardTone): Pair<Rgba, Rgba> {
     val tokens = LocalPpmTokens.current
     return when (tone) {
         CardTone.NEED, CardTone.FAIL -> tokens.error.opacity(0.1) to tokens.error
@@ -343,6 +379,7 @@ fun CardText(text: String, fold: Boolean) {
 
 @Composable
 private fun CardTitle(text: String) {
+    if (LocalCardTitleInHead.current) return
     BasicText(text, Modifier.testTag("assistant-card-title"), style = ppmText(15f, FontWeight.SemiBold, lineHeight = 20f).copy(color = LocalPpmTokens.current.text.color))
 }
 
@@ -487,6 +524,8 @@ fun DecisionCardView(model: AppModel, card: AssistantCard) {
     // An OK or a choice goes to the manager chat; with none, the server refuses it whatever okOffered says.
     val pressable = card.okOffered && cardTakesAnswersHere(card)
     val limits = multiSelectLimits(card.payload)
+    // On the Waiting screen a press only picks and Send sends, as on the web.
+    val pickFirst = LocalWaitingCardFrame.current != null
     // The server's question about an answer that cannot be undone, with the choices it was asked for
     // (none for OK). Kept for this version of the card only: a changed card is pressed again.
     var asking by remember(card.id, cardVersion(card)) { mutableStateOf<Pair<List<String>, String>?>(null) }
@@ -536,7 +575,19 @@ fun DecisionCardView(model: AppModel, card: AssistantCard) {
         if (open && !cardTakesAnswersHere(card)) Subtle(NO_MANAGER_CHAT_NOTE)
         if (options.isNotEmpty()) {
             val canPress = open && pressable
-            if (limits == null) {
+            if (limits == null && pickFirst && canPress) {
+                CardChoices(options, true, ticked.toSet(), action.busy) { id ->
+                    asking = null
+                    ticked = listOf(id)
+                }
+                CardButton(
+                    "Send",
+                    { press(ticked) },
+                    Modifier.testTag("assistant-card-choices-send"),
+                    variant = CardButtonVariant.PRIMARY,
+                    enabled = !action.busy && ticked.size == 1,
+                )
+            } else if (limits == null) {
                 CardChoices(options, canPress, setOfNotNull(card.answer?.choice?.id), action.busy) { id -> press(listOf(id)) }
             } else {
                 val on = if (canPress) ticked else card.answer?.choices.orEmpty().map { it.id }
