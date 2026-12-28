@@ -66,7 +66,9 @@ import dev.ohmyoops.ppm.media.downloadCardFile
 import dev.ohmyoops.ppm.protocol.CardFile
 import dev.ohmyoops.ppm.protocol.CardFileKind
 import dev.ohmyoops.ppm.state.assistant.CARD_FILE_IMAGE_VIEW_MAX_BYTES
+import dev.ohmyoops.ppm.state.assistant.CardFileViewMode
 import dev.ohmyoops.ppm.state.assistant.CardFileViewState
+import dev.ohmyoops.ppm.state.assistant.cardFileView
 import dev.ohmyoops.ppm.state.assistant.cardFilePlaying
 import dev.ohmyoops.ppm.state.assistant.cardFileQualityToggle
 import dev.ohmyoops.ppm.state.assistant.cardFileSubtitle
@@ -153,7 +155,7 @@ internal fun CardFileViewer(model: AppModel, api: ApiClient, id: String, onClose
             Box(Modifier.fillMaxWidth().height(1.dp).background(tokens.border.color))
             Box(Modifier.weight(1f).fillMaxWidth().background(Color.Black.copy(alpha = 0.9f)), contentAlignment = Alignment.Center) {
                 when (val state = view) {
-                    CardFileViewState.Loading -> PpmIcon(ProductIcon.Loader2, 20.dp, Color.White, spinning = true)
+                    CardFileViewState.Loading -> Spinner()
                     is CardFileViewState.Failed -> WhiteLines(state.message, alert = true)
                     is CardFileViewState.Ready -> when (state.file.kind) {
                         CardFileKind.VIDEO -> MediaFilePlayer(
@@ -166,7 +168,11 @@ internal fun CardFileViewer(model: AppModel, api: ApiClient, id: String, onClose
                         ) { _, _ -> WhiteLines(CARD_AUDIO_FAILURE_LINE, alert = true) }
                         CardFileKind.IMAGE -> CardFileImage(api, state.file)
                         CardFileKind.PDF -> CardFilePdf(api, state.file)
-                        CardFileKind.OTHER -> WhiteLines("This file has no preview in the browser.", "Use Download to save it.")
+                        CardFileKind.OTHER -> {
+                            val shown = cardFileView(state.file)
+                            if (shown.mode == CardFileViewMode.NONE && !shown.tooLarge) WhiteLines("This file has no preview in the browser.", "Use Download to save it.")
+                            else key(state.file.id) { CardFileDocument(model, api, state.file, shown, download) }
+                        }
                     }
                 }
             }
@@ -175,7 +181,10 @@ internal fun CardFileViewer(model: AppModel, api: ApiClient, id: String, onClose
 }
 
 @Composable
-private fun WhiteLines(first: String, second: String? = null, alert: Boolean = false) {
+internal fun Spinner() = PpmIcon(ProductIcon.Loader2, 20.dp, Color.White, spinning = true)
+
+@Composable
+internal fun WhiteLines(first: String, second: String? = null, alert: Boolean = false) {
     Column(
         Modifier.padding(horizontal = 24.dp).then(if (alert) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier),
         horizontalAlignment = Alignment.CenterHorizontally,

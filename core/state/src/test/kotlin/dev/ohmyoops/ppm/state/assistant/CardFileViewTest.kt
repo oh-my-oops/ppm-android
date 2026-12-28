@@ -116,4 +116,39 @@ class CardFileViewTest {
         assertEquals(2, cardFileViewStates({ n++; CardFileInfo(file(CardFileKind.IMAGE), null, CardFileSmoothState.NONE) }).toList().size)
         assertEquals(1, n)
     }
+
+    private fun view(name: String, size: Long = 10, kind: CardFileKind = CardFileKind.OTHER) =
+        cardFileView(file(kind, size).copy(name = name))
+
+    @Test
+    fun `a file the server calls other is classified by its name`() {
+        assertEquals(CardFileView(CardFileViewMode.MARKDOWN), view("Report.MD"))
+        assertEquals(CardFileView(CardFileViewMode.CODE, "kotlin"), view("src/A.kt"))
+        assertEquals(CardFileView(CardFileViewMode.CODE, ""), view("notes.txt"))
+        assertEquals(CardFileView(CardFileViewMode.CODE, "html"), view("page.html"))
+        assertEquals(CardFileView(CardFileViewMode.CODE, "xml"), view("logo.svg"))
+        assertEquals(CardFileView(CardFileViewMode.CODE, "docker"), view("C:\\x\\Dockerfile"))
+        assertEquals(CardFileView(CardFileViewMode.CODE, "dotenv"), view(".env.local"))
+        assertEquals(CardFileView(CardFileViewMode.SHEET), view("b.xlsm"))
+        assertEquals(CardFileView(CardFileViewMode.DOCUMENT), view("c.docx"))
+        for (name in listOf("a.bin", "a.doc", "noext", ".hidden", "a.constructor", "x.toString")) {
+            assertEquals(CardFileView(CardFileViewMode.NONE), view(name))
+        }
+    }
+
+    @Test
+    fun `the server's kind wins over the name`() {
+        assertEquals(CardFileViewMode.PDF, view("a.md", kind = CardFileKind.PDF).mode)
+        assertEquals(CardFileViewMode.IMAGE, view("a.svg", kind = CardFileKind.IMAGE).mode)
+        assertEquals(CardFileViewMode.NONE, view("a.txt", kind = CardFileKind.AUDIO).mode)
+    }
+
+    @Test
+    fun `over the cap is download only`() {
+        val tooLarge = CardFileView(CardFileViewMode.NONE, tooLarge = true)
+        assertEquals(CardFileViewMode.CODE, view("a.log", CARD_TEXT_PREVIEW_MAX_BYTES).mode)
+        assertEquals(tooLarge, view("a.log", CARD_TEXT_PREVIEW_MAX_BYTES + 1))
+        assertEquals(CardFileViewMode.DOCUMENT, view("a.docx", CARD_OFFICE_PREVIEW_MAX_BYTES).mode)
+        assertEquals(tooLarge, view("a.docx", CARD_OFFICE_PREVIEW_MAX_BYTES + 1))
+    }
 }

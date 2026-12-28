@@ -47,7 +47,9 @@ import dev.ohmyoops.ppm.media.CardAudioPlayer
 import dev.ohmyoops.ppm.protocol.CardFile
 import dev.ohmyoops.ppm.protocol.CardFileKind
 import dev.ohmyoops.ppm.protocol.formatCardFileSize
+import dev.ohmyoops.ppm.state.assistant.CardFileViewMode
 import dev.ohmyoops.ppm.state.assistant.cardFileOpenLabel
+import dev.ohmyoops.ppm.state.assistant.cardFileView
 import dev.ohmyoops.ppm.state.assistant.cardFileShowsAudioPlayer
 import dev.ohmyoops.ppm.state.assistant.cardFileShowsThumbnail
 import kotlinx.coroutines.CancellationException
@@ -78,7 +80,9 @@ private fun CardFileRow(model: AppModel, file: CardFile, onOpen: () -> Unit, onD
     val tokens = LocalPpmTokens.current
     val mobile = LocalPpmMobile.current
     val shape = RoundedCornerShape(6.dp)
-    val openLabel = cardFileOpenLabel(file.kind)
+    val view = cardFileView(file)
+    // A text file or office document is filed as OTHER and still opens, under the web's "Open".
+    val openLabel = cardFileOpenLabel(file.kind) ?: "Open".takeIf { view.mode != CardFileViewMode.NONE }
     Column(
         Modifier.fillMaxWidth().clip(shape).background(tokens.panel2.color, shape).cssBorder(tokens.border.color, shape)
             .testTag("card-file-${file.kind.wire}"),
@@ -88,10 +92,10 @@ private fun CardFileRow(model: AppModel, file: CardFile, onOpen: () -> Unit, onD
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            PpmIcon(kindIcon(file.kind), 16.dp, tokens.text2.color)
+            PpmIcon(if (file.kind == CardFileKind.OTHER) documentIcon(view.mode) else kindIcon(file.kind), 16.dp, tokens.text2.color)
             Column(Modifier.weight(1f)) {
                 BasicText(file.name, style = ppmText(14f).copy(color = tokens.text.color), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                BasicText(formatCardFileSize(file.size), style = ppmText(12f).copy(color = tokens.text3.color), maxLines = 1)
+                BasicText(formatCardFileSize(file.size) + if (view.tooLarge) " · too large to read here" else "", style = ppmText(12f).copy(color = tokens.text3.color), maxLines = 1)
             }
             if (openLabel != null) {
                 CardButton(openLabel, onOpen, Modifier.testTag("card-file-open"), icon = if (file.kind == CardFileKind.VIDEO) ProductIcon.Play else null)
@@ -117,6 +121,12 @@ private fun kindIcon(kind: CardFileKind) = when (kind) {
     CardFileKind.AUDIO -> ProductIcon.Music
     CardFileKind.PDF -> ProductIcon.FileText
     CardFileKind.OTHER -> ProductIcon.File
+}
+
+private fun documentIcon(mode: CardFileViewMode) = when (mode) {
+    CardFileViewMode.SHEET -> ProductIcon.Table
+    CardFileViewMode.MARKDOWN, CardFileViewMode.CODE, CardFileViewMode.DOCUMENT -> ProductIcon.FileText
+    else -> ProductIcon.File
 }
 
 /** `max-h-56`: the thumbnail's box, fixed so the card keeps its height while the picture loads. */

@@ -118,6 +118,19 @@ class CardFilesUiTest {
     @Test
     fun `a done card lists its files with Open and Download on a phone`() = rows(mobile = true)
 
+    @Test
+    fun `a text file or document offers Open, and one over the limit offers only Download`() {
+        fun other(id: String, name: String, size: Long) = """{"id":"$id","name":"$name","size":$size,"kind":"other","mime":"application/octet-stream","sha256":"s"}"""
+        val documents = listOf(
+            other(video, "notes.md", 90), other(pdf, "plan.docx", 90), other(zip, "page.html", 90),
+            other(shot, "huge.txt", 3L * 1024 * 1024),
+        ).joinToString(",", """{"files":[""", "]}")
+        show(mobile = false, ScriptedAssistantServer.card("d1", "done", payload = documents))
+        assertEquals(3, count("card-file-open"))
+        assertEquals(4, count("card-file-download"))
+        node("3.0 MB · too large to read here").performScrollTo().assertIsDisplayed()
+    }
+
     private fun decisionAndNone(mobile: Boolean) {
         val model = show(
             mobile,

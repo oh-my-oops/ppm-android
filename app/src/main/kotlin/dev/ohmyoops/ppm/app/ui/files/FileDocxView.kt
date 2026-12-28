@@ -19,7 +19,7 @@ import dev.ohmyoops.ppm.web.DocxSurface
 import kotlinx.coroutines.CancellationException
 
 @Composable
-internal fun FileDocxView(model: AppModel, html: String) {
+internal fun FileDocxView(model: AppModel, html: String, remoteSubresources: Boolean = true) {
     val context = LocalContext.current
     var safe by remember(html) { mutableStateOf<String?>(null) }
     var error by remember(html) { mutableStateOf<String?>(null) }
@@ -34,6 +34,7 @@ internal fun FileDocxView(model: AppModel, html: String) {
         else -> DocxSurface(safe!!, onLink = { url ->
             try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
             catch (_: ActivityNotFoundException) { model.toast(ErrorToastMessage("No app can open this link.")) }
-        }, onCrash = { error = "The document viewer stopped. Refresh to try again." }, modifier = Modifier.fillMaxSize())
+        }, onCrash = { error = "The document viewer stopped. Refresh to try again." }, modifier = Modifier.fillMaxSize(),
+            remoteSubresources = remoteSubresources)
     }
 }

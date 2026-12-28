@@ -86,4 +86,30 @@ class CardFilesApiTest {
             } finally { target.delete() }
         }
     }
+
+    @Test fun `text is read up to the cap and not past it`() {
+        val text = "é".repeat(100_000)
+        fun body() = MockResponse.Builder().addHeader("Content-Type", "text/plain").body(text).build()
+        withServer(body(), body()) { _, api ->
+            assertEquals(text, api.cardFileText(id, 200_000))
+            assertEquals(null, api.cardFileText(id, 199_999))
+        }
+    }
+
+    @Test fun `open answers where the viewers read the file, and knows PPM's own copy`() {
+        withServer(
+            json(200, """{"ok":true,"data":{"filePath":"out/a.docx","projectName":"demo"}}"""),
+            json(200, """{"ok":true,"data":{"filePath":"/h/.ppm/uploads/card-files/ab/a.docx","projectName":null}}"""),
+        ) { server, api ->
+            val inProject = api.cardFileOpen(id)
+            assertEquals(CardFileTarget("demo", "out/a.docx"), inProject)
+            assertFalse(inProject.isPpmCopy)
+            val request = server.takeRequest()
+            assertEquals("POST", request.method)
+            assertEquals("/api/card-files/$id/open", request.target)
+            assertTrue(api.cardFileOpen(id).isPpmCopy)
+            assertTrue(CardFileTarget(null, "C:\\p\\uploads\\card-files\\ab\\a.docx").isPpmCopy)
+            assertFalse(CardFileTarget(null, "/home/u/uploads/card-files").isPpmCopy)
+        }
+    }
 }
