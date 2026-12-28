@@ -1,10 +1,12 @@
 package dev.ohmyoops.ppm.app.ui
 
 import android.app.Application
+import android.content.ClipboardManager
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -23,6 +25,7 @@ import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -50,6 +53,8 @@ class ProxySettingsUiTest {
 
     @Volatile private var refuse = false
 
+    @Volatile private var refuseReveal = false
+
     @Before
     fun start() {
         server.dispatcher = object : Dispatcher() {
@@ -61,7 +66,14 @@ class ProxySettingsUiTest {
                 return if (path.endsWith("/oauth-tool-passthrough")) {
                     json("""{"ok":true,"data":{"oauthToolPassthrough":true}}""")
                 } else {
-                    json("""{"ok":true,"data":{"enabled":true,"authKey":"ppm-...","requestCount":3$switch}}""")
+                    // As the server does: the whole key only for ?reveal=1, its first characters otherwise.
+                    val reveal = request.url.queryParameter("reveal") == "1"
+                    if (reveal && refuseReveal) return json("""{"ok":false,"error":"no reveal"}""", 500)
+                    val key = if (reveal) "ppm-full-key" else "ppm-..."
+                    json(
+                        """{"ok":true,"data":{"enabled":true,"authKey":"$key","authKeyRevealed":$reveal,""" +
+                            """"requestCount":3,"localEndpoint":"http://localhost:8080/proxy/v1/messages"$switch}}""",
+                    )
                 }
             }
         }
@@ -127,5 +139,60 @@ class ProxySettingsUiTest {
         composeRule.onNodeWithTag("proxy-tool-passthrough").performClick()
         composeRule.waitUntil(5_000) { writes.size == 2 }
         assertEquals(writes[0], writes[1])
+    }
+
+    private val clipboard: String?
+        get() = ApplicationProvider.getApplicationContext<Application>()
+            .getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.text?.toString()
+
+    private fun press(tag: String) {
+        composeRule.waitUntil(5_000) { shown(tag) }
+        composeRule.onNodeWithTag(tag).performScrollTo().performClick()
+    }
+
+    @Test
+    fun `Copy Key copies the whole key, not the masked one`() {
+        show(mobile = true)
+        press("proxy-copy-key")
+        composeRule.waitUntil(5_000) { clipboard != null }
+        assertEquals("ppm-full-key", clipboard)
+    }
+
+    @Test
+    fun `Copy Env Snippet carries the whole key`() {
+        show(mobile = true)
+        composeRule.waitUntil(5_000) { shown("proxy-copy-key") }
+        press("proxy-copy-env")
+        composeRule.waitUntil(5_000) { clipboard != null }
+        assertEquals(
+            "export ANTHROPIC_BASE_URL=\"http://localhost:8080/proxy/v1/messages\"\n" +
+                "export ANTHROPIC_API_KEY=\"ppm-full-key\"",
+            clipboard,
+        )
+    }
+
+    @Test
+    fun `Show Key reveals it, and a later save keeps it whole`() {
+        show(mobile = true)
+        composeRule.waitUntil(5_000) { shown("proxy-show-key") }
+        composeRule.onNodeWithTag("proxy-auth-key").assertTextEquals("ppm-...")
+        press("proxy-show-key")
+        composeRule.waitUntil(5_000) { !shown("proxy-show-key") }
+        composeRule.onNodeWithTag("proxy-auth-key").assertTextEquals("ppm-full-key")
+        press("proxy-enable-toggle")
+        composeRule.waitUntil(5_000) { writes.size == 1 }
+        composeRule.waitForIdle()
+        Thread.sleep(300)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("proxy-auth-key").assertTextEquals("ppm-full-key")
+    }
+
+    @Test
+    fun `a key that cannot be revealed is not copied`() {
+        refuseReveal = true
+        show(mobile = true)
+        press("proxy-copy-key")
+        composeRule.waitUntil(5_000) { shown("proxy-error") }
+        assertNull(clipboard)
     }
 }

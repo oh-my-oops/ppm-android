@@ -642,6 +642,8 @@ fun parseCloudDeviceCodePoll(element: JsonElement?): CloudDeviceCodePollState {
 data class ProxySettingsState(
     val enabled: Boolean = false,
     val authKey: String = "",
+    /** False while [authKey] is only the first characters of the key. */
+    val authKeyRevealed: Boolean = false,
     val requestCount: Int = 0,
     val localEndpoint: String = "",
     val localOpenAiEndpoint: String = "",
@@ -657,6 +659,7 @@ fun parseProxySettings(element: JsonElement?): ProxySettingsState {
     return ProxySettingsState(
         enabled = root["enabled"]?.bool ?: false,
         authKey = root["authKey"].string.orEmpty(),
+        authKeyRevealed = root["authKeyRevealed"]?.bool ?: false,
         requestCount = root["requestCount"]?.int ?: 0,
         localEndpoint = root["localEndpoint"].string.orEmpty(),
         localOpenAiEndpoint = root["localOpenAiEndpoint"].string.orEmpty(),

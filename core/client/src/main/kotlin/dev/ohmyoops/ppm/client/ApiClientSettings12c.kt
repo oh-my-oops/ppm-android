@@ -250,23 +250,29 @@ suspend fun ApiClient.cloudSetAlias(slug: String?): JsonElement =
         },
     )
 
-suspend fun ApiClient.settingsGetProxy(): JsonElement =
-    call("GET", "/api/settings/proxy")
+/** [reveal]: the whole auth key; without it the server answers only its first characters. */
+suspend fun ApiClient.settingsGetProxy(reveal: Boolean = false): JsonElement =
+    call("GET", "/api/settings/proxy", query = revealQuery(reveal))
 
 suspend fun ApiClient.settingsPutProxy(
     enabled: Boolean? = null,
     authKey: String? = null,
     generateKey: Boolean? = null,
+    reveal: Boolean = false,
 ): JsonElement =
     call(
         "PUT",
         "/api/settings/proxy",
+        query = revealQuery(reveal),
         body = buildJsonObject {
             if (enabled != null) put("enabled", enabled)
             if (authKey != null) put("authKey", authKey)
             if (generateKey != null) put("generateKey", generateKey)
         },
     )
+
+private fun revealQuery(reveal: Boolean): List<Pair<String, String>> =
+    if (reveal) listOf("reveal" to "1") else emptyList()
 
 /** The one switch for passing subscription tool requests through; answers the switch only. */
 suspend fun ApiClient.settingsPutProxyToolPassthrough(enabled: Boolean): JsonElement =

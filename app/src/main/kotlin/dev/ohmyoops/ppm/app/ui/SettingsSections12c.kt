@@ -2315,13 +2315,16 @@ internal fun ProxySettingsSection(model: AppModel) {
             state = state.copy(enabled = enabled)
             val client = api ?: return@ProxySettingsContent
             scope.launch {
-                runCatchingNonCancelled { parseProxySettings(client.settingsPutProxy(enabled = enabled)) }.getOrNull()?.let { state = it }
+                runCatchingNonCancelled {
+                    parseProxySettings(client.settingsPutProxy(enabled = enabled, reveal = state.authKeyRevealed))
+                }.getOrNull()?.let { state = it }
             }
         },
         onGenerateKey = {
             val client = api ?: return@ProxySettingsContent
             scope.launch {
-                runCatchingNonCancelled { parseProxySettings(client.settingsPutProxy(generateKey = true)) }.getOrNull()?.let { state = it }
+                runCatchingNonCancelled { parseProxySettings(client.settingsPutProxy(generateKey = true, reveal = true)) }
+                    .getOrNull()?.let { state = it }
             }
         },
         onToolPassthrough = passthrough@{ on ->
@@ -2340,6 +2343,15 @@ internal fun ProxySettingsSection(model: AppModel) {
         },
         saving = savingPassthrough,
         error = error,
+        reveal = reveal@{
+            if (state.authKeyRevealed) return@reveal state
+            val client = api ?: return@reveal state
+            error = null
+            runCatchingNonCancelled { parseProxySettings(client.settingsGetProxy(reveal = true)) }
+                .onSuccess { state = it }
+                .onFailure { error = it.message }
+                .getOrNull()
+        },
     )
 }
 
@@ -2351,17 +2363,28 @@ internal fun ProxySettingsContent(
     onToolPassthrough: (Boolean) -> Unit = {},
     saving: Boolean = false,
     error: String? = null,
+    /** The settings with the whole key, or null when the server would not give it. */
+    reveal: suspend () -> ProxySettingsState? = { state },
 ) {
     val tokens = LocalPpmTokens.current
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var provider by remember { mutableStateOf("anthropic") } // "anthropic" | "openai"
     var useTunnel by remember { mutableStateOf(false) }
 
     val endpointUrl = buildProxyEndpointUrl(state, provider, useTunnel)
-    val envSnippet = if (provider == "openai") {
-        "export OPENAI_BASE_URL=\"$endpointUrl\"\nexport OPENAI_API_KEY=\"${state.authKey}\""
+    fun envSnippetWith(key: String) = if (provider == "openai") {
+        "export OPENAI_BASE_URL=\"$endpointUrl\"\nexport OPENAI_API_KEY=\"$key\""
     } else {
-        "export ANTHROPIC_BASE_URL=\"$endpointUrl\"\nexport ANTHROPIC_API_KEY=\"${state.authKey}\""
+        "export ANTHROPIC_BASE_URL=\"$endpointUrl\"\nexport ANTHROPIC_API_KEY=\"$key\""
+    }
+
+    // Copies always carry the whole key, as on web: what is on screen may be its first characters only.
+    fun copyWithKey(label: String, text: (String) -> String) {
+        scope.launch {
+            val key = reveal()?.authKey.orEmpty()
+            if (key.isNotBlank()) copySensitiveClip(context, label, text(key))
+        }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -2403,6 +2426,13 @@ internal fun ProxySettingsContent(
                         style = ppmText(11f, kind = FontKind.MONO).copy(color = tokens.text2.color),
                         modifier = Modifier.testTag("proxy-auth-key"),
                     )
+                    if (state.authKey.isNotBlank() && !state.authKeyRevealed) {
+                        SettingsButton(
+                            label = "Show Key",
+                            modifier = Modifier.testTag("proxy-show-key"),
+                            onClick = { scope.launch { reveal() } },
+                        )
+                    }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     SettingsButton(
@@ -2415,7 +2445,7 @@ internal fun ProxySettingsContent(
                         SettingsButton(
                             label = "Copy Key",
                             modifier = Modifier.testTag("proxy-copy-key"),
-                            onClick = { copySensitiveClip(context, "Proxy Auth Key", state.authKey) },
+                            onClick = { copyWithKey("Proxy Auth Key") { it } },
                         )
                     }
                 }
@@ -2451,13 +2481,13 @@ internal fun ProxySettingsContent(
                 modifier = Modifier.testTag("proxy-endpoint-url"),
             )
             BasicText(
-                envSnippet,
+                envSnippetWith(state.authKey),
                 style = ppmText(11f, kind = FontKind.MONO).copy(color = tokens.text2.color),
             )
             SettingsButton(
                 label = "Copy Env Snippet",
                 modifier = Modifier.testTag("proxy-copy-env"),
-                onClick = { copySensitiveClip(context, "Proxy Env Snippet", envSnippet) },
+                onClick = { copyWithKey("Proxy Env Snippet", ::envSnippetWith) },
             )
         }
     }
