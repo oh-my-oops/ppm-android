@@ -46,6 +46,29 @@ data class ConsoleHostPathStats(
 }
 
 /** `ConsoleHostOverview`: the service's `hello` + `status` and how recent openings went. */
+const val ADMIN_UNLOCK_PASSKEY = "passkey"
+const val ADMIN_UNLOCK_TAILSCALE = "tailscale-device"
+
+/** How admin screens open: what an administrator allows, what the person chose, and what is in force. */
+data class AdminUnlockState(val ceiling: String, val preference: String, val effective: String) {
+    companion object {
+        private val MODES = setOf(ADMIN_UNLOCK_PASSKEY, ADMIN_UNLOCK_TAILSCALE)
+
+        fun from(json: JsonElement?): AdminUnlockState? {
+            fun mode(key: String) = json?.get(key).string?.takeIf { it in MODES }
+            return AdminUnlockState(mode("ceiling") ?: return null, mode("preference") ?: return null, mode("effective") ?: return null)
+        }
+    }
+}
+
+/** The warning shown before the owner's own Tailscale devices are let in without a passkey. */
+const val ADMIN_UNLOCK_RISK_TEXT =
+    "Any device on your own Tailscale account could then open the sign-in, lock and administrator screens of this machine without a passkey. " +
+        "A stolen unlocked phone or a taken-over Tailscale login would be enough. Keep Tailscale device approval and key expiry on."
+
+/** What an administrator runs on the machine to allow the owner's own Tailscale devices. */
+const val ADMIN_UNLOCK_ELEVATED_COMMAND = "update.ps1 -AdminUnlock tailscale-device"
+
 data class ConsoleHostOverview(
     val supported: Boolean,
     /** `absent` | `off` | `on` | `error`; anything else reads as `error`. */
@@ -63,6 +86,8 @@ data class ConsoleHostOverview(
     val lockout: ConsoleHostLockout? = null,
     val error: String? = null,
     val paths: ConsoleHostPathStats = ConsoleHostPathStats(),
+    /** Null from a service older than the setting: passkey only, and the setting is not offered. */
+    val adminUnlock: AdminUnlockState? = null,
 ) {
     companion object {
         private val STATES = setOf("absent", "off", "on", "error")
@@ -79,6 +104,7 @@ data class ConsoleHostOverview(
             }
             return ConsoleHostOverview(
                 supported = json["supported"].bool == true,
+                adminUnlock = AdminUnlockState.from(json["adminUnlock"]),
                 service = json["service"].string?.takeIf { it in STATES } ?: "error",
                 coreVersion = json["coreVersion"].string?.takeIf { it.isNotEmpty() },
                 uiVersion = json["uiVersion"].string?.takeIf { it.isNotEmpty() },

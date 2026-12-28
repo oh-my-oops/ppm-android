@@ -22,6 +22,10 @@ suspend fun ApiClient.consoleHostStatus(): JsonElement = call("GET", "/api/conso
 /** The emergency off any user may ask for (`POST /api/console-host/off`); switching back on needs an admin. */
 suspend fun ApiClient.consoleHostOff(): JsonElement = call("POST", "/api/console-host/off")
 
+/** Whether admin screens need a passkey or open for the owner's own Tailscale devices (`PUT /api/console-host/admin-unlock`). */
+suspend fun ApiClient.putConsoleHostAdminUnlock(mode: String): JsonElement =
+    call("PUT", "/api/console-host/admin-unlock", body = buildJsonObject { put("mode", mode) })
+
 /** Which way an opening went, so Settings can count how often the old path was needed (`POST /api/console-host/path-used`). */
 suspend fun ApiClient.consoleHostPathUsed(path: String, reason: String, fallback: Boolean): JsonElement =
     call(

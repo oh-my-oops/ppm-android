@@ -39,6 +39,7 @@ import dev.ohmyoops.ppm.design.LocalPpmTokens
 import dev.ohmyoops.ppm.design.PpmIcon
 import dev.ohmyoops.ppm.design.ProductIcon
 import dev.ohmyoops.ppm.design.ppmText
+import dev.ohmyoops.ppm.state.remotedesktop.AdminUnlockState
 import dev.ohmyoops.ppm.state.remotedesktop.CONSOLE_HOST_DESCRIPTION
 import dev.ohmyoops.ppm.state.remotedesktop.CONSOLE_HOST_TITLE
 import dev.ohmyoops.ppm.state.remotedesktop.ConsoleHostOverview
@@ -93,6 +94,7 @@ internal fun ConsoleHostSettingsSection(model: AppModel) {
         busy = busy,
         onAskSwitchOff = { confirming = true },
         onCancel = { confirming = false },
+        adminUnlock = { state -> AdminUnlockRow(model, state) { reload() } },
         onSwitchOff = {
             busy = true
             scope.launch {
@@ -128,6 +130,7 @@ internal fun ConsoleHostSettingsContent(
     onAskSwitchOff: () -> Unit,
     onCancel: () -> Unit,
     onSwitchOff: () -> Unit,
+    adminUnlock: @Composable (AdminUnlockState) -> Unit = {},
 ) {
     if (load is ConsoleHostSettingsLoad.NoRoute) return
     val tokens = LocalPpmTokens.current
@@ -211,6 +214,8 @@ internal fun ConsoleHostSettingsContent(
                 }
             }
         }
+
+        status.adminUnlock?.takeIf { status.service == "on" }?.let { adminUnlock(it) }
 
         if (status.supported) {
             AdminCommands()
