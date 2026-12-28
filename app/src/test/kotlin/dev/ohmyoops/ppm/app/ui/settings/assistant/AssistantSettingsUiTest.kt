@@ -74,7 +74,7 @@ class AssistantSettingsUiTest {
 
     private val withRule = JsonPrimitive(withManagerDelegateRule("Keep it tidy")).toString()
 
-    private val routes = mapOf(
+    private val routes = mutableMapOf(
         "GET /api/assistant/settings" to settings,
         "PUT /api/assistant/settings" to settings,
         "GET /api/assistant/telegram/legacy-memories" to """{"memories":[{"id":7,"project":"_global","category":"fact","content":"Likes short answers","createdAt":1}]}""",
@@ -373,5 +373,76 @@ class AssistantSettingsUiTest {
         assertEquals("""{"enabled":false,"time":"08:00"}""", digest["digest"].toString())
         assertEquals("\"" + java.time.ZoneId.systemDefault().id + "\"", digest["timezone"].toString())
         assertFalse("restart_news" in digest)
+    }
+
+    /** The settings answer with more fields; a save answers the same unless [saved] says otherwise. */
+    private fun answer(extra: String, saved: String = extra) {
+        val field = "\"act_on_own\":false"
+        routes["GET /api/assistant/settings"] = settings.replace(field, "$field,$extra")
+        routes["PUT /api/assistant/settings"] = settings.replace(field, "$field,$saved")
+    }
+
+    /** A save carries the General fields as stored, plus the one switch: never the other two. */
+    private fun assertOnlyLooser(key: String, value: String) {
+        val sent = body("PUT /api/assistant/settings")
+        assertEquals(value, sent[key].toString())
+        assertEquals(setOf(key), sent.keys.intersect(setOf("full_mode_uncapped", "full_mode_escalation", "telegram_script_approval")))
+    }
+
+    private val looserOff = "\"full_mode_uncapped\":false,\"full_mode_escalation\":false,\"telegram_script_approval\":false"
+
+    private fun count(text: String) = composeRule.onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes().size
+
+    @Test
+    fun `an older server shows none of the ask less switches (tablet)`() {
+        answer("\"permission_mode\":\"full\"")
+        start(mobile = false, tab = "general")
+        waitTag("asst-act-on-own-switch")
+        LOOSER_SWITCHES.forEach { assertEquals(0, count(it.label)) }
+    }
+
+    @Test
+    fun `in Full mode all three show, and one asks before it is saved alone (tablet)`() {
+        answer("\"permission_mode\":\"full\",$looserOff", saved = "\"permission_mode\":\"full\",$looserOff".replace("uncapped\":false", "uncapped\":true"))
+        start(mobile = false, tab = "general")
+        waitTag("asst-full_mode_uncapped-switch")
+        composeRule.onNodeWithTag("asst-full_mode_escalation-switch").assertExists()
+        composeRule.onNodeWithTag("asst-telegram_script_approval-switch").assertExists()
+        composeRule.onNodeWithTag("asst-full_mode_uncapped-switch").performScrollTo().performClick()
+        node("No limit on actions without a card?").assertExists()
+        node("In turns you start, the Assistant will keep acting without a card however many actions it takes. A loop or a misread instruction can do many changes before you notice. Pushing, publishing, sending to people, database writes, the vault and your private folders still ask.").assertExists()
+        assertTrue(asked.none { it.startsWith("PUT /api/assistant/settings") })
+        composeRule.onNodeWithTag("asst-confirm").performClick()
+        waitAsked("PUT /api/assistant/settings")
+        assertOnlyLooser("full_mode_uncapped", "true")
+    }
+
+    @Test
+    fun `in Ask mode a Full only switch stays only while on, and off saves at once (phone)`() {
+        answer("\"permission_mode\":\"ask\",\"full_mode_uncapped\":false,\"full_mode_escalation\":true,\"telegram_script_approval\":false", saved = "\"permission_mode\":\"ask\",$looserOff")
+        start(mobile = true, tab = "general")
+        waitTag("asst-full_mode_escalation-switch")
+        assertEquals(0, count("No limit on actions without a card"))
+        assertEquals(1, count("Allow script schedules from Telegram"))
+        node("In turns you start, the Assistant hands work to a chat that may do more than it may (a Bypass chat, for one) without asking you first. Still on: it applies again as soon as you switch to Full mode.").assertExists()
+        composeRule.onNodeWithTag("asst-full_mode_escalation-switch").performScrollTo().performClick()
+        waitAsked("PUT /api/assistant/settings")
+        assertOnlyLooser("full_mode_escalation", "false")
+        composeRule.waitUntil(5_000) { count("Message chats with more permissions without a card") == 0 }
+    }
+
+    @Test
+    fun `a refused save leaves the switch off and says so (phone)`() {
+        answer(looserOff)
+        routes.remove("PUT /api/assistant/settings")
+        val model = start(mobile = true, tab = "general")
+        waitTag("asst-telegram_script_approval-switch")
+        composeRule.onNodeWithTag("asst-telegram_script_approval-switch").performScrollTo().performClick()
+        node("Allow script schedules from Telegram?").assertExists()
+        composeRule.onNodeWithTag("asst-confirm").performClick()
+        composeRule.waitUntil(5_000) { model.toasts.any { it.message.title == "Could not save" } }
+        // Still off: another press asks again instead of saving "off".
+        composeRule.onNodeWithTag("asst-telegram_script_approval-switch").performClick()
+        node("Allow script schedules from Telegram?").assertExists()
     }
 }

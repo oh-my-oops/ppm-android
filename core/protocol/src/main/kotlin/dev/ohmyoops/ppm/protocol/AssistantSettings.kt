@@ -41,7 +41,7 @@ val ASSISTANT_EFFORTS: List<Pair<String, String>> = listOf(
 val ASSISTANT_KEYS_SAVED_ELSEWHERE: List<String> = listOf(
     "digest", "quiet_hours", "timezone", "manager_default_mode", "manager_template", "restart_news",
     "auto_readonly_commands", "act_on_own", "permission_mode", "db_write_connections", "settings_tools",
-    "rule_changes_need_approval",
+    "rule_changes_need_approval", "full_mode_uncapped", "full_mode_escalation", "telegram_script_approval",
 )
 
 /** `ASSISTANT_PERMISSION_MODE_EVENT` on `/ws/global`: `{ mode: "full" | "ask" | null }`. */
@@ -198,6 +198,8 @@ data class AssistantSettingsView(
     val settingsTools: Boolean = false,
     /** "AI rule changes wait for my approval" (`rule_changes_need_approval`); absent means on. */
     val ruleChangesNeedApproval: Boolean = true,
+    /** The "ask less" switches the server sent (only a stored true is on); a server that does not know one sends nothing. */
+    val looser: Map<String, Boolean> = emptyMap(),
 ) {
     companion object {
         fun from(json: JsonElement?): AssistantSettingsView {
@@ -226,6 +228,8 @@ data class AssistantSettingsView(
                 dbWriteConnections = raw["db_write_connections"].array.orEmpty().mapNotNull { it.int },
                 settingsTools = raw["settings_tools"].bool == true,
                 ruleChangesNeedApproval = raw["rule_changes_need_approval"].bool != false,
+                looser = listOf("full_mode_uncapped", "full_mode_escalation", "telegram_script_approval")
+                    .filter { it in raw }.associateWith { raw[it].bool == true },
             )
         }
     }

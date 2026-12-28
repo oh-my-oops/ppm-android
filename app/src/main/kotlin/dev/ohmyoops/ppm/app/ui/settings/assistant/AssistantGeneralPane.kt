@@ -92,6 +92,31 @@ internal const val ACT_ON_OWN_LABEL = "Let the Assistant act on its own"
 internal const val ACT_ON_OWN_HINT = "Edits files and runs commands without asking, in conversations you start. PPM's own approvals, pushing or posting, and your private folders still ask."
 internal const val ACT_ON_OWN_IN_FULL_HINT = "Included in Full mode."
 internal const val ACT_ON_OWN_CONFIRM = "The Assistant will edit files in your projects and run any command without asking, in conversations you start (not in watch or scheduled turns). It reads other chats, logs and web results, and text in them can try to steer it. PPM's own approvals (database changes, git, messages to chats), pushing or posting, and your private folders still ask. An Assistant chat already open takes this on at once for everything but file edits, and restarts for those the moment it is idle."
+internal const val FULL_ONLY_IN_ASK_NOTE = "Still on: it applies again as soon as you switch to Full mode."
+
+/** One of the three switches that make the Assistant ask less; the texts are the web's. */
+internal data class LooserSwitch(val key: String, val label: String, val hint: String, val confirm: String, val fullOnly: Boolean)
+
+internal val LOOSER_SWITCHES = listOf(
+    LooserSwitch(
+        "full_mode_uncapped", "No limit on actions without a card",
+        "Full mode normally shows a card after 10 actions in a turn or 30 in an hour, to stop a runaway loop. On, it never does. Hard limits still ask.",
+        "In turns you start, the Assistant will keep acting without a card however many actions it takes. A loop or a misread instruction can do many changes before you notice. Pushing, publishing, sending to people, database writes, the vault and your private folders still ask.",
+        fullOnly = true,
+    ),
+    LooserSwitch(
+        "full_mode_escalation", "Message chats with more permissions without a card",
+        "In turns you start, the Assistant hands work to a chat that may do more than it may (a Bypass chat, for one) without asking you first.",
+        "The Assistant will message chats that run with more permissions than it has without a card, in turns you start. What it asks them to do runs with their permissions. Messages to more than one chat in a row and schedules still ask.",
+        fullOnly = true,
+    ),
+    LooserSwitch(
+        "telegram_script_approval", "Allow script schedules from Telegram",
+        "A script schedule runs code unattended, so it is normally allowed only in PPM, where the whole script is shown. On, Telegram offers Allow with its summary.",
+        "You will be able to allow a script schedule from Telegram, where you see its summary rather than the whole script in PPM. Once allowed, it runs code on this machine unattended on its schedule.",
+        fullOnly = false,
+    ),
+)
 internal const val MODE_LABEL = "Mode"
 internal val MODE_HINTS = mapOf(
     "full" to "Like a chat in bypass mode: in turns you start, here or on Telegram, the Assistant does what you ask without cards. Pushing, publishing, sending to other people, database writes, the vault and your private folders still ask, and turns PPM starts on its own never act.",
@@ -473,6 +498,7 @@ private fun PermissionsCard(model: AppModel, api: ApiClient) {
     val reloads = model.liveSync.revision(listOf("assistant"))
     var readonly by remember(api) { mutableStateOf<Boolean?>(null) }
     var actOnOwn by remember(api) { mutableStateOf(false) }
+    var looser by remember(api) { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
     var dbWrite by remember(api) { mutableStateOf<List<Int>>(emptyList()) }
     var loadedMode by remember(api) { mutableStateOf<String?>(null) }
     var error by remember(api) { mutableStateOf<String?>(null) }
@@ -481,6 +507,7 @@ private fun PermissionsCard(model: AppModel, api: ApiClient) {
     fun take(s: dev.ohmyoops.ppm.protocol.AssistantSettingsView) {
         readonly = s.autoReadonlyCommands
         actOnOwn = s.actOnOwn
+        looser = s.looser
         dbWrite = s.dbWriteConnections
         loadedMode = s.permissionMode
     }
@@ -544,7 +571,24 @@ private fun PermissionsCard(model: AppModel, api: ApiClient) {
                         PpmSwitch(full || actOnOwn, { on -> if (on) confirming = "act_on_own" else save("act_on_own", false) }, enabled = !saving && !full)
                     }
                 }
+                // A Full-only switch left on stays in sight in Ask mode: Full would apply it again.
+                for (row in LOOSER_SWITCHES) {
+                    val on = looser[row.key] ?: continue
+                    if (!full && row.fullOnly && !on) continue
+                    AsstDivider()
+                    AsstLine(row.label, if (!full && row.fullOnly) row.hint + " " + FULL_ONLY_IN_ASK_NOTE else row.hint) {
+                        Box(Modifier.testTag("asst-" + row.key + "-switch")) {
+                            PpmSwitch(on, { next -> if (next) confirming = row.key else save(row.key, false) }, enabled = !saving)
+                        }
+                    }
+                }
             }
+        }
+    }
+    LOOSER_SWITCHES.find { it.key == confirming }?.let { row ->
+        AsstConfirm(row.label + "?", row.confirm, "Turn on", onClose = { confirming = null }) {
+            confirming = null
+            save(row.key, true)
         }
     }
     when (confirming) {
