@@ -831,6 +831,7 @@ private fun PropertiesPanel(p: TaskPagePieces) {
         }
         Prop("Importance") { SelectField(task.importance, TaskConst.IMPORTANCES.map { SelectOption(it, IMPORTANCE_LABEL[it] ?: it) }, { p.actions.patch(task, patchOf("importance", it)) }) }
         Prop("Due") { DayField(task.dueDate, "Due date", Modifier.fillMaxWidth()) { p.actions.patch(task, patchOf("dueDate", it)) } }
+        Prop("Due time") { DueTimeField(task.dueAt) { p.actions.patch(task, it) } }
         Prop("Assignee") {
             SelectField(task.assigneeMemberId ?: "", people, { p.actions.patch(task, patchOf("assigneeMemberId", it.ifEmpty { null })) })
             if (accounts.isNotEmpty()) T(accounts, 12f, tokens.text3.color)

@@ -9,6 +9,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -190,6 +191,71 @@ class TasksUiTest {
         waitForTag("task-undo-5")
         composeRule.onNodeWithTag("task-undo-5").performScrollTo().performClick()
         waitForRequest("POST /api/tasks/history/5/undo")
+    }
+
+    private fun inZone(zone: String, block: () -> Unit) {
+        val before = java.util.TimeZone.getDefault()
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone(zone))
+        try {
+            block()
+        } finally {
+            java.util.TimeZone.setDefault(before)
+        }
+    }
+
+    private fun dueInLondon() {
+        val atMs = java.time.Instant.parse("2026-12-12T19:00:00Z").toEpochMilli()
+        tasks.tasks[TASK_A] = tasks.tasks.getValue(TASK_A).replace(
+            "\"dueDate\":null",
+            "\"dueDate\":\"2026-12-12\",\"dueAt\":{\"at\":\"2026-12-12T19:00\",\"timezone\":\"Europe/London\",\"atMs\":$atMs}",
+        )
+    }
+
+    private fun confirmLatestDialog(set: (android.app.Dialog) -> Unit) {
+        composeRule.runOnUiThread {
+            val dialog = checkNotNull(org.robolectric.shadows.ShadowDialog.getLatestDialog()) as android.app.AlertDialog
+            set(dialog)
+            dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        }
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun `a due time in another zone shows what it reads here, and the × clears it`() = inZone("Asia/Ho_Chi_Minh") {
+        dueInLondon()
+        val model = model()
+        show(mobile = false) { TaskTabBody(model, taskTab(TASK_A)) }
+        waitForTag("task-due-time")
+        waitForText("Sat 12 Dec 19:00 London · Sun 13 Dec 02:00 your time")
+        composeRule.onNodeWithContentDescription("Clear due time", useUnmergedTree = true).performScrollTo().performClick()
+        val body = WireJson.parse(waitForRequest("PATCH /api/tasks/$TASK_A"))
+        assertEquals("""{"dueAt":null,"revision":1}""", body.toString())
+    }
+
+    @Test
+    fun `a due time is picked on the system's date and time dialogs, on this device's zone`() = inZone("Asia/Ho_Chi_Minh") {
+        val model = model()
+        show(mobile = false) { TaskTabBody(model, taskTab(TASK_A)) }
+        waitForTag("task-due-time")
+        composeRule.onNodeWithTag("task-due-time").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        confirmLatestDialog { (it as android.app.DatePickerDialog).updateDate(2026, 11, 20) }
+        confirmLatestDialog { (it as android.app.TimePickerDialog).updateTime(9, 30) }
+        val due = WireJson.parse(waitForRequest("PATCH /api/tasks/$TASK_A"))["dueAt"]
+        assertEquals("2026-12-20T09:30", due["at"].string)
+        assertEquals("Asia/Ho_Chi_Minh", due["timezone"].string)
+    }
+
+    @Test
+    fun `the zone field shows the due time's own zone`() = inZone("Asia/Ho_Chi_Minh") {
+        // Its list is a Popup, which this module's Robolectric cannot open: the pick is `dueZonePatch`'s test.
+        dueInLondon()
+        val model = model()
+        show(mobile = false) { TaskTabBody(model, taskTab(TASK_A)) }
+        waitForTag("task-due-time-zone")
+        composeRule.onNodeWithTag("task-due-time-zone").performScrollTo()
+        waitForText("Europe/London")
     }
 
     @Test

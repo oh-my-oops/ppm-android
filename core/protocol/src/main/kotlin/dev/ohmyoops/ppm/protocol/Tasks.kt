@@ -140,6 +140,9 @@ data class TaskWorkingSession(val kind: String, val session: TaskSessionState?) 
     }
 }
 
+/** A due time: [at] `2026-12-12T19:00` on the clock of [timezone]; [atMs] the same moment, as the server worked it out. */
+data class TaskDueAt(val at: String, val timezone: String, val atMs: Long?)
+
 /** A task as every list and detail receives it (`TaskDto`). */
 data class TaskDto(
     val id: String,
@@ -155,6 +158,7 @@ data class TaskDto(
     val nextStep: String?,
     val notes: String?,
     val dueDate: String?,
+    val dueAt: TaskDueAt? = null,
     val tags: List<String>,
     val assigneeMemberId: String?,
     val waitingOnMemberId: String?,
@@ -211,6 +215,11 @@ data class TaskDto(
                 nextStep = json["nextStep"].string,
                 notes = json["notes"].string,
                 dueDate = json["dueDate"].string,
+                dueAt = json["dueAt"].let { d ->
+                    val at = d["at"].string
+                    val zone = d["timezone"].string
+                    if (at == null || zone == null) null else TaskDueAt(at, zone, d["atMs"].long)
+                },
                 tags = json["tags"].array.orEmpty().mapNotNull { it.string },
                 assigneeMemberId = json["assigneeMemberId"].string,
                 waitingOnMemberId = json["waitingOnMemberId"].string,

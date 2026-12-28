@@ -2,6 +2,7 @@ package dev.ohmyoops.ppm.state.tasks
 
 import dev.ohmyoops.ppm.client.TaskListQuery
 import dev.ohmyoops.ppm.protocol.TaskCheckSummary
+import dev.ohmyoops.ppm.protocol.TaskDueAt
 import dev.ohmyoops.ppm.protocol.TaskHistoryChange
 import dev.ohmyoops.ppm.protocol.TaskHistoryItem
 import dev.ohmyoops.ppm.protocol.TaskActor
@@ -41,6 +42,27 @@ class TaskRulesTest {
         assertEquals("now", urgencyFloorForDue("2026-11-18", "2026-11-18"))
         assertEquals("week", urgencyFloorForDue("2026-11-24", "2026-11-18"))
         assertNull(urgencyFloorForDue("2026-11-25", "2026-11-18"))
+    }
+
+    @Test
+    fun `a due time reads on its own clock, and on the viewer's when that differs, as on the web`() {
+        val london = TaskDueAt("2026-12-12T19:00", "Europe/London", Instant.parse("2026-12-12T19:00:00Z").toEpochMilli())
+        assertEquals("Sat 12 Dec 19:00 London", dueTimeLabel(london, ZoneId.of("Europe/London")))
+        assertEquals("Sat 12 Dec 19:00 London · Sun 13 Dec 02:00 your time", dueTimeLabel(london, ZoneId.of("Asia/Ho_Chi_Minh")))
+        // Another zone that reads the same clock adds nothing, and nor does a time with no instant.
+        assertEquals("Sat 12 Dec 19:00 London", dueTimeLabel(london, ZoneId.of("Europe/Lisbon")))
+        assertEquals("Sat 12 Dec 19:00 London", dueTimeLabel(london.copy(atMs = null), ZoneId.of("Asia/Ho_Chi_Minh")))
+        assertEquals("soon Buenos Aires", dueTimeLabel(TaskDueAt("soon", "America/Argentina/Buenos_Aires", null), ZoneId.of("UTC")))
+        assertEquals("""{"dueAt":{"at":"2026-12-12T19:00","timezone":"Europe/London"}}""", dueAtPatch("2026-12-12T19:00", "Europe/London").toString())
+        assertEquals("""{"dueAt":null}""", dueAtPatch(null, "Europe/London").toString())
+    }
+
+    @Test
+    fun `another zone keeps the due time's wall clock, and only a changed zone of a set time is saved`() {
+        val london = TaskDueAt("2026-12-12T19:00", "Europe/London", 1797102000000L)
+        assertEquals("""{"dueAt":{"at":"2026-12-12T19:00","timezone":"Africa/Abidjan"}}""", dueZonePatch(london, "Africa/Abidjan")?.toString())
+        assertNull(dueZonePatch(london, "Europe/London"))
+        assertNull(dueZonePatch(null, "Africa/Abidjan"))
     }
 
     @Test

@@ -3,6 +3,7 @@ package dev.ohmyoops.ppm.state.tasks
 import dev.ohmyoops.ppm.protocol.TaskCheckSummary
 import dev.ohmyoops.ppm.protocol.TaskConst
 import dev.ohmyoops.ppm.protocol.TaskDto
+import dev.ohmyoops.ppm.protocol.TaskDueAt
 import dev.ohmyoops.ppm.protocol.TaskLink
 import dev.ohmyoops.ppm.protocol.TaskLinkState
 import dev.ohmyoops.ppm.protocol.TaskMember
@@ -21,6 +22,9 @@ import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /*
  * The rules every task view shares, ported from the web's `shared/ppm-tasks-*.ts` and
@@ -509,6 +513,37 @@ private val LOCAL_MOMENT = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm")
 
 /** `2026-11-17T18:30` for [at] as the clock in [zone] reads it. */
 fun localMomentText(at: Instant, zone: ZoneId): String = LOCAL_MOMENT.format(at.atZone(zone))
+
+// Due time
+
+/** "Sat 12 Dec 19:00" for `2026-12-12T19:00`; anything else comes back as it is. */
+private fun wallClockLabel(at: String): String {
+    val moment = runCatching { LocalDateTime.parse(at) }.getOrNull() ?: return at
+    return DUE_MOMENT.format(moment)
+}
+
+private val DUE_MOMENT = DateTimeFormatter.ofPattern("EEE d MMM HH:mm", Locale.ENGLISH)
+
+/** A due time on its own zone's clock and city, then what it reads for [viewer] when that differs (`taskTimeLabel`). */
+fun dueTimeLabel(dueAt: TaskDueAt, viewer: ZoneId): String {
+    val city = dueAt.timezone.substringAfterLast('/').replace('_', ' ')
+    val own = wallClockLabel(dueAt.at) + " " + city
+    val atMs = dueAt.atMs
+    if (viewer.id == dueAt.timezone || atMs == null) return own
+    val here = localMomentText(Instant.ofEpochMilli(atMs), viewer)
+    return if (here == dueAt.at) own else own + " · " + wallClockLabel(here) + " your time"
+}
+
+/** The patch that sets the due time to [at] on [zone]'s clock, or clears it when [at] is null. */
+fun dueAtPatch(at: String?, zone: String): JsonObject = JsonObject(
+    mapOf(
+        "dueAt" to if (at == null) JsonNull else JsonObject(mapOf("at" to JsonPrimitive(at), "timezone" to JsonPrimitive(zone))),
+    ),
+)
+
+/** A newly picked [zone] keeps the wall clock; null when there is no due time or the zone is the one it has. */
+fun dueZonePatch(dueAt: TaskDueAt?, zone: String): JsonObject? =
+    if (dueAt == null || zone == dueAt.timezone) null else dueAtPatch(dueAt.at, zone)
 
 /** In an hour (rounded up to five minutes), this evening at 18:00 while before 17:00, tomorrow at 09:00. */
 fun reminderChoices(now: Instant, zone: ZoneId): List<ReminderChoice> {
