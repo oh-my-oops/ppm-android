@@ -38,13 +38,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.ohmyoops.ppm.app.AppModel
+import dev.ohmyoops.ppm.app.assistant
+import dev.ohmyoops.ppm.app.ui.PpmTextField
 import dev.ohmyoops.ppm.chat.CardVoiceMic
 import dev.ohmyoops.ppm.chat.CardVoiceTarget
 import dev.ohmyoops.ppm.chat.HeldVoiceChip
 import dev.ohmyoops.ppm.chat.rememberCardVoice
-import dev.ohmyoops.ppm.app.AppModel
-import dev.ohmyoops.ppm.app.assistant
-import dev.ohmyoops.ppm.app.ui.PpmTextField
 import dev.ohmyoops.ppm.design.FontKind
 import dev.ohmyoops.ppm.design.LocalPpmMobile
 import dev.ohmyoops.ppm.design.LocalPpmTokens
@@ -57,24 +57,27 @@ import dev.ohmyoops.ppm.protocol.AssistantCard
 import dev.ohmyoops.ppm.state.assistant.AssistantStore
 import dev.ohmyoops.ppm.state.assistant.DecisionAnswer
 import dev.ohmyoops.ppm.state.assistant.DecisionSetState
+import dev.ohmyoops.ppm.state.assistant.NO_MANAGER_CHAT_NOTE
 import dev.ohmyoops.ppm.state.assistant.SetFlash
 import dev.ohmyoops.ppm.state.assistant.activeTabIndex
-import dev.ohmyoops.ppm.state.assistant.decisionTabs
-import dev.ohmyoops.ppm.state.assistant.nextWaitingTab
 import dev.ohmyoops.ppm.state.assistant.answerIsReady
 import dev.ohmyoops.ppm.state.assistant.answerLabel
+import dev.ohmyoops.ppm.state.assistant.cardTakesAnswersHere
 import dev.ohmyoops.ppm.state.assistant.cardTime
 import dev.ohmyoops.ppm.state.assistant.currentPick
+import dev.ohmyoops.ppm.state.assistant.decisionTabs
 import dev.ohmyoops.ppm.state.assistant.decisionTiles
-import dev.ohmyoops.ppm.state.assistant.NO_MANAGER_CHAT_NOTE
-import dev.ohmyoops.ppm.state.assistant.cardTakesAnswersHere
 import dev.ohmyoops.ppm.state.assistant.escapeHiddenCharacters
 import dev.ohmyoops.ppm.state.assistant.isDecisionCard
 import dev.ohmyoops.ppm.state.assistant.isStaleForReply
+import dev.ohmyoops.ppm.state.assistant.multiSelectHint
+import dev.ohmyoops.ppm.state.assistant.multiSelectLimits
+import dev.ohmyoops.ppm.state.assistant.nextWaitingTab
 import dev.ohmyoops.ppm.state.assistant.orderWaitingCards
 import dev.ohmyoops.ppm.state.assistant.projectCounts
 import dev.ohmyoops.ppm.state.assistant.sameAnswer
 import dev.ohmyoops.ppm.state.assistant.sendPlan
+import dev.ohmyoops.ppm.state.assistant.toggleOption
 
 /**
  * The waiting decisions as one set (`DecisionSet`): a folded line with where they come from, and
@@ -290,9 +293,12 @@ private fun DecisionTabBody(model: AppModel, store: AssistantStore, card: Assist
     }
     CardReplacesLine(card)
     CardTaskClosedLine(card)
-    BasicText(if (tiles.isNotEmpty()) "CHOOSE ONE" else "YOUR ANSWER", style = ppmText(11f, FontWeight.Medium).copy(color = tokens.text3.color))
+    val several = multiSelectLimits(card.payload)?.let { multiSelectHint(it, tiles.size).uppercase() }
+    BasicText(if (tiles.isEmpty()) "YOUR ANSWER" else several ?: "CHOOSE ONE", style = ppmText(11f, FontWeight.Medium).copy(color = tokens.text3.color))
     tiles.forEachIndexed { i, tile ->
-        val on = sameAnswer(pick, tile.answer)
+        // A card that takes several choices: each of its tiles ticks on and off.
+        val one = (tile.answer as? DecisionAnswer.ChooseMany)?.optionIds?.single()
+        val on = if (one == null) sameAnswer(pick, tile.answer) else one in (pick as? DecisionAnswer.ChooseMany)?.optionIds.orEmpty()
         val shape = RoundedCornerShape(8.dp)
         Row(
             Modifier
@@ -300,14 +306,17 @@ private fun DecisionTabBody(model: AppModel, store: AssistantStore, card: Assist
                 .heightIn(min = 44.dp)
                 .background((if (on) tokens.accentWash else tokens.panel).color, shape)
                 .cssBorder((if (on) tokens.accent else tokens.border).color, shape)
-                .ppmClickable(shape = shape) { store.pick(card, if (on) null else tile.answer) }
+                .ppmClickable(shape = shape) {
+                    store.pick(card, if (one != null) toggleOption(card, pick, one) else if (on) null else tile.answer)
+                }
                 .padding(horizontal = 12.dp, vertical = 10.dp)
                 .testTag("assistant-decision-tile-${tile.key}"),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Box(Modifier.size(24.dp).background((if (on) tokens.accent else tokens.panel2).color, CircleShape), contentAlignment = Alignment.Center) {
+            val mark = if (one == null) CircleShape else RoundedCornerShape(5.dp)
+            Box(Modifier.size(24.dp).background((if (on) tokens.accent else tokens.panel2).color, mark), contentAlignment = Alignment.Center) {
                 if (on) PpmIcon(ProductIcon.Check, 14.dp, tokens.accentFg.color)
-                else BasicText("${i + 1}", style = ppmText(11f, FontWeight.SemiBold).copy(color = tokens.text2.color))
+                else if (one == null) BasicText("${i + 1}", style = ppmText(11f, FontWeight.SemiBold).copy(color = tokens.text2.color))
             }
             Column(Modifier.weight(1f)) {
                 BasicText(escapeHiddenCharacters(tile.label), style = ppmText(14f, FontWeight.Medium).copy(color = tokens.text.color))

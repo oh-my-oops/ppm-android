@@ -39,6 +39,8 @@ data class CardAnswer(
     val note: String? = null,
     val ok: Boolean? = null,
     val choice: CardOption? = null,
+    /** A card that takes several: every choice sent ([choice] then holds them joined). */
+    val choices: List<CardOption> = emptyList(),
     val delivery: String? = null,
     /** Set when the card's author (a manager chat, or the Assistant) took it back. */
     val withdrawn: CardWithdrawal? = null,
@@ -54,6 +56,7 @@ data class CardAnswer(
                 note = json["note"].string,
                 ok = json["ok"].bool,
                 choice = CardOption.from(json["choice"]),
+                choices = json["choices"].array.orEmpty().mapNotNull(CardOption::from),
                 delivery = json["delivery"].string,
                 withdrawn = CardWithdrawal.from(json["withdrawn"]),
             )
@@ -258,6 +261,10 @@ data class CardTaskClosed(val closedAs: String?, val at: Long)
 data class CardPayload(
     val draft: CardDraft? = null,
     val options: List<CardOption> = emptyList(),
+    /** Several options may be ticked and sent together, [min] to [max] of them. */
+    val multiple: Boolean = false,
+    val min: Int? = null,
+    val max: Int? = null,
     /** Which version of the card this is; every press names it, so an updated card refuses an old press. */
     val rev: Long = 0,
     /** What OK does, and whether it can be undone (a card without options). */
@@ -347,6 +354,9 @@ data class CardPayload(
                 draft = draft,
                 options = json["options"].array.orEmpty().mapNotNull(CardOption::from),
                 rev = json["rev"].long ?: 0,
+                multiple = json["multiple"].bool ?: false,
+                min = json["min"].int,
+                max = json["max"].int,
                 does = json["does"].string,
                 irreversible = json["irreversible"].bool ?: false,
                 effectsText = json["effectsText"].string,

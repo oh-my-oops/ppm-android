@@ -362,4 +362,25 @@ class AssistantStoreTest {
         assertTrue("POST /api/assistant/managers/web/glossary/decision" in server.asked)
         assertTrue("POST /api/assistant/managers/web/child-rules/decision" in server.asked)
     }
+
+    @Test
+    fun `several choices ask once for the whole set, and only the yes says confirmed`() {
+        val several = """{"rev":5,"multiple":true,"options":[{"id":"a","label":"Wipe","irreversible":true},{"id":"b","label":"Keep"}]}"""
+        val question = """{"ok":false,"error":"confirm_irreversible","data":{"question":"$cannotUndo","card":${asking("w1", several)}}}"""
+        withStore(waiting(asking("w1", several)), mapOf("POST /api/assistant/cards/w1/choose" to question)) { store, server ->
+            val w1 = store.open().single()
+            store.pick(w1, DecisionAnswer.ChooseMany(listOf("a", "b")))
+            store.sendOne(w1)
+            waitFor("the question") { store.view.value.decisions.confirms["w1"] == cannotUndo }
+            val first = server.sent("/w1/choose").single()
+            assertNull(first["confirmed"])
+            assertNull(first["optionId"])
+            assertEquals("""["a","b"]""", first["optionIds"].toString())
+            store.pick(w1, DecisionAnswer.ChooseMany(listOf("b")))
+            assertNull(store.view.value.decisions.confirms["w1"])
+            val again = store.chooseMany(w1, listOf("a", "b"), confirmed = true)
+            assertTrue(again is SendOutcome.Confirm)
+            assertEquals(true, server.sent("/w1/choose").last()["confirmed"].bool)
+        }
+    }
 }

@@ -15,9 +15,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,10 +32,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -43,8 +43,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import dev.ohmyoops.ppm.app.AppModel
 import dev.ohmyoops.ppm.app.assistant
@@ -66,38 +66,40 @@ import dev.ohmyoops.ppm.design.ppmClickable
 import dev.ohmyoops.ppm.design.ppmText
 import dev.ohmyoops.ppm.protocol.AssistantCard
 import dev.ohmyoops.ppm.protocol.CardImage
-import dev.ohmyoops.ppm.protocol.CardTeamChange
-import dev.ohmyoops.ppm.protocol.LoadedRulesChange
-import dev.ohmyoops.ppm.protocol.RulesLine
 import dev.ohmyoops.ppm.protocol.CardOption
 import dev.ohmyoops.ppm.protocol.CardQuestion
+import dev.ohmyoops.ppm.protocol.CardTeamChange
 import dev.ohmyoops.ppm.protocol.DISMISSABLE_CARD_KINDS
+import dev.ohmyoops.ppm.protocol.LoadedRulesChange
 import dev.ohmyoops.ppm.protocol.MANAGER_REPLY_CARD_KINDS
 import dev.ohmyoops.ppm.protocol.Question
-import dev.ohmyoops.ppm.state.assistant.answerSummary
-import dev.ohmyoops.ppm.state.assistant.cardStatusLine
-import dev.ohmyoops.ppm.state.assistant.cardTime
-import dev.ohmyoops.ppm.state.assistant.escapeHiddenCharacters
+import dev.ohmyoops.ppm.protocol.RulesLine
 import dev.ohmyoops.ppm.state.assistant.AnsweredCardPreview
-import dev.ohmyoops.ppm.state.assistant.answeredCardPreview
 import dev.ohmyoops.ppm.state.assistant.FOLLOWUP_WAITING_LINE
-import dev.ohmyoops.ppm.state.assistant.latestRoundAnswered
-import dev.ohmyoops.ppm.state.assistant.isAnsweredDecision
 import dev.ohmyoops.ppm.state.assistant.NO_MANAGER_CHAT_NOTE
-import dev.ohmyoops.ppm.state.assistant.cardTakesAnswersHere
-import dev.ohmyoops.ppm.state.assistant.isOvernightCard
 import dev.ohmyoops.ppm.state.assistant.SendOutcome
+import dev.ohmyoops.ppm.state.assistant.answerSummary
+import dev.ohmyoops.ppm.state.assistant.answeredCardPreview
+import dev.ohmyoops.ppm.state.assistant.cardStatusLine
+import dev.ohmyoops.ppm.state.assistant.cardTakesAnswersHere
+import dev.ohmyoops.ppm.state.assistant.cardTime
 import dev.ohmyoops.ppm.state.assistant.cardVersion
 import dev.ohmyoops.ppm.state.assistant.decideHeldRules
+import dev.ohmyoops.ppm.state.assistant.escapeHiddenCharacters
+import dev.ohmyoops.ppm.state.assistant.isAnsweredDecision
+import dev.ohmyoops.ppm.state.assistant.isOvernightCard
+import dev.ohmyoops.ppm.state.assistant.latestRoundAnswered
+import dev.ohmyoops.ppm.state.assistant.multiSelectHint
+import dev.ohmyoops.ppm.state.assistant.multiSelectLimits
 import dev.ohmyoops.ppm.state.overnightOutcomeLook
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 /** What kind of card it is, as its head chip says (`CardLook`). */
 enum class CardTone { NEED, OK, FAIL, INFO, DIGEST }
@@ -411,12 +413,20 @@ fun CardDraftView(draft: dev.ohmyoops.ppm.protocol.CardDraft) {
 
 /** A decision card's choices, one button each, numbered as Telegram numbers them (`CardChoices`). */
 @Composable
-fun CardChoices(options: List<CardOption>, pressable: Boolean, chosenId: String?, disabled: Boolean, onChoose: (String) -> Unit) {
+fun CardChoices(
+    options: List<CardOption>,
+    pressable: Boolean,
+    chosenIds: Set<String>,
+    disabled: Boolean,
+    /** The heading of a card that takes several choices; its marks are boxes to tick. */
+    several: String? = null,
+    onChoose: (String) -> Unit,
+) {
     val tokens = LocalPpmTokens.current
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        BasicText(if (pressable) "CHOOSE ONE" else "CHOICES", style = ppmText(11f, FontWeight.Medium).copy(color = tokens.text3.color))
+        BasicText(if (!pressable) "CHOICES" else several?.uppercase() ?: "CHOOSE ONE", style = ppmText(11f, FontWeight.Medium).copy(color = tokens.text3.color))
         options.forEachIndexed { i, o ->
-            val chosen = o.id == chosenId
+            val chosen = o.id in chosenIds
             val shape = RoundedCornerShape(8.dp)
             // At least the chip row's height (28 dp, 26 on a phone), taller when the words need it.
             Row(
@@ -431,11 +441,11 @@ fun CardChoices(options: List<CardOption>, pressable: Boolean, chosenId: String?
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Box(
-                    Modifier.size(24.dp).background((if (chosen) tokens.accent else tokens.panel2).color, CircleShape),
+                    Modifier.size(24.dp).background((if (chosen) tokens.accent else tokens.panel2).color, if (several == null) CircleShape else RoundedCornerShape(5.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (chosen) PpmIcon(ProductIcon.Check, 14.dp, tokens.accentFg.color)
-                    else BasicText("${i + 1}", style = ppmText(11f, FontWeight.SemiBold).copy(color = tokens.text2.color))
+                    else if (several == null) BasicText("${i + 1}", style = ppmText(11f, FontWeight.SemiBold).copy(color = tokens.text2.color))
                 }
                 Column(Modifier.weight(1f)) {
                     BasicText(escapeHiddenCharacters(o.label), style = ppmText(14f, FontWeight.Medium).copy(color = tokens.text.color))
@@ -475,13 +485,19 @@ fun DecisionCardView(model: AppModel, card: AssistantCard) {
     val open = card.status == "open"
     // An OK or a choice goes to the manager chat; with none, the server refuses it whatever okOffered says.
     val pressable = card.okOffered && cardTakesAnswersHere(card)
-    // The server's question about an answer that cannot be undone, with the option it was asked for
-    // (null for OK). Kept for this version of the card only: a changed card is pressed again.
-    var asking by remember(card.id, cardVersion(card)) { mutableStateOf<Pair<String?, String>?>(null) }
-    fun press(optionId: String?, confirmed: Boolean = false) = action.run {
+    val limits = multiSelectLimits(card.payload)
+    // The server's question about an answer that cannot be undone, with the choices it was asked for
+    // (none for OK). Kept for this version of the card only: a changed card is pressed again.
+    var asking by remember(card.id, cardVersion(card)) { mutableStateOf<Pair<List<String>, String>?>(null) }
+    var ticked by remember(card.id, cardVersion(card)) { mutableStateOf(emptyList<String>()) }
+    fun press(ids: List<String>, confirmed: Boolean = false) = action.run {
         val answers = store ?: return@run null
-        val outcome = if (optionId == null) answers.ok(card, confirmed) else answers.choose(card, optionId, confirmed)
-        asking = (outcome as? SendOutcome.Confirm)?.let { optionId to it.question }
+        val outcome = when {
+            ids.isEmpty() -> answers.ok(card, confirmed)
+            limits != null -> answers.chooseMany(card, ids, confirmed)
+            else -> answers.choose(card, ids.single(), confirmed)
+        }
+        asking = (outcome as? SendOutcome.Confirm)?.let { ids to it.question }
         when (outcome) {
             is SendOutcome.Sent, is SendOutcome.Confirm -> null
             is SendOutcome.Elsewhere -> outcome.message
@@ -498,7 +514,7 @@ fun DecisionCardView(model: AppModel, card: AssistantCard) {
                 val danger = card.payload.okIrreversible
                 CardButton(
                     if (draft != null) "OK, send" else "OK",
-                    { press(null) },
+                    { press(emptyList()) },
                     icon = if (danger) ProductIcon.TriangleAlert else ProductIcon.Check,
                     variant = if (danger) CardButtonVariant.DANGER else CardButtonVariant.PRIMARY,
                     enabled = !action.busy,
@@ -518,7 +534,23 @@ fun DecisionCardView(model: AppModel, card: AssistantCard) {
         CardFiles(model, card.payload.files)
         if (open && !cardTakesAnswersHere(card)) Subtle(NO_MANAGER_CHAT_NOTE)
         if (options.isNotEmpty()) {
-            CardChoices(options, pressable = open && pressable, chosenId = card.answer?.choice?.id, disabled = action.busy) { id -> press(id) }
+            val canPress = open && pressable
+            if (limits == null) {
+                CardChoices(options, canPress, setOfNotNull(card.answer?.choice?.id), action.busy) { id -> press(listOf(id)) }
+            } else {
+                val on = if (canPress) ticked else card.answer?.choices.orEmpty().map { it.id }
+                CardChoices(options, canPress, on.toSet(), action.busy, several = multiSelectHint(limits, options.size)) { id ->
+                    asking = null
+                    ticked = options.map { it.id }.filter { if (it == id) it !in ticked else it in ticked }
+                }
+                if (canPress) CardButton(
+                    "Send (${ticked.size})",
+                    { press(ticked) },
+                    Modifier.testTag("assistant-card-choices-send"),
+                    variant = CardButtonVariant.PRIMARY,
+                    enabled = !action.busy && ticked.size in limits.min..limits.max,
+                )
+            }
             if (!card.okOffered && open && cardTakesAnswersHere(card)) Subtle("These choices are too long or hold a hidden value, so they cannot be pressed here. Answer with Reply, or open the manager chat.")
         }
         if (draft != null) {
@@ -526,10 +558,10 @@ fun DecisionCardView(model: AppModel, card: AssistantCard) {
             if (!card.okOffered && open) Subtle("This draft is too long or holds a hidden value, so it cannot be approved here. Answer with Reply, or open the manager chat.")
         }
         if (options.isEmpty()) OkDoes(card, if (draft != null) "OK, send" else "OK")
-        asking?.takeIf { open }?.let { (optionId, question) ->
+        asking?.takeIf { open }?.let { (ids, question) ->
             Subtle(question, warning = true)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                CardButton("Yes, do it", { press(optionId, confirmed = true) }, Modifier.testTag("assistant-card-confirm"), variant = CardButtonVariant.DANGER, enabled = !action.busy)
+                CardButton("Yes, do it", { press(ids, confirmed = true) }, Modifier.testTag("assistant-card-confirm"), variant = CardButtonVariant.DANGER, enabled = !action.busy)
                 CardButton("Cancel", { asking = null }, Modifier.testTag("assistant-card-confirm-cancel"), variant = CardButtonVariant.GHOST)
             }
         }

@@ -2,6 +2,7 @@ package dev.ohmyoops.ppm.state.assistant
 
 import dev.ohmyoops.ppm.client.CardRefusal
 import dev.ohmyoops.ppm.protocol.AssistantCard
+import dev.ohmyoops.ppm.protocol.CardPayload
 import dev.ohmyoops.ppm.protocol.CardVoiceRoute
 import dev.ohmyoops.ppm.protocol.HeldVoice
 import dev.ohmyoops.ppm.protocol.InlineImage
@@ -26,11 +27,37 @@ data class ReplyImage(val id: String, val name: String, val image: InlineImage)
 sealed interface DecisionAnswer {
     data class Ok(val draftSha256: String?) : DecisionAnswer
     data class Choose(val optionId: String) : DecisionAnswer
+    /** The ticked choices of a card that takes several, in the card's order. */
+    data class ChooseMany(val optionIds: List<String>) : DecisionAnswer
     /** [voice]: the words were spoken (`ReplyValue.voice`); a reply with one carries no pictures. */
     data class Reply(val text: String, val images: List<ReplyImage> = emptyList(), val voice: HeldVoice? = null) : DecisionAnswer
 }
 
 data class DecisionPick(val answer: DecisionAnswer, val version: String)
+
+data class MultiSelectLimits(val min: Int, val max: Int)
+
+/** How many choices a card takes, or null for a card that takes one. */
+fun multiSelectLimits(payload: CardPayload): MultiSelectLimits? {
+    val count = payload.options.size
+    if (!payload.multiple || count < 2) return null
+    return MultiSelectLimits(maxOf(1, payload.min ?: 1), minOf(count, payload.max ?: count))
+}
+
+fun multiSelectHint(limits: MultiSelectLimits, count: Int): String = when {
+    limits.min == limits.max -> "Choose exactly ${limits.min}"
+    limits.min <= 1 && limits.max >= count -> "Choose one or more"
+    limits.min <= 1 -> "Choose up to ${limits.max}"
+    else -> "Choose ${limits.min} to ${limits.max}"
+}
+
+/** [current] with [optionId] ticked or unticked, in the card's order; null when nothing is left. */
+fun toggleOption(card: AssistantCard, current: DecisionAnswer?, optionId: String): DecisionAnswer.ChooseMany? {
+    val ticked = (current as? DecisionAnswer.ChooseMany)?.optionIds.orEmpty().toSet()
+    val next = if (optionId in ticked) ticked - optionId else ticked + optionId
+    val ids = card.payload.options.map { it.id }.filter { it in next }
+    return if (ids.isEmpty()) null else DecisionAnswer.ChooseMany(ids)
+}
 
 /** One pressable answer on a card: one of its choices, or one OK. */
 data class DecisionTile(
@@ -49,7 +76,8 @@ fun cardVersion(card: AssistantCard): String {
     val options = p.options.joinToString("\u0001") {
         "${it.id}\u0002${it.label}\u0002${it.description.orEmpty()}\u0002${it.irreversible}\u0002${it.effectsText.orEmpty()}"
     }
-    val effects = "${p.irreversible}\u0002${p.does.orEmpty()}\u0002${p.effectsText.orEmpty()}\u0002${p.rev}"
+    val effects = "${p.irreversible}\u0002${p.does.orEmpty()}\u0002${p.effectsText.orEmpty()}\u0002${p.rev}" +
+        multiSelectLimits(p)?.let { "\u0002${it.min}\u0002${it.max}" }.orEmpty()
     return listOf(card.title, card.body, draft?.let { "${it.sha256}\u0002${it.to}" } ?: "-", options, card.okOffered.toString(), effects)
         .joinToString("\u0000")
 }
@@ -95,8 +123,12 @@ const val NO_MANAGER_CHAT_NOTE = "This project has no manager chat, so no answer
 fun decisionTiles(card: AssistantCard): List<DecisionTile> {
     if (!card.okOffered || !cardTakesAnswersHere(card)) return emptyList()
     val options = card.payload.options
-    if (options.isNotEmpty()) return options.map {
-        DecisionTile("choose:${it.id}", it.label, it.description.orEmpty(), DecisionAnswer.Choose(it.id), it.irreversible, it.effectsText)
+    if (options.isNotEmpty()) {
+        val several = multiSelectLimits(card.payload) != null
+        return options.map {
+            val answer = if (several) DecisionAnswer.ChooseMany(listOf(it.id)) else DecisionAnswer.Choose(it.id)
+            DecisionTile("choose:${it.id}", it.label, it.description.orEmpty(), answer, it.irreversible, it.effectsText)
+        }
     }
     val draft = card.payload.draft
     if (draft != null) {
@@ -118,6 +150,7 @@ fun decisionTiles(card: AssistantCard): List<DecisionTile> {
 fun sameAnswer(a: DecisionAnswer?, b: DecisionAnswer?): Boolean = when {
     a is DecisionAnswer.Ok && b is DecisionAnswer.Ok -> a.draftSha256 == b.draftSha256
     a is DecisionAnswer.Choose && b is DecisionAnswer.Choose -> a.optionId == b.optionId
+    a is DecisionAnswer.ChooseMany && b is DecisionAnswer.ChooseMany -> a.optionIds == b.optionIds
     else -> false
 }
 
@@ -125,6 +158,11 @@ fun sameAnswer(a: DecisionAnswer?, b: DecisionAnswer?): Boolean = when {
 fun answerIsReady(card: AssistantCard, answer: DecisionAnswer?): Boolean = when (answer) {
     null -> false
     is DecisionAnswer.Reply -> (answer.text.isNotBlank() || answer.images.isNotEmpty()) && card.sessionId != null
+    is DecisionAnswer.ChooseMany -> multiSelectLimits(card.payload)?.let { limits ->
+        val offered = decisionTiles(card).mapNotNull { (it.answer as? DecisionAnswer.ChooseMany)?.optionIds?.single() }
+        val ids = answer.optionIds
+        ids.size in limits.min..limits.max && ids.distinct().size == ids.size && offered.containsAll(ids)
+    } ?: false
     else -> decisionTiles(card).any { sameAnswer(it.answer, answer) }
 }
 
@@ -145,9 +183,13 @@ fun sendPlan(cards: List<AssistantCard>, picks: Map<String, DecisionPick>): List
 
 fun isStaleForReply(card: AssistantCard, now: Long): Boolean = now - card.createdAt > STALE_REPLY_MS
 
+private fun quotedLabel(card: AssistantCard, optionId: String): String =
+    "“${card.payload.options.firstOrNull { it.id == optionId }?.label ?: optionId}”"
+
 /** The answer in a few words, as the review step and the line after a send name it. */
 fun answerLabel(card: AssistantCard, answer: DecisionAnswer): String = when (answer) {
-    is DecisionAnswer.Choose -> "Chose “${card.payload.options.firstOrNull { it.id == answer.optionId }?.label ?: answer.optionId}”"
+    is DecisionAnswer.Choose -> "Chose ${quotedLabel(card, answer.optionId)}"
+    is DecisionAnswer.ChooseMany -> "Chose " + answer.optionIds.joinToString(", ") { quotedLabel(card, it) }
     is DecisionAnswer.Ok -> card.payload.draft?.let { "OK — send the draft to ${escapeHiddenCharacters(it.to)}" } ?: "OK — go ahead"
     is DecisionAnswer.Reply -> {
         val n = answer.images.size
@@ -232,6 +274,7 @@ data class SetFlash(val sent: Boolean, val text: String)
 
 /** The routes a send goes through; the app passes its API client, a test a fake. */
 interface DecisionSendApi {
+    suspend fun chooseMany(cardId: String, optionIds: List<String>, rev: Long, confirmed: Boolean): AssistantCard?
     suspend fun ok(cardId: String, draftSha256: String?, rev: Long, confirmed: Boolean): AssistantCard?
     suspend fun choose(cardId: String, optionId: String, rev: Long, confirmed: Boolean): AssistantCard?
     suspend fun reply(cardId: String, text: String, confirmAge: Boolean, images: List<InlineImage>): AssistantCard?
@@ -270,6 +313,7 @@ suspend fun sendDecision(
         when (answer) {
             is DecisionAnswer.Ok -> api.ok(card.id, answer.draftSha256, card.payload.rev, confirmAge)
             is DecisionAnswer.Choose -> api.choose(card.id, answer.optionId, card.payload.rev, confirmAge)
+            is DecisionAnswer.ChooseMany -> api.chooseMany(card.id, answer.optionIds, card.payload.rev, confirmAge)
             is DecisionAnswer.Reply -> answer.voice?.let { api.replySpoken(card.id, answer.text, confirmAge, it.route()) }
                 ?: api.reply(card.id, answer.text, confirmAge, answer.images.map { it.image })
         },
@@ -292,6 +336,7 @@ suspend fun sendDecision(
             now != null && now.status != "open" -> SendOutcome.Elsewhere(ALREADY_ANSWERED_ELSEWHERE, now)
             else -> SendOutcome.Confirm(refusal.question ?: "This cannot be undone. Go ahead?", now)
         }
+        refusal.error == "choice_count" -> SendOutcome.Failed(refusal.question ?: refusal.error, now)
         CHANGED.containsMatchIn(refusal.error) -> SendOutcome.Changed(refusal.error, now)
         else -> SendOutcome.Failed(refusal.error, now)
     }

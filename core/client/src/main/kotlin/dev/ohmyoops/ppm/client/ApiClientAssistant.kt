@@ -20,8 +20,10 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 
 /*
  * The PPM Assistant over HTTP (`assistant-cards-api.ts`, `use-manager-chats.ts`,
@@ -126,6 +128,21 @@ suspend fun ApiClient.chooseAssistantCardOption(id: String, optionId: String, re
         },
     ),
 )
+
+suspend fun ApiClient.chooseAssistantCardOptions(id: String, optionIds: List<String>, rev: Long, confirmed: Boolean = false): CardPress =
+    CardPress.from(
+        call(
+            "POST",
+            "${cardPath(id)}/choose",
+            body = buildJsonObject {
+                putJsonArray("optionIds") { optionIds.forEach { add(it) } }
+                put("rev", rev)
+                if (confirmed) put("confirmed", true)
+                put("deviceId", ChatClientId.value)
+                put(ChatClientId.PARAM, ChatClientId.value)
+            },
+        ),
+    )
 
 /**
  * The user's own words to a card; [force] after the user confirmed a stale card, [confirmAge] to

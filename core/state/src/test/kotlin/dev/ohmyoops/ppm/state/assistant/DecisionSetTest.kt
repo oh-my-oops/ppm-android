@@ -130,6 +130,12 @@ class DecisionSetTest {
             return card(cardId, status = "answered")
         }
 
+        override suspend fun chooseMany(cardId: String, optionIds: List<String>, rev: Long, confirmed: Boolean): AssistantCard? {
+            calls += "many:$cardId:${optionIds.joinToString("+")}:$rev:$confirmed"
+            failWith(cardId)?.let { throw it }
+            return card(cardId, status = "answered")
+        }
+
         override suspend fun reply(cardId: String, text: String, confirmAge: Boolean, images: List<InlineImage>): AssistantCard? {
             calls += "reply:$cardId:$confirmAge:${images.size}"
             if (!confirmAge) failWith(cardId)?.let { throw it }
@@ -176,6 +182,7 @@ class DecisionSetTest {
             val calls = mutableListOf<String>()
             override suspend fun ok(cardId: String, draftSha256: String?, rev: Long, confirmed: Boolean): AssistantCard? = null
             override suspend fun choose(cardId: String, optionId: String, rev: Long, confirmed: Boolean): AssistantCard? = null
+            override suspend fun chooseMany(cardId: String, optionIds: List<String>, rev: Long, confirmed: Boolean): AssistantCard? = null
             override suspend fun reply(cardId: String, text: String, confirmAge: Boolean, images: List<InlineImage>): AssistantCard? {
                 calls += "typed:$text"
                 return null
@@ -202,5 +209,53 @@ class DecisionSetTest {
         val seen = versionOf("""{"options":[{"id":"a","label":"A"}]}""")
         assertTrue(seen != versionOf("""{"rev":1,"options":[{"id":"a","label":"A"}]}"""))
         assertTrue(seen != versionOf("""{"options":[{"id":"a","label":"A","irreversible":true}]}"""))
+    }
+
+    private fun several(limits: String = "", okOffered: Boolean = true) = card(
+        "m",
+        okOffered = okOffered,
+        payload = CardPayload.from(
+            WireJson.parse("""{"rev":4,"multiple":true,$limits"options":[{"id":"a","label":"A"},{"id":"b","label":"B"},{"id":"c","label":"C"}]}"""),
+        ),
+    )
+
+    @Test
+    fun `a card that takes several choices says how many`() {
+        assertEquals(MultiSelectLimits(1, 3), multiSelectLimits(several().payload))
+        assertEquals(MultiSelectLimits(2, 2), multiSelectLimits(several(""""min":2,"max":2,""").payload))
+        assertEquals(MultiSelectLimits(1, 3), multiSelectLimits(several(""""min":0,"max":9,""").payload))
+        assertNull(multiSelectLimits(CardPayload(options = listOf(CardOption("a", "A"), CardOption("b", "B")))))
+    }
+
+    @Test
+    fun `ticks are kept in the card's order, and unticking the last leaves no pick`() {
+        val card = several()
+        val one = toggleOption(card, null, "c")
+        assertEquals(DecisionAnswer.ChooseMany(listOf("c")), one)
+        val two = toggleOption(card, one, "a")
+        assertEquals(DecisionAnswer.ChooseMany(listOf("a", "c")), two)
+        assertNull(toggleOption(card, one, "c"))
+    }
+
+    @Test
+    fun `several choices are ready only within the card's count, and one choice alone is not an answer to it`() {
+        val card = several(""""min":2,"max":2,""")
+        assertTrue(!answerIsReady(card, DecisionAnswer.ChooseMany(listOf("a"))))
+        assertTrue(answerIsReady(card, DecisionAnswer.ChooseMany(listOf("a", "b"))))
+        assertTrue(!answerIsReady(card, DecisionAnswer.ChooseMany(listOf("a", "b", "c"))))
+        assertTrue(!answerIsReady(card, DecisionAnswer.ChooseMany(listOf("a", "z"))))
+        assertTrue(!answerIsReady(card, DecisionAnswer.Choose("a")))
+        assertTrue(!answerIsReady(several(""""min":2,"max":2,""", okOffered = false), DecisionAnswer.ChooseMany(listOf("a", "b"))))
+        assertTrue(cardVersion(card) != cardVersion(several()))
+    }
+
+    @Test
+    fun `several choices go as one send, and a wrong count comes back in the server's words`() = runBlocking {
+        val answer = DecisionAnswer.ChooseMany(listOf("a", "b"))
+        val api = FakeApi()
+        sendDecision(several(), answer, api)
+        assertEquals(listOf("many:m:a+b:4:false"), api.calls)
+        val refused = sendDecision(several(), answer, FakeApi { refusal("choice_count", """{"question":"Choose exactly 2."}""") })
+        assertEquals("Choose exactly 2.", (refused as SendOutcome.Failed).message)
     }
 }

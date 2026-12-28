@@ -13,6 +13,7 @@ import dev.ohmyoops.ppm.client.patchAssistantSettings
 import dev.ohmyoops.ppm.client.assistantTelegram
 import dev.ohmyoops.ppm.client.assistantWaiting
 import dev.ohmyoops.ppm.client.chooseAssistantCardOption
+import dev.ohmyoops.ppm.client.chooseAssistantCardOptions
 import dev.ohmyoops.ppm.client.decideRulesChange
 import dev.ohmyoops.ppm.client.decideOrgRulesLayer
 import dev.ohmyoops.ppm.client.OrgRuleScope
@@ -340,6 +341,9 @@ class AssistantStore(
     suspend fun choose(card: AssistantCard, optionId: String, confirmed: Boolean = false): SendOutcome =
         press(card, DecisionAnswer.Choose(optionId), confirmed)
 
+    suspend fun chooseMany(card: AssistantCard, optionIds: List<String>, confirmed: Boolean = false): SendOutcome =
+        press(card, DecisionAnswer.ChooseMany(optionIds), confirmed)
+
     private suspend fun press(card: AssistantCard, answer: DecisionAnswer, confirmed: Boolean): SendOutcome =
         sendDecision(card, answer, sendApi, confirmAge = confirmed).also { it.card?.let(::take) }
 
@@ -349,6 +353,8 @@ class AssistantStore(
             api.okAssistantCard(cardId, draftSha256, rev, confirmed).card
         override suspend fun choose(cardId: String, optionId: String, rev: Long, confirmed: Boolean) =
             api.chooseAssistantCardOption(cardId, optionId, rev, confirmed).card
+        override suspend fun chooseMany(cardId: String, optionIds: List<String>, rev: Long, confirmed: Boolean) =
+            api.chooseAssistantCardOptions(cardId, optionIds, rev, confirmed).card
         override suspend fun reply(cardId: String, text: String, confirmAge: Boolean, images: List<InlineImage>) =
             api.replyToAssistantCard(cardId, text, images = images, confirmAge = confirmAge).card
 

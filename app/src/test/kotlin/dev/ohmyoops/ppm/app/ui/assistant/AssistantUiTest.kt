@@ -6,26 +6,27 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.assertHeightIsEqualTo
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.height
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import androidx.test.core.app.ApplicationProvider
 import dev.ohmyoops.ppm.app.AppModel
 import dev.ohmyoops.ppm.app.assistant
@@ -37,12 +38,14 @@ import dev.ohmyoops.ppm.protocol.AssistantCard
 import dev.ohmyoops.ppm.protocol.WireJson
 import dev.ohmyoops.ppm.protocol.get
 import dev.ohmyoops.ppm.protocol.string
+import dev.ohmyoops.ppm.state.assistant.AssistantStore
+import dev.ohmyoops.ppm.state.assistant.DecisionAnswer
+import dev.ohmyoops.ppm.state.workspace.WorkspaceTab
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import dev.ohmyoops.ppm.state.assistant.AssistantStore
-import dev.ohmyoops.ppm.state.workspace.WorkspaceTab
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import mockwebserver3.Dispatcher
@@ -58,7 +61,6 @@ import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import java.util.concurrent.CopyOnWriteArrayList
 
 private const val PHONE = "w400dp-h860dp-xxhdpi"
 private const val TABLET = "w1280dp-h900dp-xhdpi"
@@ -92,6 +94,11 @@ class AssistantUiTest {
     private val digest = card("g1", "digest", payload = """{"projects":[{"name":"web","state":"answered","items":["one","two"]}]}""")
     private val answered = card("x1", "needs_decision", status = "answered", extra = ""","answer":{"by":"user","channel":"ppm","at":2000,"ok":true}""")
 
+    private val several = card(
+        "m1", "needs_decision",
+        payload = """{"rev":5,"multiple":true,"min":2,"options":[{"id":"a","label":"Wipe","irreversible":true},{"id":"b","label":"Keep"},{"id":"c","label":"Archive"}]}""",
+    )
+
     private fun answers(open: List<String>, providers: String = "[]"): Map<String, String> = mapOf(
         "GET /api/assistant/cards/open" to """{"cards":[${open.joinToString(",")}]}""",
         "GET /api/assistant/cards" to """{"cards":[${open.joinToString(",")}]}""",
@@ -116,7 +123,7 @@ class AssistantUiTest {
                 request.body?.utf8()?.let(bodies::add)
                 val key = routes.keys.filter { line.startsWith(it) }.maxByOrNull { it.length }
                 // Nothing pooled: a later test's server can come back on this port.
-                return key?.let { MockResponse.Builder().addHeader("Connection", "close").body("""{"ok":true,"data":${routes[it]}}""").build() } ?: MockResponse.Builder().code(404).addHeader("Connection", "close").build()
+                return key?.let { MockResponse.Builder().addHeader("Connection", "close").body(routes.getValue(it).let { r -> if (r.startsWith("""{"ok":""")) r else """{"ok":true,"data":$r}""" }).build() } ?: MockResponse.Builder().code(404).addHeader("Connection", "close").build()
             }
         }
         server.start()
@@ -446,4 +453,53 @@ class AssistantUiTest {
     @Config(qualifiers = PHONE)
     @Test
     fun `card buttons on a phone are 26 dp and choices at least 26`() = checkCardSizes(mobile = true)
+
+    @Test
+    fun `a card that takes several choices sends the ticked ones together, and only the yes says confirmed`() {
+        val question = """{"ok":false,"error":"confirm_irreversible","data":{"question":"This cannot be undone. Wipe","card":$several}}"""
+        val (model, store) = start(listOf(several), mapOf("POST /api/assistant/cards/m1/choose" to question))
+        composeRule.setContent {
+            PpmThemeProvider(theme = BuiltInThemes.auroraDark, mobile = false) {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    StreamCard(model, AssistantCard.from(WireJson.parse(several))!!)
+                }
+            }
+        }
+        waitRead(store)
+        node("CHOOSE 2 TO 3").assertIsDisplayed()
+        val send = composeRule.onNodeWithTag("assistant-card-choices-send")
+        composeRule.onNodeWithTag("assistant-card-choice-b").performScrollTo().performClick()
+        send.assertIsNotEnabled()
+        composeRule.onNodeWithTag("assistant-card-choice-a").performScrollTo().performClick()
+        assertTrue("a tick sends nothing", asked.none { it.startsWith("POST") })
+        send.performScrollTo().assertIsEnabled().performClick()
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("assistant-card-confirm").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithTag("assistant-card-confirm").performScrollTo().performClick()
+        composeRule.waitUntil(5_000) { bodies.count { "optionIds" in it } == 2 }
+        val (first, second) = bodies.filter { "optionIds" in it }
+        assertTrue(first, """"optionIds":["a","b"]""" in first && "confirmed" !in first)
+        assertTrue(second, """"optionIds":["a","b"]""" in second && """"confirmed":true""" in second)
+    }
+
+    @Test
+    fun `the decision set ticks several tiles of one card and unticks them`() {
+        val (model, store) = start(listOf(several))
+        composeRule.setContent {
+            PpmThemeProvider(theme = BuiltInThemes.auroraDark, mobile = false) {
+                Column(Modifier.verticalScroll(rememberScrollState())) { DecisionSetView(model, store) }
+            }
+        }
+        waitRead(store)
+        node("1 decision waiting").assertIsDisplayed().performClick()
+        fun tap(id: String) = composeRule.onNodeWithTag("assistant-decision-tile-choose:$id").performScrollTo().performClick()
+        fun picked() = (store.view.value.decisions.picks["m1"]?.answer as? DecisionAnswer.ChooseMany)?.optionIds
+        tap("c")
+        composeRule.waitUntil(5_000) { picked() == listOf("c") }
+        composeRule.onNodeWithTag("assistant-decision-send-one").assertIsNotEnabled()
+        tap("a")
+        composeRule.waitUntil(5_000) { picked() == listOf("a", "c") }
+        composeRule.onNodeWithTag("assistant-decision-send-one").assertIsEnabled()
+        tap("c")
+        composeRule.waitUntil(5_000) { picked() == listOf("a") }
+    }
 }
