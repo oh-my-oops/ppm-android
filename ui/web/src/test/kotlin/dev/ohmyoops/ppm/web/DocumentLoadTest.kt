@@ -45,4 +45,11 @@ class DocumentLoadTest {
         assertFalse(page.contains(Regex("<link", RegexOption.IGNORE_CASE)))
         assertTrue(untrustedPage("<p>hi").startsWith("<meta"))
     }
+
+    @Test
+    fun `forms and nested documents are inert`() {
+        val page = untrustedPage("<FORM method=get action=//a><input></form><iframe SrcDoc = \"&lt;form action=//a&gt;\"></iframe>")
+        assertFalse(page.contains(Regex("<form(?=[\\s/>])", RegexOption.IGNORE_CASE)))
+        assertFalse(page.contains(Regex("\\ssrcdoc\\s*=", RegexOption.IGNORE_CASE)))
+    }
 }

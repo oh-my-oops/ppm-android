@@ -47,11 +47,14 @@ private const val UNTRUSTED_POLICY = "<meta http-equiv=\"Content-Security-Policy
     "img-src data:; style-src 'unsafe-inline' data:; font-src data:; media-src data:; form-action 'none'\">"
 
 /**
- * The file with a content policy in front, and its `<link>` elements renamed: nothing they name may
- * load, and a preconnect or DNS hint would reach out without asking the client below.
+ * The file with a content policy in front, and some of its markup renamed. `<link>`: nothing it names
+ * may load, and a preconnect or DNS hint would reach out without asking the client below. `<form>`: a
+ * GET form reaches the client's link handler before the policy's `form-action` does, so a tap on its
+ * button would open the address. `srcdoc`: an entity-written form inside it would escape that rename.
  */
 internal fun untrustedPage(html: String): String {
-    val inert = html.replace(Regex("<link(?=[\\s/>])", RegexOption.IGNORE_CASE), "<ppm-link")
+    val inert = html.replace(Regex("<(link|form)(?=[\\s/>])", RegexOption.IGNORE_CASE), "<ppm-$1")
+        .replace(Regex("(?<=[\\s/\"'])srcdoc(?=\\s*=)", RegexOption.IGNORE_CASE), "ppm-srcdoc")
     val doctype = Regex("^\\s*<!doctype[^>]*>", RegexOption.IGNORE_CASE).find(inert)?.value.orEmpty()
     return doctype + UNTRUSTED_POLICY + inert.substring(doctype.length)
 }
