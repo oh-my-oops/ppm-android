@@ -23,13 +23,18 @@ import dev.ohmyoops.ppm.state.assistant.AssistantView
 import dev.ohmyoops.ppm.state.assistant.MANAGER_PROVIDER_ID
 import dev.ohmyoops.ppm.state.assistant.MANAGER_WINDOW_H
 import dev.ohmyoops.ppm.state.assistant.MANAGER_WINDOW_W
+import dev.ohmyoops.ppm.state.assistant.WAITING_TAB_TITLE
+import dev.ohmyoops.ppm.state.assistant.WAITING_TAB_TYPE
+import dev.ohmyoops.ppm.state.assistant.WaitingKind
 import dev.ohmyoops.ppm.state.assistant.assistantSpawnRect
 import dev.ohmyoops.ppm.state.assistant.branchTakesMain
 import dev.ohmyoops.ppm.state.assistant.detachDockedAssistant
 import dev.ohmyoops.ppm.state.assistant.buildUiSummary
 import dev.ohmyoops.ppm.state.assistant.managerChatTitle
 import dev.ohmyoops.ppm.state.assistant.nextAssistantChatEpoch
+import dev.ohmyoops.ppm.state.windows.Bounds
 import dev.ohmyoops.ppm.state.windows.MAX_WINDOWS
+import dev.ohmyoops.ppm.state.windows.Rect
 import dev.ohmyoops.ppm.state.windows.WindowVisualState
 import dev.ohmyoops.ppm.state.windows.cascadeSpawnRect
 import dev.ohmyoops.ppm.state.windows.frontWindowId
@@ -91,6 +96,50 @@ class AppAssistant internal constructor(private val model: AppModel) {
     private var unsubscribe: List<() -> Unit> = emptyList()
 
     val view: AssistantView? get() = store?.view?.value
+
+    /**
+     * `openWaitingWindow`: the one Waiting tab, on the filter asked for. A tablet gets it in a window,
+     * a phone as a full-screen tab. The filter is applied again on every call, also to an open tab.
+     */
+    fun openWaiting(project: String? = null, kind: WaitingKind? = null, card: String? = null) {
+        model.waitingPrefs.markWaitingSeen(view?.open.orEmpty())
+        model.onWorkspace { store -> openWaitingIn(store, project, kind, card) }
+    }
+
+    private fun openWaitingIn(store: WorkspaceStore, project: String?, kind: WaitingKind?, card: String?): String {
+        moveHiddenCopy(store, WAITING_TAB_TYPE)
+        val old = store.state.value.panels.values.firstNotNullOfOrNull { p -> p.tabs.firstOrNull { it.type == WAITING_TAB_TYPE } }
+        val previous = old?.metadata?.get("waitingRequest").string?.toLongOrNull() ?: 0L
+        val id = store.openTab(NewTab(WAITING_TAB_TYPE, WAITING_TAB_TITLE, null, JsonObject(emptyMap()), closable = true))
+        if (id.isEmpty()) return id
+        store.updateTab(id) {
+            it.withMetadata(
+                "waitingProject" to project?.let(::JsonPrimitive),
+                "waitingKind" to kind?.let { k -> JsonPrimitive(k.key) },
+                "waitingCard" to card?.let(::JsonPrimitive),
+                // Always newer than the last one, so the open screen sees a second request within one millisecond.
+                "waitingRequest" to JsonPrimitive(maxOf(System.currentTimeMillis(), previous + 1).toString()),
+            )
+        }
+        showInWindow(store, id, wasOpen = old != null) { bounds ->
+            val w = minOf(1120.0, bounds.w - 32)
+            Rect((bounds.w - w) / 2, 24.0, w, minOf(800.0, bounds.h - 48))
+        }
+        model.requestPhoneVisit(id)
+        return id
+    }
+
+    /** The assistant_ui `open_waiting` answer. */
+    internal fun openWaitingFor(args: JsonObject): JsonObject {
+        val project = args["project"].string
+        var id = ""
+        model.waitingPrefs.markWaitingSeen(view?.open.orEmpty())
+        model.onWorkspace { store -> id = openWaitingIn(store, project, WaitingKind.from(args["kind"].string), null) }
+        return buildJsonObject {
+            put("tabId", id)
+            put("project", project)
+        }
+    }
 
     /** Starts the Assistant's store on a newly opened server. */
     fun connect(api: ApiClient, events: GlobalEvents) {
@@ -190,7 +239,7 @@ class AppAssistant internal constructor(private val model: AppModel) {
 
     internal fun openIn(store: WorkspaceStore, sessionId: String? = null, providerId: String? = null): String {
         // A phone's grids are per project: a copy left in another project's hidden grid moves here.
-        val carried = moveHiddenCopy(store)
+        val carried = moveHiddenCopy(store, "assistant")
         val state = store.state.value
         val wasOpen = state.panels.values.any { p -> p.tabs.any { it.type == "assistant" } }
         val keptSession = carried?.get("sessionId").string
@@ -222,12 +271,12 @@ class AppAssistant internal constructor(private val model: AppModel) {
         return id
     }
 
-    private fun moveHiddenCopy(store: WorkspaceStore): JsonObject? {
+    private fun moveHiddenCopy(store: WorkspaceStore, type: String): JsonObject? {
         val state = store.state.value
         var carried: JsonObject? = null
         for (panel in state.panels.values.toList()) {
             if (panel.id in state.gridPanelIds || isWindowPanelId(panel.id) || panel.id == DOCK_PANEL_ID) continue
-            val stale = panel.tabs.firstOrNull { it.type == "assistant" } ?: continue
+            val stale = panel.tabs.firstOrNull { it.type == type } ?: continue
             carried = stale.metadata
             store.closeTab(stale.id, panel.id)
         }
@@ -235,7 +284,7 @@ class AppAssistant internal constructor(private val model: AppModel) {
     }
 
     /** Already in a window: it comes forward. Just opened on a tablet: it moves into a window that is its home. */
-    private fun showInWindow(store: WorkspaceStore, tabId: String, wasOpen: Boolean) {
+    private fun showInWindow(store: WorkspaceStore, tabId: String, wasOpen: Boolean, rect: (Bounds) -> Rect = ::assistantSpawnRect) {
         val panelId = store.state.value.panelOf(tabId)?.id ?: return
         val windowId = windowIdFromPanelId(panelId)
         if (windowId != null) {
@@ -244,7 +293,7 @@ class AppAssistant internal constructor(private val model: AppModel) {
         }
         if (wasOpen || !model.wide) return
         val windows = model.windows ?: return
-        store.popOutTab(tabId, panelId, closeTabsOnClose = true, rect = assistantSpawnRect(windows.state.value.bounds))
+        store.popOutTab(tabId, panelId, closeTabsOnClose = true, rect = rect(windows.state.value.bounds))
     }
 
     /** The rail button (`toggleAssistant`): a window in front minimizes, anything else brings the Assistant forward. */

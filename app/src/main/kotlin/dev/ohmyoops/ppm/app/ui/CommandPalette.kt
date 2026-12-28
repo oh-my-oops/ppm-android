@@ -91,6 +91,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
+import dev.ohmyoops.ppm.app.assistant
 import dev.ohmyoops.ppm.app.AppModel
 import dev.ohmyoops.ppm.app.learning
 import dev.ohmyoops.ppm.app.schedules
@@ -309,6 +310,7 @@ fun CommandPalette(model: AppModel, initialQuery: String, onDismiss: () -> Unit)
                 ))
             }
             add(action("PPM Assistant", ProductIcon.BotMessageSquare, words = "assistant agent helper control ppm ai claude codex", run = run { model.openAssistant() }))
+            if (!model.waitingPrefs.classic) add(action("Waiting on you", ProductIcon.BellRing, words = "decisions reports approvals unread", run = run { model.assistant.openWaiting() }))
             add(action("Settings", ProductIcon.Settings, words = "config preferences theme", shortcut = formatShortcut(bindings.binding("open-settings")), run = run { model.openSettings() }))
             add(action("Open File Explorer", ProductIcon.AppWindow, words = "open file explorer finder browse files folders disk drive window", run = run { model.openExplorer() }))
             add(action("System Monitor", ProductIcon.Cpu, words = "task manager activity monitor cpu memory ram disk network gpu processes services apps performance resources", run = run { model.openSystemMonitor() }))

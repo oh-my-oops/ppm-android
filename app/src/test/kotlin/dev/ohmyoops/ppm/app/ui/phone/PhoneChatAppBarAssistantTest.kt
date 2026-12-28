@@ -93,6 +93,8 @@ class PhoneChatAppBarAssistantTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val prefs = PrefsStore(context).apply { put("onboarding.dismissed", "1") }
         val model = AppModel(context).apply { selectedProject = "ppm" }
+        // With the Waiting screen on, this button opens its sheet first (WaitingEntryUiTest).
+        model.waitingPrefs.chooseClassic(true)
         val saved = mutableMapOf<String, PanelLayout>()
         val store = WorkspaceStore(
             storage = object : LayoutStorage {

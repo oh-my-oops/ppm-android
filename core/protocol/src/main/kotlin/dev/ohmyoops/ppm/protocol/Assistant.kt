@@ -619,13 +619,21 @@ data class AssistantCardsPage(val cards: List<AssistantCard>, val nextBefore: Lo
 }
 
 /** Cards waiting on the user, in all and per project (`GET /waiting`, `assistant:waiting_changed`). */
-data class AssistantWaiting(val total: Int, val byProject: Map<String, Int>) {
+data class AssistantWaiting(
+    val total: Int,
+    val byProject: Map<String, Int>,
+    /** How [total] splits; a server that does not count reports leaves everything a decision. */
+    val decisions: Int = total,
+    val reports: Int = 0,
+    val replies: Int = 0,
+) {
     companion object {
         val NONE = AssistantWaiting(0, emptyMap())
 
         fun from(json: JsonElement?): AssistantWaiting {
             val by = json["byProject"].obj.orEmpty().mapNotNull { (k, v) -> v.int?.let { k to it } }.toMap()
-            return AssistantWaiting(json["total"].int ?: by.values.sum(), by)
+            val total = json["total"].int ?: by.values.sum()
+            return AssistantWaiting(total, by, json["decisions"].int ?: total, json["reports"].int ?: 0, json["replies"].int ?: 0)
         }
     }
 }

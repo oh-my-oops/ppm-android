@@ -38,6 +38,10 @@ fun waitingSplit(cards: List<AssistantCard>): WaitingSplit {
     return WaitingSplit(waiting.size - reports, reports)
 }
 
+/** The one Waiting tab: its type is also its id (`LayoutRules`), and every entrance opens this one. */
+const val WAITING_TAB_TYPE = "waiting"
+const val WAITING_TAB_TITLE = "Waiting on you"
+
 enum class WaitingKind(val key: String, val label: String) {
     REPLIES("replies", "Waiting for result"),
     DECISIONS("decisions", "Needs decision"),

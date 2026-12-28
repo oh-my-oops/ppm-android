@@ -272,8 +272,12 @@ private fun ManagerChip(model: AppModel, store: AssistantStore, view: AssistantV
                 Modifier
                     .heightIn(min = if (mobile) 26.dp else 28.dp)
                     .ppmClickable(shape = shape) {
-                        store.setFilter(m.projectName)
-                        view.open.orEmpty().firstOrNull { it.projectName == m.projectName && it.isWaiting }?.let { store.jumpTo(it.id) }
+                        if (model.waitingPrefs.classic) {
+                            store.setFilter(m.projectName)
+                            view.open.orEmpty().firstOrNull { it.projectName == m.projectName && it.isWaiting }?.let { store.jumpTo(it.id) }
+                        } else {
+                            model.assistant.openWaiting(project = m.projectName)
+                        }
                     }
                     .semantics { contentDescription = "Show the $waiting card${if (waiting == 1) "" else "s"} from ${m.projectName} waiting on you" }
                     .padding(start = 2.dp, end = 8.dp),
@@ -347,6 +351,10 @@ private fun OneOffBar(onBack: () -> Unit) {
 /** Every waiting card, when there is no chat to place them in (`AssistantWaitingCards`). */
 @Composable
 private fun WaitingList(model: AppModel, view: AssistantView) {
+    if (!model.waitingPrefs.classic) {
+        WaitingEntryChip(model, view, Modifier.padding(12.dp))
+        return
+    }
     val cards = view.waitingInOrder
     if (cards.isEmpty()) return
     val tokens = LocalPpmTokens.current
@@ -368,7 +376,7 @@ private fun AssistantChat(model: AppModel, store: AssistantStore, view: Assistan
             chat,
             timeline = timeline,
             composerOverride = target?.let { card -> { CardReplyBar(model, card, onClose = { store.replyTo(null) }) } },
-            contextChip = { WaitingChip(store, view) },
+            contextChip = { if (model.waitingPrefs.classic) WaitingChip(store, view) else WaitingEntryChip(model, view) },
         )
     }
 }

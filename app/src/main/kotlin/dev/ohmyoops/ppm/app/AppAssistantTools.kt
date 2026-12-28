@@ -51,6 +51,7 @@ internal class AssistantScreenTools(private val model: AppModel) {
         val handler: (suspend () -> JsonElement)? = when (request.op) {
             "get_state" -> { -> state() }
             "open_tab" -> { -> openTab(args, chat) }
+            "open_waiting" -> if (model.waitingPrefs.classic) null else ({ -> model.assistant.openWaitingFor(args) })
             "focus_tab" -> { -> focusTab(args) }
             "switch_project" -> { -> switchProject(args) }
             "close_tab" -> { -> closeTab(args) }

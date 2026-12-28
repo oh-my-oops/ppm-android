@@ -241,6 +241,16 @@ fun PhoneShell(
         }
     }
 
+    val openAssistantNow = {
+        model.openAssistant()
+        model.activeTabId?.let(nav::visitTab)
+        Unit
+    }
+    var waitingEntryOpen by remember { mutableStateOf(false) }
+    if (waitingEntryOpen) {
+        dev.ohmyoops.ppm.app.ui.assistant.WaitingEntrySheet(model, onOpenAssistant = openAssistantNow) { waitingEntryOpen = false }
+    }
+
     // Foundation Section 1: at most 2 right-hand slots on every phone screen.
     val appBarActions = buildPhoneAppBarActions(
         activeArea = activeArea,
@@ -248,10 +258,7 @@ fun PhoneShell(
         hasRunningChat = hasRunningChat,
         runningDotColor = tokens.success.color,
         onOpenChatHistory = { nav.visitTab(PhoneNav.areaTabId(PhoneArea.CHAT)) },
-        onOpenAssistant = {
-            model.openAssistant()
-            model.activeTabId?.let(nav::visitTab)
-        },
+        onOpenAssistant = { if (model.waitingPrefs.classic) openAssistantNow() else waitingEntryOpen = true },
         onNewChat = {
             model.newChat()
             model.activeTabId?.let(nav::visitTab)

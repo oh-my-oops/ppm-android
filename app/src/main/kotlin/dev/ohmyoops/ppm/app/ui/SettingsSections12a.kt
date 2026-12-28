@@ -866,6 +866,14 @@ internal fun AppearanceExtrasSection(model: AppModel) {
             )
         }
 
+        SettingsToggleRow(
+            title = "Classic Waiting",
+            subtitle = "Keep the waiting cards inside the Assistant, as before. Off: every waiting count opens the Waiting screen. This device only.",
+            checked = model.waitingPrefs.classic,
+            onCheckedChange = { model.waitingPrefs.chooseClassic(it) },
+            testTag = "settings-classic-waiting",
+        )
+
         Separator()
 
         // Tab Style

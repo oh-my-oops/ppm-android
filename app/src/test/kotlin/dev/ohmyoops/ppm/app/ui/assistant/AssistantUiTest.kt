@@ -160,6 +160,8 @@ class AssistantUiTest {
 
     private fun showTab(mobile: Boolean, open: List<String>): AssistantStore {
         val (model, store) = start(open)
+        // These tests describe the classic list on the tab; WaitingEntryUiTest covers the default.
+        model.waitingPrefs.chooseClassic(true)
         composeRule.setContent {
             PpmThemeProvider(theme = BuiltInThemes.auroraDark, mobile = mobile) { AssistantTabBody(model, assistantTab) }
         }
