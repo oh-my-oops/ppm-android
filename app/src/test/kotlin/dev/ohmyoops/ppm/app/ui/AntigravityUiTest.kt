@@ -388,6 +388,8 @@ class AntigravityUiTest {
     }
 
     @Test
+    // Taller than the class default: the section is composed without the scroll the app puts around it.
+    @Config(sdk = [34], qualifiers = "w900dp-h2400dp-xxhdpi")
     fun aiSettingsSection_antigravityTabShowsAccountsLinkThreeEffortsAndSystemPromptNote() {
         val server = MockWebServer()
         server.dispatcher = object : Dispatcher() {
