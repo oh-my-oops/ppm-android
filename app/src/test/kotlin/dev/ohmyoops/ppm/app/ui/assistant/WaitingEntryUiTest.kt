@@ -1,5 +1,6 @@
 package dev.ohmyoops.ppm.app.ui.assistant
 
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -303,6 +304,18 @@ class WaitingEntryUiTest {
         val setup = setup(wide = false)
         show(mobile = false) { CommandPalette(setup.model, "Waiting on", {}) }
         waitFor { hasWords("Waiting on you") }
+    }
+
+    @Test
+    fun thePaletteOpensWithChatThenWaitingThenAssistant() {
+        val setup = setup(wide = false)
+        show(mobile = false) { CommandPalette(setup.model, "", {}) }
+        waitFor { hasWords("Waiting on you") && hasWords("PPM Assistant") }
+        fun top(label: String) =
+            composeRule.onNodeWithText(label, useUnmergedTree = true).fetchSemanticsNode().positionInRoot.y
+        assertTrue(top("New AI Chat") < top("Waiting on you"))
+        assertTrue(top("Waiting on you") < top("PPM Assistant"))
+        assertTrue(top("PPM Assistant") < top("New File"))
     }
 
     @Test

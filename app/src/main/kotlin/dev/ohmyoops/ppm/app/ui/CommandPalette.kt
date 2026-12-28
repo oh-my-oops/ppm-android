@@ -247,6 +247,8 @@ fun CommandPalette(model: AppModel, initialQuery: String, onDismiss: () -> Unit)
         }
         val builtIn = buildList {
             add(action("New AI Chat", ProductIcon.MessageSquare, words = "ai assistant claude", shortcut = formatShortcut(bindings.binding("open-chat")), run = run { model.newChat() }))
+            if (!model.waitingPrefs.classic) add(action("Waiting on you", ProductIcon.BellRing, words = "decisions reports approvals unread", run = run { model.assistant.openWaiting() }))
+            add(action("PPM Assistant", ProductIcon.BotMessageSquare, words = "assistant agent helper control ppm ai claude codex", run = run { model.openAssistant() }))
             add(action("New File", ProductIcon.FilePlus, words = "create untitled blank empty", shortcut = formatShortcut(bindings.binding("new-file")), run = run { model.openNewFile() }))
             add(action("New DB Query", ProductIcon.Database, words = "sql database query scratchpad new", run = run {
                 val existingTabs = model.layout?.panels?.values?.flatMap { it.tabs }.orEmpty()
@@ -309,8 +311,6 @@ fun CommandPalette(model: AppModel, initialQuery: String, onDismiss: () -> Unit)
                     },
                 ))
             }
-            add(action("PPM Assistant", ProductIcon.BotMessageSquare, words = "assistant agent helper control ppm ai claude codex", run = run { model.openAssistant() }))
-            if (!model.waitingPrefs.classic) add(action("Waiting on you", ProductIcon.BellRing, words = "decisions reports approvals unread", run = run { model.assistant.openWaiting() }))
             add(action("Settings", ProductIcon.Settings, words = "config preferences theme", shortcut = formatShortcut(bindings.binding("open-settings")), run = run { model.openSettings() }))
             add(action("Open File Explorer", ProductIcon.AppWindow, words = "open file explorer finder browse files folders disk drive window", run = run { model.openExplorer() }))
             add(action("System Monitor", ProductIcon.Cpu, words = "task manager activity monitor cpu memory ram disk network gpu processes services apps performance resources", run = run { model.openSystemMonitor() }))
