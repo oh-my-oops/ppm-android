@@ -2,6 +2,7 @@ package dev.ohmyoops.ppm.client
 
 import dev.ohmyoops.ppm.protocol.DeferredApproval
 import dev.ohmyoops.ppm.protocol.SessionCollabAnswer
+import dev.ohmyoops.ppm.protocol.SessionCollabPairLimits
 import dev.ohmyoops.ppm.protocol.array
 import dev.ohmyoops.ppm.protocol.get
 import kotlinx.serialization.json.buildJsonObject
@@ -48,3 +49,7 @@ suspend fun ApiClient.answerDbApproval(requestId: String, approved: Boolean, pas
 /** A chat's deferred cards (`GET /api/sessions-collab/deferred?session=`), oldest first. */
 suspend fun ApiClient.deferredApprovals(sessionId: String): List<DeferredApproval> =
     call("GET", "/api/sessions-collab/deferred", query = listOf("session" to sessionId))["cards"].array.orEmpty().mapNotNull(DeferredApproval::from)
+
+/** Settings → Tools: the limits for one project or one pair of chats, and what each pair has used. */
+suspend fun ApiClient.sessionCollabPairLimits(): SessionCollabPairLimits =
+    SessionCollabPairLimits.from(call("GET", "/api/sessions-collab/pair-limits"))

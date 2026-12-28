@@ -56,6 +56,26 @@ class ToolSwitchesTest {
     }
 
     @Test
+    fun `the manager switch and the count window resolve and clamp as the server does`() {
+        assertEquals(true, SessionCollabSettings().askBeforeManagerCreate)
+        assertEquals(60, SessionCollabSettings().pairLimitWindowMinutes)
+        val off = SessionCollabSettings.resolve(WireJson.parse("""{"askBeforeManagerCreate":false,"pairLimitWindowMinutes":2}"""))
+        assertEquals(false, off.askBeforeManagerCreate)
+        assertEquals(5, off.number("pairLimitWindowMinutes"))
+        assertEquals(1440, commitSessionCollabNumber("pairLimitWindowMinutes", "9999", 60))
+        assertEquals(60, commitSessionCollabNumber("pairLimitWindowMinutes", "", 60))
+    }
+
+    @Test
+    fun `a project or pair limit is empty, a number in 0 to 200, or left as it was`() {
+        assertEquals(LimitOverrideDraft.Save(null), parseLimitOverrideDraft("  "))
+        assertEquals(LimitOverrideDraft.Save(0), parseLimitOverrideDraft("-3"))
+        assertEquals(LimitOverrideDraft.Save(200), parseLimitOverrideDraft("201"))
+        assertEquals(LimitOverrideDraft.Save(3), parseLimitOverrideDraft("2.5"))
+        assertEquals(LimitOverrideDraft.Revert, parseLimitOverrideDraft("1.2.3"))
+    }
+
+    @Test
     fun `session collaboration settings resolve to defaults and clamp`() {
         assertEquals(SessionCollabSettings(), SessionCollabSettings.resolve(null))
         val stored = WireJson.parse("""{"askBeforeCreate":false,"maxDepth":9,"maxAutoMessagesPerPair":"x","maxRunningSpawned":2.5,"waitTimeoutMinutes":0}""")

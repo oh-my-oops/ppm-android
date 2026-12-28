@@ -43,12 +43,17 @@ import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * Settings → Tools → Session collaboration, below its tool switches (`SessionCollabSettingsControls`):
- * whether an AI asks before creating a session, and the four limits (`ai.session_collab`). Each
- * number is clamped to the range the server enforces before it is sent, so what the field shows is
- * what is saved.
+ * whether an AI asks before creating a session, the limits (`ai.session_collab`), and the limits
+ * set for one project or pair ([pairLimits], shown only when the caller reads them). Each number is
+ * clamped to the range the server enforces before it is sent, so what the field shows is what is
+ * saved.
  */
 @Composable
-fun SessionCollabControls(settings: SessionCollabSettings, onChange: (key: String, value: JsonElement) -> Unit) {
+fun SessionCollabControls(
+    settings: SessionCollabSettings,
+    onChange: (key: String, value: JsonElement) -> Unit,
+    pairLimits: (@Composable () -> Unit)? = null,
+) {
     val tokens = LocalPpmTokens.current
     Column(
         Modifier
@@ -65,7 +70,19 @@ fun SessionCollabControls(settings: SessionCollabSettings, onChange: (key: Strin
             onCheckedChange = { onChange("askBeforeCreate", JsonPrimitive(it)) },
             testTag = "session-collab-ask",
         )
+        SettingsToggleRow(
+            title = "Ask before a manager chat creates sessions",
+            subtitle = if (settings.askBeforeCreate) {
+                "Off: a project's manager chat opens sessions without asking. One that would get more rights than the manager still asks, and so do all other chats."
+            } else {
+                "Has no effect while \"Ask before creating sessions\" is off."
+            },
+            checked = settings.askBeforeManagerCreate,
+            onCheckedChange = { onChange("askBeforeManagerCreate", JsonPrimitive(it)) },
+            testTag = "session-collab-ask-manager",
+        )
         for (n in SESSION_COLLAB_NUMBERS) NumberRow(n, settings.number(n.key)) { onChange(n.key, JsonPrimitive(it)) }
+        pairLimits?.invoke()
     }
 }
 

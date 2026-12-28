@@ -462,10 +462,13 @@ data class SessionCollabSettings(
     val maxAutoMessagesPerPair: Int = 20,
     val maxRunningSpawned: Int = 5,
     val waitTimeoutMinutes: Int = 10,
+    val askBeforeManagerCreate: Boolean = true,
+    val pairLimitWindowMinutes: Int = 60,
 ) {
     fun number(key: String): Int = when (key) {
         "maxDepth" -> maxDepth
         "maxAutoMessagesPerPair" -> maxAutoMessagesPerPair
+        "pairLimitWindowMinutes" -> pairLimitWindowMinutes
         "maxRunningSpawned" -> maxRunningSpawned
         else -> waitTimeoutMinutes
     }
@@ -480,9 +483,12 @@ data class SessionCollabSettings(
                 val v = p.content.toDoubleOrNull()?.takeIf { it.isFinite() } ?: return default
                 return clampSessionCollabNumber(key, v)
             }
-            val ask = (raw["askBeforeCreate"] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { !it.isString }?.content?.toBooleanStrictOrNull()
+            fun flag(key: String): Boolean? =
+                (raw[key] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { !it.isString }?.content?.toBooleanStrictOrNull()
             return SessionCollabSettings(
-                askBeforeCreate = ask ?: true,
+                askBeforeCreate = flag("askBeforeCreate") ?: true,
+                askBeforeManagerCreate = flag("askBeforeManagerCreate") ?: true,
+                pairLimitWindowMinutes = num("pairLimitWindowMinutes", 60),
                 maxDepth = num("maxDepth", 3),
                 maxAutoMessagesPerPair = num("maxAutoMessagesPerPair", 20),
                 maxRunningSpawned = num("maxRunningSpawned", 5),
@@ -492,12 +498,13 @@ data class SessionCollabSettings(
     }
 }
 
-/** One of the four limits as Settings → Tools shows it (`NUMBERS`). */
+/** One of the limits as Settings → Tools shows it (`NUMBERS`). */
 data class SessionCollabNumber(val key: String, val label: String, val note: String, val min: Int, val max: Int, val unit: String? = null)
 
 val SESSION_COLLAB_NUMBERS = listOf(
     SessionCollabNumber("maxDepth", "How deep", "Sessions created by created sessions, counted from one you started.", 1, 5),
-    SessionCollabNumber("maxAutoMessagesPerPair", "Messages per pair", "Sent between two sessions before you are asked. Writing in either starts the count again.", 1, 200),
+    SessionCollabNumber("maxAutoMessagesPerPair", "Messages per pair", "Sent between two sessions within the count window before you are asked.", 1, 200),
+    SessionCollabNumber("pairLimitWindowMinutes", "Count window", "Messages per pair are counted from a pair's first message for this long, then the count starts again.", 5, 1440, "min"),
     SessionCollabNumber("maxRunningSpawned", "Running at once", "AI-created sessions of one project working at the same time.", 1, 20),
     SessionCollabNumber("waitTimeoutMinutes", "Longest wait", "How long a session waits for a reply before going on.", 1, 60, "min"),
 )
@@ -511,6 +518,20 @@ fun clampSessionCollabNumber(key: String, value: Double): Int {
 /** What a typed number commits to: the clamped value, or [current] for anything that is not a number. */
 fun commitSessionCollabNumber(key: String, draft: String, current: Int): Int =
     draft.trim().takeIf { it.isNotEmpty() }?.toDoubleOrNull()?.takeIf { it.isFinite() }?.let { clampSessionCollabNumber(key, it) } ?: current
+
+/** What a project's or a pair's limit field holds: a limit of its own, none, or nothing to save. */
+sealed interface LimitOverrideDraft {
+    data class Save(val limit: Int?) : LimitOverrideDraft
+    data object Revert : LimitOverrideDraft
+}
+
+/** `parseLimitOverrideDraft`: empty uses the limit above; a number is rounded into 0–200, 0 meaning no limit. */
+fun parseLimitOverrideDraft(draft: String): LimitOverrideDraft {
+    val text = draft.trim()
+    if (text.isEmpty()) return LimitOverrideDraft.Save(null)
+    val value = text.toDoubleOrNull()?.takeIf { it.isFinite() } ?: return LimitOverrideDraft.Revert
+    return LimitOverrideDraft.Save(kotlin.math.floor(value + 0.5).toInt().coerceIn(0, 200))
+}
 
 /**
  * `patchPpmToolSwitches`: [current] with [toolId] set to [on], as the server stores one switch.

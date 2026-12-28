@@ -41,6 +41,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import dev.ohmyoops.ppm.client.sessionCollabPairLimits
 import dev.ohmyoops.ppm.app.AppModel
 import dev.ohmyoops.ppm.client.accountUsages
 import dev.ohmyoops.ppm.client.setAccountPriority
@@ -212,6 +213,10 @@ internal fun ToolsSettingsSection(model: AppModel) {
     var ppmTools by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
     var hideBuiltinCron by remember { mutableStateOf<Boolean?>(null) }
     var sessionCollab by remember { mutableStateOf<kotlinx.serialization.json.JsonElement?>(null) }
+    var pairLimits by remember { mutableStateOf<dev.ohmyoops.ppm.protocol.SessionCollabPairLimits?>(null) }
+    var pairLimitsError by remember { mutableStateOf<String?>(null) }
+    var pairLimitReads by remember { mutableStateOf(0) }
+    var pairLimitsStale by remember { mutableStateOf(0) }
     var loading by remember { mutableStateOf(true) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
@@ -237,6 +242,39 @@ internal fun ToolsSettingsSection(model: AppModel) {
     val liveRevision = model.liveSync.revision(settingsSectionsShown(SettingsCategory.Tools))
     LaunchedEffect(api, liveRevision) {
         if (api != null) reload() else loading = false
+    }
+
+    // The limits for one project or pair are their own route: read again after a save, and when the
+    // limit or the count window above them changes.
+    val collab = dev.ohmyoops.ppm.state.settings.SessionCollabSettings.resolve(sessionCollab)
+    LaunchedEffect(api, liveRevision, collab.maxAutoMessagesPerPair, collab.pairLimitWindowMinutes, pairLimitsStale) {
+        val client = api ?: return@LaunchedEffect
+        try {
+            pairLimits = client.sessionCollabPairLimits()
+            pairLimitsError = null
+            pairLimitReads++
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            pairLimitsError = t.message ?: "Could not read the limits"
+        }
+    }
+
+    fun saveCollab(key: String, value: kotlinx.serialization.json.JsonElement) {
+        errorMsg = null
+        val client = api ?: return
+        scope.launch {
+            try {
+                sessionCollab = client.updateAiSettings(dev.ohmyoops.ppm.protocol.AiSettingsPatch.sessionCollab(key, value)).sessionCollab
+                pairLimitsStale++
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                errorMsg = t.message ?: "Could not save"
+                reload()
+                pairLimitsStale++
+            }
+        }
     }
 
     ToolsSettingsContent(
@@ -276,17 +314,12 @@ internal fun ToolsSettingsSection(model: AppModel) {
                 }
             }
         },
-        sessionCollab = dev.ohmyoops.ppm.state.settings.SessionCollabSettings.resolve(sessionCollab),
-        onSessionCollab = { key, value ->
-            errorMsg = null
-            val client = api ?: return@ToolsSettingsContent
-            scope.launch {
-                try {
-                    sessionCollab = client.updateAiSettings(dev.ohmyoops.ppm.protocol.AiSettingsPatch.sessionCollab(key, value)).sessionCollab
-                } catch (t: Throwable) {
-                    errorMsg = t.message ?: "Could not save"
-                    reload()
-                }
+        sessionCollab = collab,
+        onSessionCollab = ::saveCollab,
+        sessionPairLimits = {
+            dev.ohmyoops.ppm.app.ui.settings.SessionCollabPairLimitsList(pairLimits, pairLimitsError, pairLimitReads) { map, id, limit ->
+                val entry = if (limit == null) kotlinx.serialization.json.JsonNull else kotlinx.serialization.json.JsonPrimitive(limit)
+                saveCollab(map, kotlinx.serialization.json.JsonObject(mapOf(id to entry)))
             }
         },
     )
@@ -303,6 +336,8 @@ internal fun ToolsSettingsContent(
     onHideBuiltinCron: (Boolean) -> Unit = {},
     sessionCollab: dev.ohmyoops.ppm.state.settings.SessionCollabSettings = dev.ohmyoops.ppm.state.settings.SessionCollabSettings(),
     onSessionCollab: (key: String, value: kotlinx.serialization.json.JsonElement) -> Unit = { _, _ -> },
+    /** The limits for one project or pair, under the session-collaboration numbers. */
+    sessionPairLimits: (@Composable () -> Unit)? = null,
 ) {
     val tokens = LocalPpmTokens.current
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -336,7 +371,7 @@ internal fun ToolsSettingsContent(
                     )
                 }
                 if (group.tools.any { it.id == "create_session" }) {
-                    dev.ohmyoops.ppm.app.ui.settings.SessionCollabControls(sessionCollab, onSessionCollab)
+                    dev.ohmyoops.ppm.app.ui.settings.SessionCollabControls(sessionCollab, onSessionCollab, sessionPairLimits)
                 }
                 if (group.tools.any { it.id == "session_schedule_create" }) {
                     SettingsToggleRow(
