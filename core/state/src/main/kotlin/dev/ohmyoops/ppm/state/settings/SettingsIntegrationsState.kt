@@ -648,6 +648,8 @@ data class ProxySettingsState(
     val tunnelUrl: String? = null,
     val proxyEndpoint: String? = null,
     val openAiEndpoint: String? = null,
+    /** Null on a server that has no such switch. */
+    val oauthToolPassthrough: Boolean? = null,
 )
 
 fun parseProxySettings(element: JsonElement?): ProxySettingsState {
@@ -661,6 +663,7 @@ fun parseProxySettings(element: JsonElement?): ProxySettingsState {
         tunnelUrl = root["tunnelUrl"].string,
         proxyEndpoint = root["proxyEndpoint"].string,
         openAiEndpoint = root["openAiEndpoint"].string,
+        oauthToolPassthrough = root["oauthToolPassthrough"]?.bool,
     )
 }
 

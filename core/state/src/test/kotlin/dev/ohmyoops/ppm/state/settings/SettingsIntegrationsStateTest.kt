@@ -451,4 +451,10 @@ class SettingsIntegrationsStateTest {
         assertTrue(canCancelJiraWatcherResult("running"))
         assertFalse(canCancelJiraWatcherResult("done"))
     }
+
+    @Test
+    fun `parseProxySettings tells a missing tool passthrough switch from an off one`() {
+        assertNull(parseProxySettings(Json.parseToJsonElement("""{"enabled":true}""")).oauthToolPassthrough)
+        assertEquals(false, parseProxySettings(Json.parseToJsonElement("""{"oauthToolPassthrough":false}""")).oauthToolPassthrough)
+    }
 }

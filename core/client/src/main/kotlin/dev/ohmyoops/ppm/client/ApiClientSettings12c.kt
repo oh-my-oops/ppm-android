@@ -268,6 +268,10 @@ suspend fun ApiClient.settingsPutProxy(
         },
     )
 
+/** The one switch for passing subscription tool requests through; answers the switch only. */
+suspend fun ApiClient.settingsPutProxyToolPassthrough(enabled: Boolean): JsonElement =
+    call("PUT", "/api/settings/proxy/oauth-tool-passthrough", body = buildJsonObject { put("enabled", enabled) })
+
 suspend fun ApiClient.extensionsList(): JsonElement =
     call("GET", "/api/extensions")
 

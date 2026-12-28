@@ -114,6 +114,7 @@ import dev.ohmyoops.ppm.client.schedulesRunNow
 import dev.ohmyoops.ppm.client.schedulesUpdate
 import dev.ohmyoops.ppm.client.settingsGetProxy
 import dev.ohmyoops.ppm.client.settingsPutProxy
+import dev.ohmyoops.ppm.client.settingsPutProxyToolPassthrough
 import dev.ohmyoops.ppm.client.settingsPutTelegramToken
 import dev.ohmyoops.ppm.client.settingsTestTelegram
 import dev.ohmyoops.ppm.client.tailscaleCancelLogin
@@ -133,6 +134,7 @@ import dev.ohmyoops.ppm.design.ppmText
 import dev.ohmyoops.ppm.protocol.get
 import dev.ohmyoops.ppm.protocol.int
 import dev.ohmyoops.ppm.protocol.obj
+import dev.ohmyoops.ppm.protocol.bool
 import dev.ohmyoops.ppm.protocol.string
 import dev.ohmyoops.ppm.state.settings.CloudDeviceCodeFlowState
 import dev.ohmyoops.ppm.state.settings.CloudStatusState
@@ -2299,6 +2301,8 @@ internal fun ProxySettingsSection(model: AppModel) {
     val api = model.api
     val scope = rememberCoroutineScope()
     var state by remember { mutableStateOf(ProxySettingsState()) }
+    var savingPassthrough by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(api) {
         if (api == null) return@LaunchedEffect
@@ -2320,6 +2324,22 @@ internal fun ProxySettingsSection(model: AppModel) {
                 runCatchingNonCancelled { parseProxySettings(client.settingsPutProxy(generateKey = true)) }.getOrNull()?.let { state = it }
             }
         },
+        onToolPassthrough = passthrough@{ on ->
+            val client = api ?: return@passthrough
+            if (savingPassthrough) return@passthrough
+            savingPassthrough = true
+            error = null
+            scope.launch {
+                runCatchingNonCancelled { client.settingsPutProxyToolPassthrough(on) }
+                    .onSuccess { answer ->
+                        answer.obj?.get("oauthToolPassthrough")?.bool?.let { state = state.copy(oauthToolPassthrough = it) }
+                    }
+                    .onFailure { error = it.message }
+                savingPassthrough = false
+            }
+        },
+        saving = savingPassthrough,
+        error = error,
     )
 }
 
@@ -2328,6 +2348,9 @@ internal fun ProxySettingsContent(
     state: ProxySettingsState,
     onToggleEnabled: (Boolean) -> Unit,
     onGenerateKey: () -> Unit,
+    onToolPassthrough: (Boolean) -> Unit = {},
+    saving: Boolean = false,
+    error: String? = null,
 ) {
     val tokens = LocalPpmTokens.current
     val context = LocalContext.current
@@ -2350,6 +2373,23 @@ internal fun ProxySettingsContent(
                 testTag = "proxy-enable-toggle",
                 onCheckedChange = onToggleEnabled,
             )
+            state.oauthToolPassthrough?.let { passthrough ->
+                SettingsToggleRow(
+                    title = "Pass tool requests through on subscription accounts",
+                    subtitle = "Lets Claude Code and other tool-running clients use a subscription account through the " +
+                        "proxy key: its requests go straight to Anthropic as sent, which is raw use of that account by " +
+                        "anyone holding the key. Anthropic's terms may not allow this use of a subscription.",
+                    checked = passthrough,
+                    testTag = "proxy-tool-passthrough",
+                    onCheckedChange = onToolPassthrough,
+                )
+            }
+            if (saving) {
+                BasicText("Saving...", style = ppmText(11f).copy(color = tokens.text3.color), modifier = Modifier.testTag("proxy-saving"))
+            }
+            error?.let {
+                BasicText(it, style = ppmText(11f).copy(color = tokens.error.color), modifier = Modifier.testTag("proxy-error"))
+            }
             Separator()
             Row(
                 Modifier.fillMaxWidth(),

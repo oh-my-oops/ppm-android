@@ -1,0 +1,131 @@
+package dev.ohmyoops.ppm.app.ui
+
+import android.app.Application
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.test.core.app.ApplicationProvider
+import dev.ohmyoops.ppm.app.AppModel
+import dev.ohmyoops.ppm.app.withComposeActivity
+import dev.ohmyoops.ppm.client.ApiClient
+import dev.ohmyoops.ppm.design.BuiltInThemes
+import dev.ohmyoops.ppm.design.PpmThemeProvider
+import java.util.concurrent.CopyOnWriteArrayList
+import mockwebserver3.Dispatcher
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.RuleChain
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** Settings → API Proxy against a fake server. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w411dp-h891dp-xxhdpi")
+class ProxySettingsUiTest {
+    private val composeRule = createComposeRule()
+
+    @get:Rule
+    val rules: RuleChain = withComposeActivity(composeRule)
+
+    private val server = MockWebServer()
+    private lateinit var model: AppModel
+
+    /** "METHOD path body" of every write. */
+    private val writes = CopyOnWriteArrayList<String>()
+
+    @Volatile private var hasSwitch = true
+
+    @Volatile private var refuse = false
+
+    @Before
+    fun start() {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.url.encodedPath
+                if (request.method != "GET") writes += "${request.method} $path ${request.body?.utf8().orEmpty()}"
+                if (refuse && request.method != "GET") return json("""{"ok":false,"error":"enabled must be a boolean"}""", 400)
+                val switch = if (hasSwitch) ""","oauthToolPassthrough":false""" else ""
+                return if (path.endsWith("/oauth-tool-passthrough")) {
+                    json("""{"ok":true,"data":{"oauthToolPassthrough":true}}""")
+                } else {
+                    json("""{"ok":true,"data":{"enabled":true,"authKey":"ppm-...","requestCount":3$switch}}""")
+                }
+            }
+        }
+        server.start()
+        model = AppModel(ApplicationProvider.getApplicationContext<Application>())
+        model.api = ApiClient(server.url("/"), "t")
+    }
+
+    @After
+    fun stop() = server.close()
+
+    private fun json(body: String, code: Int = 200): MockResponse =
+        MockResponse.Builder().code(code).addHeader("Content-Type", "application/json").body(body).build()
+
+    private fun show(mobile: Boolean) {
+        composeRule.setContent {
+            PpmThemeProvider(theme = BuiltInThemes.auroraDark, mobile = mobile) {
+                Column(Modifier.verticalScroll(rememberScrollState())) { ProxySettingsSection(model) }
+            }
+        }
+    }
+
+    private fun shown(tag: String) = composeRule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+
+    private fun passThrough(mobile: Boolean) {
+        show(mobile)
+        composeRule.waitUntil(5_000) { shown("proxy-tool-passthrough") }
+        composeRule.onNodeWithTag("proxy-tool-passthrough").performScrollTo().performClick()
+        composeRule.waitUntil(5_000) { writes.size == 1 }
+        assertEquals("""PUT /api/settings/proxy/oauth-tool-passthrough {"enabled":true}""", writes.single())
+        composeRule.waitUntil(5_000) { !shown("proxy-saving") }
+        // The switch took the answer: the next press turns it off again.
+        composeRule.onNodeWithTag("proxy-tool-passthrough").performClick()
+        composeRule.waitUntil(5_000) { writes.size == 2 }
+        assertEquals("""PUT /api/settings/proxy/oauth-tool-passthrough {"enabled":false}""", writes[1])
+    }
+
+    @Test
+    fun `the tool passthrough switch is saved on its own route (phone)`() = passThrough(mobile = true)
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w1280dp-h800dp-xhdpi")
+    fun `the tool passthrough switch is saved on its own route (tablet)`() = passThrough(mobile = false)
+
+    @Test
+    fun `a server without the switch shows none`() {
+        hasSwitch = false
+        show(mobile = true)
+        composeRule.waitUntil(5_000) { shown("proxy-auth-key") && shown("proxy-enable-toggle") }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("proxy-tool-passthrough").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a refused save is shown and the switch stays off`() {
+        refuse = true
+        show(mobile = true)
+        composeRule.waitUntil(5_000) { shown("proxy-tool-passthrough") }
+        composeRule.onNodeWithTag("proxy-tool-passthrough").performScrollTo().performClick()
+        composeRule.waitUntil(5_000) { shown("proxy-error") }
+        composeRule.waitForIdle()
+        // Still off: the next press asks for on again.
+        composeRule.onNodeWithTag("proxy-tool-passthrough").performClick()
+        composeRule.waitUntil(5_000) { writes.size == 2 }
+        assertEquals(writes[0], writes[1])
+    }
+}
