@@ -234,11 +234,16 @@ class AssistantStore(
         val at = openChanges
         launchQuiet {
             val cards = api.assistantOpenCards()
-            if (at == openChanges) _view.update { it.copy(open = cards) }
+            // A card event arrived while the answer was on its way: it may predate the event.
+            if (at != openChanges) {
+                refreshOpen()
+                return@launchQuiet
+            }
+            _view.update { it.copy(open = cards) }
         }
     }
 
-    // Both lists show nothing when they cannot be read, and are read again when a card event
+    // Both lists keep what they had when they cannot be read, and are read again when a card event
     // arrived while the answer was on its way: that answer may predate the event.
     private fun refreshAwaiting(): Job = launchQuiet {
         val at = openChanges
@@ -247,12 +252,13 @@ class AssistantStore(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            emptyList()
+            null
         }
         if (at != openChanges) {
             refreshAwaiting()
             return@launchQuiet
         }
+        if (cards == null) return@launchQuiet
         _view.update { v -> v.copy(awaiting = cards.fold(emptyList(), ::applyAwaitingCard)) }
     }
 
@@ -263,12 +269,13 @@ class AssistantStore(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            SnoozedCards(emptyList(), null)
+            null
         }
         if (at != openChanges) {
             refreshSnoozed()
             return@launchQuiet
         }
+        if (read == null) return@launchQuiet
         _view.update { it.copy(snoozed = snoozedOrder(read.cards), snoozeZone = read.zone) }
     }
 

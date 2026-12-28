@@ -13,6 +13,7 @@ import android.app.DatePickerDialog
 import android.app.AlertDialog
 import android.app.Application
 import dev.ohmyoops.ppm.app.AppModel
+import dev.ohmyoops.ppm.app.assistant
 import org.junit.Assert.assertTrue
 import dev.ohmyoops.ppm.state.assistant.WaitingSort
 import dev.ohmyoops.ppm.app.PrefsStore
@@ -95,6 +96,22 @@ class WaitingScreenUiTest {
         val kept = WaitingDevicePrefs(PrefsStore(ApplicationProvider.getApplicationContext()))
         assertEquals(WaitingSort.OLDEST, kept.sort)
         assertEquals(setOf("a", "b"), kept.seen.toSet())
+    }
+
+    @Test
+    fun `a jump to another card opens it here`() {
+        show(1100, mobile = false, decisionCard, reportCard)
+        assertEquals(false, has("Body of r1"))
+        composeRule.runOnIdle { model.assistant.store!!.jumpTo("r1") }
+        waitFor { has("Body of r1") }
+    }
+
+    @Config(qualifiers = PHONE)
+    @Test
+    fun `a jump on a phone leaves the list for the card`() {
+        show(400, mobile = true, decisionCard, reportCard)
+        composeRule.runOnIdle { model.assistant.store!!.jumpTo("r1") }
+        waitFor { count("waiting-detail") == 1 && has("Body of r1") }
     }
 
     private fun count(tag: String) = composeRule.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().size

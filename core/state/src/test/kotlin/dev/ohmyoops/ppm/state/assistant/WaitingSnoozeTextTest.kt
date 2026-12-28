@@ -17,6 +17,13 @@ class WaitingSnoozeTextTest {
     }
 
     @Test
+    fun `the toast reads as web's, without the at after tomorrow`() {
+        assertEquals("Snoozed until tomorrow 09:00", snoozedToastText(at("2026-12-25T09:00:00Z"), now, "Europe/London"))
+        assertEquals("Snoozed until 16:30 today", snoozedToastText(at("2026-12-24T16:30:00Z"), now, "Europe/London"))
+        assertEquals("Snoozed until Mon 28 Dec 09:00", snoozedToastText(at("2026-12-28T09:00:00Z"), now, "Europe/London"))
+    }
+
+    @Test
     fun `a zone it does not know falls back to the device's`() {
         val until = at("2026-12-28T09:00:00Z")
         assertEquals(snoozeBackText(until, now, null), snoozeBackText(until, now, "No/Where"))

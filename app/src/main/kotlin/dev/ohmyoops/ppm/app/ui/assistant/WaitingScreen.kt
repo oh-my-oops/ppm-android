@@ -37,8 +37,6 @@ import dev.ohmyoops.ppm.state.assistant.isUnreadCard
 import dev.ohmyoops.ppm.state.assistant.isWaitingCard
 import dev.ohmyoops.ppm.state.assistant.WaitingKind
 import dev.ohmyoops.ppm.state.assistant.WaitingLayout
-import dev.ohmyoops.ppm.state.assistant.isUnreadCard
-import dev.ohmyoops.ppm.state.assistant.isWaitingCard
 import dev.ohmyoops.ppm.state.assistant.resolveSelection
 import dev.ohmyoops.ppm.state.assistant.sortedWaitingRows
 import dev.ohmyoops.ppm.state.assistant.waitingLayout
@@ -142,6 +140,13 @@ fun WaitingScreen(model: AppModel, tab: WorkspaceTab) {
     val waiting = open.filter(::isWaitingCard)
     val rows = sortedWaitingRows(waitingView(open, pick.project, pick.kind), prefs.sort, now)
     val rowIds = rows.map { it.id }
+    // A jump asked while this screen is up (a follow-up, a withdrawn card's new one) opens that card here.
+    val jumps = remember { view.jumpNonce }
+    LaunchedEffect(view.jumpNonce) {
+        if (view.jumpNonce == jumps) return@LaunchedEffect
+        val id = view.jumpCardId ?: return@LaunchedEffect
+        if (id in rowIds) pick.select(id) else pick.link(id)
+    }
     val linkId = pick.linkId
     val shownId = if (linkId != null) pick.selected else resolveSelection(pick.selected, rowIds, pick.walked)
     val index = rowIds.indexOf(shownId)

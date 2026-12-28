@@ -23,6 +23,10 @@ fun snoozeUntilPhrase(until: Long, now: Long, zone: String?): String {
     }
 }
 
+/** The toast after a snooze: "Snoozed until tomorrow 09:00", as web says it. */
+fun snoozedToastText(until: Long, now: Long, zone: String?): String =
+    "Snoozed until " + snoozeUntilPhrase(until, now, zone).replaceFirst(Regex("^tomorrow at "), "tomorrow ")
+
 /** The line under a snoozed card's title: "back at 16:30 today". */
 fun snoozeBackText(until: Long, now: Long, zone: String?): String {
     val phrase = snoozeUntilPhrase(until, now, zone)

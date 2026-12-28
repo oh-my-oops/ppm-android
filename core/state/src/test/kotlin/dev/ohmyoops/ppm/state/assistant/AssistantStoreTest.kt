@@ -23,7 +23,11 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /** The Assistant's state on this device, fed by HTTP and `assistant:*` events. */
 class AssistantStoreTest {
@@ -428,6 +432,53 @@ class AssistantStoreTest {
             store.cardEvent(cardJson("n1", 9).replace("\"payload\":{}", "\"payload\":{\"replyTo\":{\"cardId\":\"a1\",\"replyId\":\"ra1\"}}"))
             waitFor("the list read again") { awaitingReads() > before }
         }
+
+    @Test
+    fun `a side list that cannot be read again keeps the cards it had`() {
+        val refusals = ConcurrentHashMap<String, String>()
+        withStore(sideLists(snoozedJson("s1", 500), owing("a1", 3)), refusals) { store, server ->
+            fun reads(of: String) = server.asked.count { it.endsWith(of) }
+            store.start()
+            waitFor("both lists") { store.view.value.let { it.snoozed.size == 1 && it.awaiting.size == 1 } }
+            refusals["GET /api/assistant/cards/open?snoozed=1"] = """{"ok":false,"error":"busy"}"""
+            refusals["GET /api/assistant/cards/open?awaiting=1"] = """{"ok":false,"error":"busy"}"""
+            store.refresh()
+            waitFor("both asked again") { reads("?snoozed=1") == 2 && reads("?awaiting=1") == 2 }
+            delay(200)
+            assertEquals(listOf("s1"), store.view.value.snoozed.map { it.id })
+            assertEquals("Asia/Ho_Chi_Minh", store.view.value.snoozeZone)
+            assertEquals(listOf("a1"), store.view.value.awaiting.map { it.id })
+        }
+    }
+
+    @Test
+    fun `a card event while the waiting list is being read has it read again`() = runBlocking {
+        val release = CountDownLatch(1)
+        val reads = AtomicInteger()
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.target != "/api/assistant/cards/open") return MockResponse.Builder().code(404).build()
+                val n = reads.incrementAndGet()
+                if (n == 1) release.await(3, TimeUnit.SECONDS)
+                val cards = if (n == 1) cardJson("w1", 2) else cardJson("w1", 2) + "," + cardJson("w2", 3)
+                return MockResponse.Builder().body("""{"ok":true,"data":{"cards":[$cards]}}""").build()
+            }
+        }
+        server.start()
+        val job = Job()
+        try {
+            val store = AssistantStore(ApiClient(server.url("/"), "t"), CoroutineScope(coroutineContext + job))
+            store.start()
+            waitFor("the first read") { reads.get() == 1 }
+            store.cardEvent(cardJson("w2", 3))
+            release.countDown()
+            waitFor("the list read again") { store.view.value.open?.size == 2 }
+        } finally {
+            job.cancel()
+            server.close()
+        }
+    }
 
     @Test
     fun `a list the server answers with other cards keeps only its own kind`() = withStore(base) { store, server ->

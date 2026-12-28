@@ -39,6 +39,7 @@ import dev.ohmyoops.ppm.protocol.CardSnoozeChoice
 import dev.ohmyoops.ppm.protocol.CardSnoozeOffer
 import dev.ohmyoops.ppm.state.assistant.AssistantStore
 import dev.ohmyoops.ppm.state.assistant.snoozeUntilPhrase
+import dev.ohmyoops.ppm.state.assistant.snoozedToastText
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -95,7 +96,7 @@ internal fun WaitingSnoozeMenu(model: AppModel, store: AssistantStore, card: Ass
             val at = until ?: offer?.choices?.firstOrNull { it.id == choice }?.at ?: return@launch
             model.toast(
                 ErrorToastMessage(
-                    "Snoozed until " + snoozeUntilPhrase(at, now, zone),
+                    snoozedToastText(at, now, zone),
                     action = ErrorToastMessage.Action("Undo") {
                         model.scope.launch { store.unsnooze(card.id)?.let { model.toast(ErrorToastMessage(it)) } }
                     },
