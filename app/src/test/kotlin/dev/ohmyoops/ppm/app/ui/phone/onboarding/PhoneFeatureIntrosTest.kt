@@ -11,6 +11,7 @@ import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import dev.ohmyoops.ppm.app.AppModel
 import dev.ohmyoops.ppm.app.PrefsStore
+import dev.ohmyoops.ppm.app.ui.tablet.TabletShell
 import dev.ohmyoops.ppm.app.withComposeActivity
 import dev.ohmyoops.ppm.client.ApiClient
 import dev.ohmyoops.ppm.client.PpmError
@@ -93,6 +94,19 @@ class PhoneFeatureIntrosTest {
                 PhoneOnboardingHost(model = model, controller = rememberPhoneOnboardingController(prefs))
             }
         }
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w1280dp-h800dp-xxhdpi")
+    fun `the tablet shell asks too, without a tour, and Turn on answers on`() {
+        existingUser = false
+        composeRule.setContent {
+            PpmThemeProvider(theme = BuiltInThemes.auroraDark, mobile = false) { TabletShell(model = model) }
+        }
+        composeRule.waitUntil(5_000) { shown("phone-feature-intro-on") }
+        composeRule.onNodeWithTag("phone-feature-intro-on").performClick()
+        composeRule.waitUntil(5_000) { sent().isNotEmpty() && !shown("phone-feature-intro-on") }
+        assertEquals(listOf("/api/feature-intros/session-tools-2026-11/answer" to """{"answer":"on"}"""), sent())
     }
 
     @Test

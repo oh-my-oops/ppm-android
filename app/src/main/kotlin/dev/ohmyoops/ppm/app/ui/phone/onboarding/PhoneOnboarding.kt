@@ -256,35 +256,11 @@ fun PhoneOnboardingHost(
     LaunchedEffect(model.api) {
         controller.bindFeatureIntros(model.api?.let(FeatureIntrosBackend::api))
     }
-    // Answered, put off or settled on any device: load again, and a question put off elsewhere is
-    // put off here too, with no skip of this device's own.
-    DisposableEffect(model.events, controller.featureIntros) {
-        val intros = controller.featureIntros
-        val off = model.events?.onFeatureIntrosChanged { change, id ->
-            if (intros == null) return@onFeatureIntrosChanged
-            if (change == "skip" && id != null) intros.skippedElsewhere(id)
-            intros.load()
-        }
-        onDispose { off?.invoke() }
-    }
+    FeatureIntrosEvents(model, controller.featureIntros)
 
     val featureIntros = controller.featureIntros
     if (controller.featurePartVisible && featureIntros != null) {
-        val current = featureIntros.current
-        if (current != null) {
-            OnboardingModalBackdrop(onDismiss = featureIntros::close) {
-                FeatureIntroCard(
-                    intro = current,
-                    position = featureIntros.steps.indexOf(current.id) + 1,
-                    total = featureIntros.steps.size,
-                    busy = featureIntros.busy,
-                    error = featureIntros.error,
-                    onAnswer = { on -> featureIntros.answer(current.id, on) },
-                    onLater = { featureIntros.later(current.id) },
-                    onClose = featureIntros::close,
-                )
-            }
-        }
+        FeatureIntroStep(featureIntros)
         return
     }
 
@@ -396,6 +372,53 @@ fun PhoneOnboardingHost(
             }
         }
 
+    }
+}
+
+/**
+ * The tablet's "PPM has new features" question. The tablet has no basic tour to wait for, so a
+ * pending question shows at once, on the phone's own card and state.
+ */
+@Composable
+internal fun TabletFeatureIntros(model: AppModel) {
+    val scope = rememberCoroutineScope()
+    val intros = remember(model.api) {
+        model.api?.let { PhoneFeatureIntros(FeatureIntrosBackend.api(it), scope).also(PhoneFeatureIntros::load) }
+    }
+    FeatureIntrosEvents(model, intros)
+    if (intros != null && intros.allowed(tourInProgress = false, tourDone = true)) FeatureIntroStep(intros)
+}
+
+/**
+ * Answered, put off or settled on any device: load again, and a question put off elsewhere is put
+ * off here too, with no skip of this device's own.
+ */
+@Composable
+private fun FeatureIntrosEvents(model: AppModel, intros: PhoneFeatureIntros?) {
+    DisposableEffect(model.events, intros) {
+        val off = model.events?.onFeatureIntrosChanged { change, id ->
+            if (intros == null) return@onFeatureIntrosChanged
+            if (change == "skip" && id != null) intros.skippedElsewhere(id)
+            intros.load()
+        }
+        onDispose { off?.invoke() }
+    }
+}
+
+@Composable
+private fun FeatureIntroStep(intros: PhoneFeatureIntros) {
+    val current = intros.current ?: return
+    OnboardingModalBackdrop(onDismiss = intros::close) {
+        FeatureIntroCard(
+            intro = current,
+            position = intros.steps.indexOf(current.id) + 1,
+            total = intros.steps.size,
+            busy = intros.busy,
+            error = intros.error,
+            onAnswer = { on -> intros.answer(current.id, on) },
+            onLater = { intros.later(current.id) },
+            onClose = intros::close,
+        )
     }
 }
 

@@ -88,6 +88,7 @@ import dev.ohmyoops.ppm.app.ui.KeyboardPannedPage
 import dev.ohmyoops.ppm.app.ui.LocalDropRouter
 import dev.ohmyoops.ppm.app.ui.SHADOW_2XL
 import dev.ohmyoops.ppm.app.ui.dropRouter
+import dev.ohmyoops.ppm.app.ui.phone.onboarding.TabletFeatureIntros
 import dev.ohmyoops.ppm.app.ui.windows.WindowLayer
 import dev.ohmyoops.ppm.design.CssSides
 import dev.ohmyoops.ppm.design.FontKind
@@ -297,6 +298,7 @@ fun TabletShell(model: AppModel, shellState: TabletShellState = remember { Table
             }
             // The workflow dialog a chat's chip asked for (`startSpec`).
             TabletSpecStartDialog(model)
+            TabletFeatureIntros(model)
         }
     }
 }
