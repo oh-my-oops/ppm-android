@@ -271,6 +271,8 @@ fun PhoneShell(
         onBackToChat = { focusOrOpenChat(model, openTabs, nav) },
         minimal = minimal,
         assistantWaiting = dev.ohmyoops.ppm.app.ui.assistant.assistantWaitingCount(model),
+        assistantOnEveryScreen = !model.waitingPrefs.classic,
+        assistantBadgeColor = if (model.waitingPrefs.classic) null else dev.ohmyoops.ppm.app.ui.assistant.assistantLevelColor(model),
     )
 
     val isPushedPage = syntheticArea != null || activeWorkspaceTab?.type == "settings"
@@ -816,7 +818,23 @@ internal fun buildPhoneAppBarActions(
     minimal: Boolean = false,
     /** Cards waiting on the user in the PPM Assistant, drawn on its button (`assistantWaitingCount`). */
     assistantWaiting: Int = 0,
+    /** Off with Classic Waiting, which had the Assistant button on the chat screen only. */
+    assistantOnEveryScreen: Boolean = false,
+    /** The count's colour by what waits (`assistantLevelColor`); null keeps the red. */
+    assistantBadgeColor: Color? = null,
 ): List<AppBarAction> {
+    // Minimal mode hides the Assistant (same gate as the drawer tile).
+    val assistant = if (PhoneArea.isAvailable(PhoneArea.ASSISTANT, minimal)) {
+        AppBarAction(
+            icon = ProductIcon.BotMessageSquare,
+            label = if (assistantWaiting > 0) "Open PPM Assistant · $assistantWaiting waiting" else "Open PPM Assistant",
+            badgeCount = assistantWaiting,
+            onClick = onOpenAssistant,
+            badgeColor = assistantBadgeColor,
+        )
+    } else {
+        null
+    }
     if (activeArea == PhoneArea.CHAT && syntheticArea == null) {
         return listOfNotNull(
             AppBarAction(
@@ -824,17 +842,7 @@ internal fun buildPhoneAppBarActions(
                 label = "Chat history",
                 onClick = onOpenChatHistory,
             ),
-            // Minimal mode hides the Assistant (same gate as the drawer tile).
-            if (PhoneArea.isAvailable(PhoneArea.ASSISTANT, minimal)) {
-                AppBarAction(
-                    icon = ProductIcon.BotMessageSquare,
-                    label = if (assistantWaiting > 0) "Open PPM Assistant · $assistantWaiting waiting" else "Open PPM Assistant",
-                    badgeCount = assistantWaiting,
-                    onClick = onOpenAssistant,
-                )
-            } else {
-                null
-            },
+            assistant,
         )
     }
 
@@ -864,7 +872,9 @@ internal fun buildPhoneAppBarActions(
         else -> null
     }
 
-    return listOfNotNull(contextualAction, backToChat).take(KitSpec.APP_BAR_MAX_ACTIONS)
+    // Web's bottom bar carries the Assistant on every screen: here it sits beside the screen's own two.
+    return listOfNotNull(contextualAction, backToChat).take(KitSpec.APP_BAR_MAX_ACTIONS) +
+        listOfNotNull(assistant?.takeIf { assistantOnEveryScreen }?.copy(pinned = true))
 }
 
 private fun handleDrawerSelection(

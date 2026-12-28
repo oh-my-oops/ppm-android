@@ -1,5 +1,6 @@
 package dev.ohmyoops.ppm.app.ui.assistant
 
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
@@ -27,6 +28,29 @@ import dev.ohmyoops.ppm.design.ppmClickable
 fun assistantWaitingCount(model: AppModel): Int {
     val store = model.assistant.store ?: return 0
     return store.view.collectAsState().value.waiting.total
+}
+
+/** How pressing what waits is (`assistantDotLevel` in web's `assistant-entry-summary.ts`). */
+enum class AssistantLevel { URGENT, DECISION, NONE }
+
+fun assistantLevel(total: Int, decisions: Int, openUrgentCards: Int): AssistantLevel = when {
+    total <= 0 || decisions <= 0 -> AssistantLevel.NONE
+    openUrgentCards > 0 -> AssistantLevel.URGENT
+    else -> AssistantLevel.DECISION
+}
+
+/** Red for an urgent card, amber for a decision, quiet when only replies and reports wait. */
+@Composable
+fun assistantLevelColor(model: AppModel): Color? {
+    val store = model.assistant.store ?: return null
+    val view = store.view.collectAsState().value
+    val urgent = view.open.orEmpty().count { it.kind == "urgent" && it.status == "open" }
+    val tokens = LocalPpmTokens.current
+    return when (assistantLevel(view.waiting.total, view.waiting.decisions, urgent)) {
+        AssistantLevel.URGENT -> tokens.error.color
+        AssistantLevel.DECISION -> tokens.warning.color
+        AssistantLevel.NONE -> tokens.text3.color
+    }
 }
 
 /** The rail's "PPM Assistant" (`nav-section-rail.tsx`): a window in front minimizes, else the Assistant comes forward. */

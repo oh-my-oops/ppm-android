@@ -12,6 +12,8 @@ import androidx.test.core.app.ApplicationProvider
 import dev.ohmyoops.ppm.app.AppModel
 import dev.ohmyoops.ppm.app.PrefsStore
 import dev.ohmyoops.ppm.app.assistant
+import dev.ohmyoops.ppm.app.ui.assistant.AssistantLevel
+import dev.ohmyoops.ppm.app.ui.assistant.assistantLevel
 import dev.ohmyoops.ppm.app.withComposeActivity
 import dev.ohmyoops.ppm.client.ApiClient
 import dev.ohmyoops.ppm.design.BuiltInThemes
@@ -93,7 +95,7 @@ class PhoneChatAppBarAssistantBadgeTest {
         assertEquals(0, actions(5).first { it.label == "Chat history" }.badgeCount)
     }
 
-    private fun showChat(total: Int): AssistantStore {
+    private fun showChat(total: Int, type: String = "chat", classic: Boolean = false): AssistantStore {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val line = request.method + " " + request.target
@@ -111,12 +113,13 @@ class PhoneChatAppBarAssistantBadgeTest {
         val model = AppModel(context).apply { selectedProject = "ppm" }
         val api = ApiClient(server.url("/"), java.util.UUID.randomUUID().toString())
         model.api = api
+        model.waitingPrefs.chooseClassic(classic)
         val store = AssistantStore(api, storeScope)
         store.start()
         val deadline = System.currentTimeMillis() + 10_000
         while (store.view.value.waiting.total != total && System.currentTimeMillis() < deadline) Thread.sleep(10)
         model.assistant.use(store, emptyList())
-        val chatTab = WorkspaceTab(id = "chat:1", type = "chat", title = "Main Chat", projectId = "ppm")
+        val chatTab = WorkspaceTab(id = "chat:1", type = type, title = "Main Chat", projectId = "ppm")
         composeRule.setContent {
             PpmThemeProvider(theme = BuiltInThemes.auroraDark, mobile = true) {
                 PhoneShell(model = model, nav = PhoneNav(initialTabId = chatTab.id), prefs = prefs, overrideOpenTabs = listOf(chatTab))
@@ -154,6 +157,29 @@ class PhoneChatAppBarAssistantBadgeTest {
         composeRule.onNodeWithContentDescription("Open PPM Assistant").assertIsDisplayed()
         assertEquals(0, badges().size)
         assertNull(composeRule.onAllNodes(hasContentDescription("waiting", substring = true)).fetchSemanticsNodes().firstOrNull())
+    }
+
+    @Test
+    fun otherScreens_haveTheAssistantButtonToo_asWebsBottomBar() {
+        showChat(total = 2, type = "git-log")
+        composeRule.onNodeWithContentDescription("Back to the chat").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Back to the chat").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Open PPM Assistant · 2 waiting").assertIsDisplayed()
+    }
+
+    @Test
+    fun classicWaiting_keepsTheButtonOnTheChatScreenOnly() {
+        showChat(total = 2, type = "git-log", classic = true)
+        composeRule.onNodeWithContentDescription("Back to the chat").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Open PPM Assistant · 2 waiting").assertDoesNotExist()
+    }
+
+    @Test
+    fun theLevel_isUrgentThenDecisionThenNone_asWebs() {
+        assertEquals(AssistantLevel.URGENT, assistantLevel(total = 3, decisions = 2, openUrgentCards = 1))
+        assertEquals(AssistantLevel.DECISION, assistantLevel(total = 3, decisions = 2, openUrgentCards = 0))
+        assertEquals(AssistantLevel.NONE, assistantLevel(total = 3, decisions = 0, openUrgentCards = 1))
+        assertEquals(AssistantLevel.NONE, assistantLevel(total = 0, decisions = 0, openUrgentCards = 0))
     }
 
     @Test

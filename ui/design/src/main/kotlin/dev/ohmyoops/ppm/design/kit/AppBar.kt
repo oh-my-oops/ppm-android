@@ -60,6 +60,10 @@ data class AppBarAction(
     /** A red count on the button's corner (cards waiting on the user); 0 draws nothing. */
     val badgeCount: Int = 0,
     val onClick: () -> Unit,
+    /** The count's colour when it is not the usual red. */
+    val badgeColor: Color? = null,
+    /** Drawn after the other actions and not counted against their limit (the PPM Assistant). */
+    val pinned: Boolean = false,
 ) {
     constructor(
         icon: ProductIcon,
@@ -69,7 +73,9 @@ data class AppBarAction(
         enabled: Boolean = true,
         badgeCount: Int = 0,
         onClick: () -> Unit,
-    ) : this(icon.vector, label, badgeDotColor, tint, enabled, badgeCount, onClick)
+        badgeColor: Color? = null,
+        pinned: Boolean = false,
+    ) : this(icon.vector, label, badgeDotColor, tint, enabled, badgeCount, onClick, badgeColor, pinned)
 
     constructor(
         icon: LucideIcon,
@@ -79,7 +85,9 @@ data class AppBarAction(
         enabled: Boolean = true,
         badgeCount: Int = 0,
         onClick: () -> Unit,
-    ) : this(icon.vector, label, badgeDotColor, tint, enabled, badgeCount, onClick)
+        badgeColor: Color? = null,
+        pinned: Boolean = false,
+    ) : this(icon.vector, label, badgeDotColor, tint, enabled, badgeCount, onClick, badgeColor, pinned)
 }
 
 /**
@@ -258,7 +266,7 @@ fun AppBar(
             }
 
             // Trailing action slots (capped at 2 per Requirement 2.1 & Foundation Section 1.1)
-            for (action in actions.take(KitSpec.APP_BAR_MAX_ACTIONS)) {
+            for (action in actions.filterNot { it.pinned }.take(KitSpec.APP_BAR_MAX_ACTIONS) + actions.filter { it.pinned }) {
                 Box(
                     modifier = Modifier
                         .size(KitSpec.AppBarSlotSize)
@@ -299,7 +307,7 @@ fun AppBar(
                                 .align(Alignment.TopEnd)
                                 .offset(x = (-4).dp, y = 4.dp)
                                 .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
-                                .background(tokens.error.color, RoundedCornerShape(999.dp))
+                                .background(action.badgeColor ?: tokens.error.color, RoundedCornerShape(999.dp))
                                 .padding(horizontal = 5.dp)
                                 .testTag("app-bar-action-badge")
                                 // The button's own label already says "· N waiting". After the tag:
