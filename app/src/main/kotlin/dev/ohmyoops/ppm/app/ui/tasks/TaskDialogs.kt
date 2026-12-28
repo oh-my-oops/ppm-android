@@ -194,8 +194,6 @@ private val BASE_GROUPS = listOf(SelectOption("not_started", "Not started"), Sel
 private val CLOSED_AS = listOf(SelectOption("done", "Done"), SelectOption("dropped", "Dropped"))
 private val FIELD_TYPE_LABEL = mapOf("text" to "Text", "number" to "Number", "select" to "Select", "date" to "Date", "link" to "Link")
 private val KEY_RE = Regex("^[a-z][a-z0-9_]{0,39}$")
-private const val CHECK_MIN = TaskConst.CHECK_INTERVAL_MIN_MIN
-private const val CHECK_MAX = TaskConst.CHECK_INTERVAL_MAX_MIN
 
 /** Task settings for one project: the switch, the check interval, statuses, members and fields. */
 @Composable
@@ -256,16 +254,6 @@ private fun GeneralSettings(project: String, settings: TaskProjectSettings, appl
         }
         PpmSwitch(settings.project.enabled, { on -> apply(buildJsonObject { put("enabled", on) }) })
     }
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        T("Check handed-off work every", 14f, tokens.text.color)
-        CommitInput("${settings.checkIntervalMin}", "Check interval in minutes", Modifier.width(64.dp), kind = InputKind.Integer) { v ->
-            val n = v.toDoubleOrNull()?.let { Math.round(it).toInt() }
-            if (n == null || n < CHECK_MIN || n > CHECK_MAX) onError("Pick $CHECK_MIN to $CHECK_MAX minutes")
-            else apply(buildJsonObject { put("checkIntervalMin", n) })
-        }
-        T("minutes", 14f, tokens.text.color)
-    }
-    T("A chat a task was handed to is checked until the task has a result. A stalled chat, or one that finished without reporting, wakes the manager.", 12f, tokens.text3.color, maxLines = 4)
 }
 
 /** Saves on Enter or when left, only when the text changed; an empty value is refused when [required]. */
