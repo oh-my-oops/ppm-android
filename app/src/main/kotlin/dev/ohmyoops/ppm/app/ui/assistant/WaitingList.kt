@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -118,16 +119,21 @@ internal fun WaitingList(
     onSelect: (String) -> Unit,
     modifier: Modifier,
     footer: @Composable () -> Unit,
+    tools: @Composable () -> Unit = {},
 ) {
     val tokens = LocalPpmTokens.current
     Column(modifier.testTag("waiting-list")) {
         WaitingFilters(pick, waiting)
         // One chip that steps through the orders: the web's select, without a popup on a narrow list.
-        Chip(
-            "Sort: ${sort.label}",
-            onClick = { onSort(WaitingSort.entries[(sort.ordinal + 1) % WaitingSort.entries.size]) },
-            modifier = Modifier.align(Alignment.End).padding(end = 10.dp).testTag("waiting-sort"),
-        )
+        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            tools()
+            Spacer(Modifier.weight(1f))
+            Chip(
+                "Sort: ${sort.label}",
+                onClick = { onSort(WaitingSort.entries[(sort.ordinal + 1) % WaitingSort.entries.size]) },
+                modifier = Modifier.testTag("waiting-sort"),
+            )
+        }
         val sections = waitingSections(rows, sort, now)
         LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
             for (group in sections) {

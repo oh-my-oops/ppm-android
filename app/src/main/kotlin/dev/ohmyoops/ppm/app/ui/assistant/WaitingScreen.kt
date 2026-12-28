@@ -231,6 +231,11 @@ fun WaitingScreen(model: AppModel, tab: WorkspaceTab) {
                         },
                         modifier = width.fillMaxHeight(),
                         footer = side,
+                        tools = {
+                            if (pick.kind == WaitingKind.REPORTS) {
+                                WaitingDismissReports(model, store, pick.project, disabled = rows.isEmpty())
+                            }
+                        },
                     )
                     if (!narrow) Box(Modifier.width(1.dp).fillMaxHeight().background(tokens.border.color))
                 }

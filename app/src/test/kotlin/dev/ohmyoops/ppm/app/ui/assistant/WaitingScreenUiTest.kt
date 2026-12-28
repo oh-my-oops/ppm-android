@@ -456,5 +456,77 @@ class WaitingScreenUiTest {
         waitFor { count("waiting-snooze") == 1 }
         composeRule.onNode(hasTestTag("waiting-snooze")).assertIsNotEnabled()
     }
-}
 
+    private val reports = mapOf("waitingKind" to "reports")
+
+    private fun dismissScript(vararg answers: String) {
+        var next = 0
+        server.route("POST /api/assistant/cards/dismiss-reports") { answers[minOf(next++, answers.lastIndex)] }
+        server.route("POST /api/assistant/cards/restore-reports") { """{"count":1}""" }
+    }
+
+    private fun toast(title: String) = model.toasts.firstOrNull { it.message.title == title }
+
+    private fun bodiesOf(line: String) = server.bodies.filter { it.first.startsWith(line) }.map { it.second }
+
+    @Test
+    fun dismissAllReportsIsOfferedOnlyUnderTheReportsFilter() {
+        show(1100, mobile = false, reportCard, decisionCard)
+        waitFor { count("waiting-sort") == 1 }
+        assertEquals(0, count("waiting-dismiss-reports"))
+    }
+
+    @Test
+    fun dismissAllReportsIsOffWithNothingToDismiss() {
+        show(1100, mobile = false, decisionCard, metadata = reports)
+        waitFor { count("waiting-dismiss-reports") == 1 }
+        composeRule.onNode(hasTestTag("waiting-dismiss-reports")).assertIsNotEnabled()
+    }
+
+    @Test
+    fun dismissAllReportsTakesEveryBatchAndUndoBringsAllOfThemBack() {
+        show(1100, mobile = false, reportCard, metadata = reports + ("waitingProject" to "api"))
+        dismissScript("""{"count":500,"left":1,"batch":"b1"}""", """{"count":1,"left":0,"batch":"b2"}""")
+        waitFor { count("waiting-dismiss-reports") == 1 }
+        server.route("GET /api/assistant/cards/open", """{"cards":[]}""")
+        tap("waiting-dismiss-reports")
+        waitFor { toast("Dismissed 501 reports") != null && count("waiting-dismiss-reports") == 1 && !has("Dismissing", substring = true) }
+        waitFor { has("Nothing matches these filters.") }
+        val sent = bodiesOf("POST /api/assistant/cards/dismiss-reports")
+        assertEquals(2, sent.size)
+        assertEquals("api", Json.parseToJsonElement(sent[0]).jsonObject.getValue("project").jsonPrimitive.content)
+
+        toast("Dismissed 501 reports")!!.message.action!!.run()
+        waitFor { bodiesOf("POST /api/assistant/cards/restore-reports").size == 2 }
+        val restored = bodiesOf("POST /api/assistant/cards/restore-reports").map {
+            Json.parseToJsonElement(it).jsonObject.getValue("batch").jsonPrimitive.content
+        }
+        assertEquals(listOf("b1", "b2"), restored.sorted())
+    }
+
+    @Test
+    fun aDismissThatFailsHalfWaySaysSoAndKeepsTheUndoForWhatWent() {
+        show(1100, mobile = false, reportCard, metadata = reports)
+        var calls = 0
+        server.route("POST /api/assistant/cards/dismiss-reports") {
+            if (calls++ == 0) """{"count":500,"left":1,"batch":"b1"}""" else "not json"
+        }
+        waitFor { count("waiting-dismiss-reports") == 1 }
+        tap("waiting-dismiss-reports")
+        waitFor { toast("Could not dismiss all reports") != null && toast("Dismissed 500 reports") != null }
+        composeRule.onNode(hasTestTag("waiting-dismiss-reports")).assertIsEnabled()
+    }
+
+    @Test
+    fun anUndoThatFailsSaysSo() {
+        show(1100, mobile = false, reportCard, metadata = reports)
+        dismissScript("""{"count":1,"left":0,"batch":"b1"}""")
+        server.forget("POST /api/assistant/cards/restore-reports")
+        server.forget("POST /api/assistant/cards/")
+        waitFor { count("waiting-dismiss-reports") == 1 }
+        tap("waiting-dismiss-reports")
+        waitFor { toast("Dismissed 1 reports") != null }
+        toast("Dismissed 1 reports")!!.message.action!!.run()
+        waitFor { toast("Could not restore reports") != null }
+    }
+}

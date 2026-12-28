@@ -21,11 +21,13 @@ import dev.ohmyoops.ppm.client.chooseAssistantCardOptions
 import dev.ohmyoops.ppm.client.decideOrgRulesLayer
 import dev.ohmyoops.ppm.client.decideRulesChange
 import dev.ohmyoops.ppm.client.dismissAssistantCard
+import dev.ohmyoops.ppm.client.dismissAssistantReports
 import dev.ohmyoops.ppm.client.managerChats
 import dev.ohmyoops.ppm.client.okAssistantCard
 import dev.ohmyoops.ppm.client.patchAssistantSettings
 import dev.ohmyoops.ppm.client.replyToAssistantCard
 import dev.ohmyoops.ppm.client.restoreAssistantCard
+import dev.ohmyoops.ppm.client.restoreAssistantReports
 import dev.ohmyoops.ppm.client.setAssistantMainSession
 import dev.ohmyoops.ppm.client.setTelegramQuiet
 import dev.ohmyoops.ppm.client.assistantSnoozeChoices
@@ -405,6 +407,41 @@ class AssistantStore(
     /** Puts a request off; the error sentence when the server would not. */
     suspend fun snooze(cardId: String, choice: String?, until: Long?, rev: Long?, confirmPastDeadline: Boolean): String? =
         act { api.snoozeAssistantCard(cardId, choice, until, rev, confirmPastDeadline) }
+
+    /** What "Dismiss all reports" took, batch by batch for Undo, and why it stopped if it did. */
+    class ReportsDismissal(val count: Int, val batches: List<String>, val error: String?)
+
+    /** The server takes 500 at a time; what was taken before a failing call can still be undone. */
+    suspend fun dismissReports(project: String?): ReportsDismissal {
+        var count = 0
+        val batches = mutableListOf<String>()
+        val error = errorOf {
+            do {
+                val done = api.dismissAssistantReports(project)
+                count += done.count
+                done.batch?.let(batches::add)
+            } while (done.left > 0 && done.count > 0)
+        }
+        resyncCards()
+        return ReportsDismissal(count, batches, error)
+    }
+
+    suspend fun restoreReports(batches: List<String>): String? =
+        errorOf { batches.forEach { api.restoreAssistantReports(it) } }.also { resyncCards() }
+
+    private suspend fun errorOf(call: suspend () -> Unit): String? = try {
+        call()
+        null
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        CardRefusal.of(e).error
+    }
+
+    private fun resyncCards() {
+        refreshOpen()
+        launchQuiet { val counts = api.assistantWaiting(); _view.update { it.copy(waiting = counts) } }
+    }
 
     private suspend fun act(call: suspend () -> AssistantCard?): String? = try {
         call()?.let(::take)
