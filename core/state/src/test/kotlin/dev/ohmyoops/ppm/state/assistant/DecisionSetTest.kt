@@ -29,6 +29,14 @@ class DecisionSetTest {
     }
 
     @Test
+    fun `a lone OK tile says what the card says it does, and falls back to the fixed line`() {
+        val told = decisionTiles(card("c", payload = CardPayload(does = " Restarts api\u202E. "))).single()
+        assertEquals("Restarts api⟨U+202E⟩.", told.description)
+        val silent = decisionTiles(card("c", payload = CardPayload(does = "  "))).single()
+        assertEquals("Tells the manager to go ahead as the card describes.", silent.description)
+    }
+
+    @Test
     fun `a card with no manager chat offers nothing to send, even when the server offers its OK`() {
         // The handed-off work checker's card in a project with no manager chat (ppm/121): the server
         // said okOffered, then refused every OK with "This card has no manager chat".

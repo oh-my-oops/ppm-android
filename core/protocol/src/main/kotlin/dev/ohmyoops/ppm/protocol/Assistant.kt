@@ -331,6 +331,9 @@ data class CardPayload(
     /** OK is the press that cannot be undone; with options, the choice carries the mark instead. */
     val okIrreversible: Boolean get() = irreversible && options.isEmpty()
 
+    /** What a lone OK does, in the card's own words or from its draft (web `okDoes`); not yet escaped. */
+    val okDoes: String? get() = does?.trim()?.ifEmpty { null } ?: draft?.let { "Sends this message to ${it.to}." }
+
     companion object {
         private fun strings(json: JsonElement?) = json.array.orEmpty().mapNotNull { it.string }
 

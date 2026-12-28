@@ -143,7 +143,7 @@ fun decisionTiles(card: AssistantCard): List<DecisionTile> {
             ),
         )
     }
-    val go = "Tells the manager to go ahead as the card describes."
+    val go = card.payload.okDoes?.let(::escapeHiddenCharacters) ?: "Tells the manager to go ahead as the card describes."
     return listOf(DecisionTile("ok", "OK, go ahead", go, DecisionAnswer.Ok(null), card.payload.okIrreversible, card.payload.effectsText))
 }
 

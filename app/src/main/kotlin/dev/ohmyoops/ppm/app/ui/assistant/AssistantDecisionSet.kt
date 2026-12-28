@@ -321,7 +321,7 @@ private fun DecisionTabBody(model: AppModel, store: AssistantStore, card: Assist
             Column(Modifier.weight(1f)) {
                 BasicText(escapeHiddenCharacters(tile.label), style = ppmText(14f, FontWeight.Medium).copy(color = tokens.text.color))
                 if (tile.description.isNotEmpty()) BasicText(escapeHiddenCharacters(tile.description), style = ppmText(13f).copy(color = tokens.text2.color))
-                if (tile.irreversible) CannotBeUndone(tile.effectsText)
+                CardEffects(tile.irreversible, tile.effectsText)
             }
         }
     }

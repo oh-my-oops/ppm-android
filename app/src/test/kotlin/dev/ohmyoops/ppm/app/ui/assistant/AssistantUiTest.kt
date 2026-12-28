@@ -502,4 +502,58 @@ class AssistantUiTest {
         tap("c")
         composeRule.waitUntil(5_000) { picked() == listOf("a") }
     }
+
+    private fun showCard(payload: String) {
+        val json = card("w1", "needs_decision", payload = payload)
+        val (model, store) = start(listOf(json))
+        composeRule.setContent {
+            PpmThemeProvider(theme = BuiltInThemes.auroraDark, mobile = false) {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    StreamCard(model, AssistantCard.from(WireJson.parse(json))!!)
+                }
+            }
+        }
+        waitRead(store)
+    }
+
+    private fun assertShown(text: String) {
+        node(text).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `a lone OK says what the card says it does`() {
+        showCard("""{"does":"Restarts the web server."}""")
+        assertShown("OK: Restarts the web server.")
+    }
+
+    @Test
+    fun `a lone OK on a draft says where it sends`() {
+        showCard("""{"draft":{"to":"the web manager","text":"hi","sha256":"s1"}}""")
+        assertShown("OK, send: Sends this message to the web manager.")
+    }
+
+    @Test
+    fun `a lone OK that can be undone still shows its effects`() {
+        showCard("""{"effectsText":"Changes the Telegram alerts."}""")
+        assertShown("Changes the Telegram alerts.")
+    }
+
+    @Test
+    fun `a choice that can be undone still shows its effects`() {
+        showCard("""{"options":[{"id":"a","label":"Quiet","effectsText":"Turns the alerts off."},{"id":"b","label":"Keep"}]}""")
+        assertShown("Turns the alerts off.")
+    }
+
+    @Test
+    fun `a decision tile that can be undone still shows its effects`() {
+        val (model, store) = start(listOf(card("w2", "needs_decision", payload = """{"options":[{"id":"a","label":"Quiet","effectsText":"Turns the alerts off."},{"id":"b","label":"Keep"}]}""")))
+        composeRule.setContent {
+            PpmThemeProvider(theme = BuiltInThemes.auroraDark, mobile = false) {
+                Column(Modifier.verticalScroll(rememberScrollState())) { DecisionSetView(model, store) }
+            }
+        }
+        waitRead(store)
+        node("1 decision waiting").assertIsDisplayed().performClick()
+        assertShown("Turns the alerts off.")
+    }
 }

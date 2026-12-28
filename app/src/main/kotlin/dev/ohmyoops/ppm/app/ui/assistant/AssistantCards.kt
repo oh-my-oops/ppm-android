@@ -450,27 +450,28 @@ fun CardChoices(
                 Column(Modifier.weight(1f)) {
                     BasicText(escapeHiddenCharacters(o.label), style = ppmText(14f, FontWeight.Medium).copy(color = tokens.text.color))
                     o.description?.let { BasicText(escapeHiddenCharacters(it), style = ppmText(13f, lineHeight = 19f).copy(color = tokens.text2.color)) }
-                    if (o.irreversible) CannotBeUndone(o.effectsText)
+                    CardEffects(o.irreversible, o.effectsText)
                 }
             }
         }
     }
 }
 
-/** The mark on an answer that cannot be undone, with what it does when the card says so. */
+/**
+ * What an answer changes, whenever the card says so, with the mark on one that cannot be undone.
+ * The server takes such a press only from a client that names the card's `rev`, and so shows this.
+ */
 @Composable
-internal fun CannotBeUndone(effects: String?) {
-    Subtle("Cannot be undone: asks again.", warning = true)
+internal fun CardEffects(irreversible: Boolean, effects: String?) {
+    if (irreversible) Subtle("Cannot be undone: asks again.", warning = true)
     effects?.let { Subtle(escapeHiddenCharacters(it)) }
 }
 
 /** What a lone OK does, when the card says so (`data-card-ok-does`). */
 @Composable
 private fun OkDoes(card: AssistantCard, label: String) {
-    val does = card.payload.does?.trim()?.ifEmpty { null } ?: card.payload.draft?.let { "Sends this message to ${it.to}." }
-    if (does != null) Subtle("$label: ")
-    if (card.payload.okIrreversible) CannotBeUndone(card.payload.effectsText)
-    else if (does != null) card.payload.effectsText?.let { Subtle(escapeHiddenCharacters(it)) }
+    card.payload.okDoes?.let { Subtle("$label: ${escapeHiddenCharacters(it)}") }
+    CardEffects(card.payload.okIrreversible, card.payload.effectsText)
 }
 
 /** A manager asking the user to decide (`DecisionCard`). */
