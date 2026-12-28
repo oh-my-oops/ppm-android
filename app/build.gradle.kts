@@ -50,6 +50,9 @@ android {
         // tried on a phone before it is released without replacing the app in daily use.
         debug {
             applicationIdSuffix = ".debug"
+            // `-PppmDebugSuffix=-name` marks a build for trying out, so its version cannot be
+            // mistaken for the release of the same number.
+            versionNameSuffix = providers.gradleProperty("ppmDebugSuffix").orNull
             manifestPlaceholders["appLabel"] = "PPM debug"
         }
         release {
