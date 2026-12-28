@@ -17,6 +17,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -50,6 +52,29 @@ private const val INSTALLED = """{"supported":true,"installed":true,"modelId":"s
     "settings":{"enabled":true,"when":"always","engine":"host","sid":1,"speed":1.1,"quality":"fast"}}"""
 
 /** Settings → Voice, Read aloud and the PPM voice (`voice-reply-settings.tsx`, ppm/156), on a phone and a tablet. */
+private const val APACHE = """{"id":"apache-2.0","name":"Apache License 2.0","url":"https://huggingface.co/x","kind":"apache2","notice":"Copyright VieNeu","caveats":["Some training data states no license."],"restrictions":[]}"""
+private const val OPEN_RAIL = """{"id":"openrail-m","name":"OpenRAIL-M","url":"https://x","kind":"openRail","notice":"","caveats":[],"restrictions":["Impersonate a real person without consent"]}"""
+
+private fun voiceModel(id: String, name: String, engine: String, voice: String, license: String, installed: Boolean, int8Supported: Boolean = true): String {
+    val voices = (0..4).joinToString(",") { """{"sid":$it,"name":"$voice","gender":"female"}""" }
+    return """{"id":"$id","name":"$name","engine":"$engine","langs":["vi"],"voices":[$voices],"defaultVoice":4,"sampleRate":44100,
+        "license":$license,"installed":$installed,"downloadBytes":250000000,"cpuNote":"Runs on any recent computer.","int8Supported":$int8Supported}"""
+}
+
+/** The status of a host with more than one voice model, the ones in [installed] on disk, [reads] reading with voice 4. */
+private fun modelStatus(installed: Set<String>, reads: String? = null, chosen: String? = null): String {
+    val models = listOf(
+        voiceModel("supertonic-3", "Supertonic 3", "supertonic", "F5", OPEN_RAIL, "supertonic-3" in installed),
+        voiceModel("vieneu-v3-turbo", "VieNeu-TTS v3 Turbo", "vieneu", "Hải Đăng", APACHE, "vieneu-v3-turbo" in installed),
+        voiceModel("vieneu-v3-turbo-int8", "VieNeu-TTS v3 Turbo (int8)", "vieneu", "Hải Đăng", APACHE, installed = false, int8Supported = false),
+        voiceModel("korva-tts", "KorvaTTS", "supertonic", "Ngọc Lan", APACHE.replace("Some training data", "Part of the Korva data"), "korva-tts" in installed),
+    ).joinToString(",")
+    val model = chosen?.let { ""","model":"$it"""" }.orEmpty()
+    return """{"supported":true,"installed":${reads != null},"modelId":"supertonic-3","downloadBytes":0,"license":$OPEN_RAIL,"job":null,"missingTool":null,
+        "voices":[],"restrictions":[],"ffmpeg":true,"models":[$models],"reads":${reads?.let { """{"model":"$it","sid":4}""" } ?: "null"},
+        "settings":{"enabled":true,"when":"always","engine":"host","sid":4,"speed":1,"quality":"high"$model}}"""
+}
+
 abstract class VoiceReplySettingsUiTest(private val mobile: Boolean) {
     private val composeRule = createComposeRule()
 
@@ -235,6 +260,81 @@ abstract class VoiceReplySettingsUiTest(private val mobile: Boolean) {
         composeRule.waitForIdle()
         assertEquals(ShadowMediaPlayer.State.END, made.single().state)
     }
+
+    private fun inCard(model: String, text: String) =
+        composeRule.onNode(hasText(text) and hasAnyAncestor(hasTestTag("voice-model-$model")), useUnmergedTree = true)
+
+    private fun clickIn(model: String, text: String) = inCard(model, text).performScrollTo().performClick()
+
+    private fun exact(text: String) = composeRule.onAllNodes(hasText(text), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+
+    @Test
+    fun models_eachOneInstallsOnlyAfterItsOwnLicense() {
+        show(modelStatus(emptySet()))
+        assertTrue(has("Install a voice model below first."))
+        inCard("vieneu-v3-turbo-int8", "Install…").assertDoesNotExist()
+        assertTrue(has("which this model needs"))
+        clickIn("korva-tts", "Install…")
+        composeRule.waitUntil(5_000) { has("Part of the Korva data states no license.") }
+        clickIn("vieneu-v3-turbo", "Install…")
+        composeRule.waitUntil(5_000) { has("Some training data states no license.") }
+        assertFalse(has("Part of the Korva data"))
+        assertTrue(has("licensed under the Apache License 2.0"))
+        assertTrue(has("Copyright VieNeu"))
+        clickIn("vieneu-v3-turbo", "Install")
+        composeRule.waitForIdle()
+        assertEquals(null, server.bodyOf("POST /api/speech/tts/install"))
+        clickIn("vieneu-v3-turbo", "I agree to the model's license")
+        clickIn("vieneu-v3-turbo", "Install")
+        composeRule.waitUntil(5_000) { server.bodyOf("POST /api/speech/tts/install") != null }
+        assertEquals("""{"model":"vieneu-v3-turbo","acceptLicense":true}""", server.bodyOf("POST /api/speech/tts/install"))
+    }
+
+    @Test
+    fun models_aReadingVieneuHasItsOwnVoiceAndNoSpeedOrQuality() {
+        players()
+        server.route("POST /api/speech/tts/preview", "\"sample\"")
+        show(modelStatus(setOf("vieneu-v3-turbo"), reads = "vieneu-v3-turbo", chosen = "vieneu-v3-turbo"))
+        assertTrue(has("VieNeu-TTS v3 Turbo, read on the PPM host."))
+        assertTrue(has("VieNeu-TTS v3 Turbo · Hải Đăng"))
+        assertTrue(has("Hải Đăng · female"))
+        assertFalse(exact("Quality"))
+        assertTrue(has("VieNeu-TTS v3 Turbo reads at its own pace: speed applies to Supertonic 3, KorvaTTS and the phone voice."))
+        click("Listen")
+        composeRule.waitUntil(5_000) { server.bodyOf("POST /api/speech/tts/preview") != null }
+        val body = server.bodyOf("POST /api/speech/tts/preview")!!
+        assertTrue(body, body.contains("\"model\":\"vieneu-v3-turbo\"") && body.contains("\"sid\":4"))
+    }
+
+    @Test
+    fun models_korvaKeepsSpeedAndQuality() {
+        show(modelStatus(setOf("korva-tts"), reads = "korva-tts", chosen = "korva-tts"))
+        assertTrue(has("KorvaTTS · Ngọc Lan"))
+        assertTrue(exact("Quality"))
+        assertFalse(has("reads at its own pace"))
+    }
+
+    @Test
+    fun models_removingOneNamesItAndLeavesTheRest() {
+        val both = setOf("vieneu-v3-turbo", "korva-tts")
+        show(modelStatus(both, reads = "vieneu-v3-turbo", chosen = "vieneu-v3-turbo"))
+        clickIn("korva-tts", "Remove")
+        composeRule.waitUntil(5_000) { has("Remove KorvaTTS?") }
+        assertTrue(has("The model and the files only it uses are deleted from this host."))
+        // The card under the dialog has a Remove of its own; the dialog's comes last.
+        val removes = composeRule.onAllNodes(hasText("Remove"), useUnmergedTree = true)
+        removes[removes.fetchSemanticsNodes().lastIndex].performClick()
+        composeRule.waitUntil(5_000) { server.bodyOf("POST /api/speech/tts/uninstall") != null }
+        assertEquals("""{"model":"korva-tts"}""", server.bodyOf("POST /api/speech/tts/uninstall"))
+    }
+
+    @Test
+    fun models_asksForOneWhenNothingReadsYet() {
+        show(modelStatus(setOf("vieneu-v3-turbo"), chosen = "korva-tts"))
+        assertTrue(has("Choose the model replies read with. KorvaTTS is not installed."))
+        assertTrue(has("Choose a model…"))
+    }
+
 }
 
 @RunWith(RobolectricTestRunner::class)

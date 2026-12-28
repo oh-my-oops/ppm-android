@@ -35,6 +35,7 @@ import dev.ohmyoops.ppm.design.LocalPpmTokens
 import dev.ohmyoops.ppm.design.PpmIcon
 import dev.ohmyoops.ppm.design.ProductIcon
 import dev.ohmyoops.ppm.design.ppmText
+import dev.ohmyoops.ppm.protocol.TtsModel
 import dev.ohmyoops.ppm.protocol.TtsStatus
 import dev.ohmyoops.ppm.protocol.voiceReplyPatch
 import dev.ohmyoops.ppm.state.DeviceVoices
@@ -84,6 +85,9 @@ internal fun VoiceReplySettings(model: AppModel) {
     var agreed by remember { mutableStateOf(false) }
     var listening by remember { mutableStateOf(false) }
     var confirmingRemove by remember { mutableStateOf(false) }
+    // A host with several models: one license on screen at a time, one removal asked about.
+    var agreeingId by remember { mutableStateOf<String?>(null) }
+    var removing by remember { mutableStateOf<TtsModel?>(null) }
     val context = LocalContext.current
     val sample = remember { mutableStateOf<MediaPlayer?>(null) }
     fun stopSample() {
@@ -127,6 +131,8 @@ internal fun VoiceReplySettings(model: AppModel) {
                 val saved = client.putVoiceReplySettings(patch)
                 status = status?.copy(settings = saved)
                 if (client === model.api) replies.noteSettings(saved)
+                // Which model and voice read is the server's own answer.
+                if (("model" in patch || "sid" in patch) && status?.models?.isNotEmpty() == true) reload()
             } catch (error: PpmError) {
                 model.toast(ErrorToastMessage("Could not save the voice reply settings", error.message))
             } finally {
@@ -135,13 +141,14 @@ internal fun VoiceReplySettings(model: AppModel) {
         }
     }
 
-    fun install() {
+    fun install(id: String? = null) {
         val client = api ?: return
         busy = true
         model.scope.launch {
             try {
-                client.installTts(true)?.let { status = it; if (client === model.api) replies.noteStatus(it) }
+                client.installTts(true, id)?.let { status = it; if (client === model.api) replies.noteStatus(it) }
                 agreeing = false
+                agreeingId = null
             } catch (error: PpmError) {
                 model.toast(ErrorToastMessage("Could not start the install", error.message))
             } finally {
@@ -150,13 +157,14 @@ internal fun VoiceReplySettings(model: AppModel) {
         }
     }
 
-    fun remove() {
+    fun remove(id: String? = null) {
         confirmingRemove = false
+        removing = null
         val client = api ?: return
         busy = true
         model.scope.launch {
             try {
-                client.uninstallTts()?.let { status = it; if (client === model.api) replies.noteStatus(it) }
+                client.uninstallTts(id)?.let { status = it; if (client === model.api) replies.noteStatus(it) }
             } catch (error: PpmError) {
                 model.toast(ErrorToastMessage("Could not remove it", error.message))
             } finally {
@@ -176,7 +184,8 @@ internal fun VoiceReplySettings(model: AppModel) {
             var file: File? = null
             try {
                 val lang = if (Locale.getDefault().language == "vi") "vi" else "en"
-                val bytes = client.previewTts(s.sid, s.speed, s.quality, lang)
+                val reads = current.reads?.takeIf { current.models.isNotEmpty() }
+                val bytes = client.previewTts(reads?.sid ?: s.sid, s.speed, s.quality, lang, reads?.model)
                 if (client !== model.api) return@launch
                 withContext(Dispatchers.IO) {
                     // Held before the write, so a write that fails part-way is deleted too.
@@ -246,7 +255,8 @@ internal fun VoiceReplySettings(model: AppModel) {
                     BasicText("PPM voice on this computer", style = ppmText(14f, FontWeight.Medium, lineHeight = 20f).copy(color = tokens.text.color))
                     BasicText(
                         when {
-                            current.installed -> "Supertonic 3, read on the PPM host. The same voice on every device."
+                            current.installed -> (current.readsModel?.name ?: "Supertonic 3") + ", read on the PPM host. The same voice on every device."
+                            current.supported && current.models.isNotEmpty() -> "Read on the PPM host. Install a voice model below first."
                             current.supported -> "Supertonic 3, read on the PPM host. Install it below first."
                             else -> "Not available for this host's platform."
                         },
@@ -255,14 +265,15 @@ internal fun VoiceReplySettings(model: AppModel) {
                 }
                 if (engine == "host" && !current.installed) {
                     BasicText(
-                        "Until the PPM voice is installed, answers are read with " + if (device) "this device's voice." else "nothing: this device has no voice.",
+                        (if (current.mustChoose) "Until you choose which installed model reads (below)" else "Until the PPM voice is installed") +
+                            ", answers are read with " + if (device) "this device's voice." else "nothing: this device has no voice.",
                         style = warn,
                     )
                 }
             }
             if (!hostReads && device) DeviceVoiceRows(model)
             RowDivider()
-            VoiceSelectRow("Speed", null) {
+            VoiceSelectRow("Speed", if (hostReads) current.speedNote() else null) {
                 SelectField(
                     SPEEDS.minByOrNull { Math.abs(it - s.speed) }.toString(),
                     SPEEDS.map { SelectOption(it.toString(), speedLabel(it)) },
@@ -284,7 +295,26 @@ internal fun VoiceReplySettings(model: AppModel) {
 
         VoiceGroup("PPM voice on this computer") {
             if (!current.supported) VoiceInfoRow("Not available", note = "This host's platform has no build of the speech engine.")
-            if (current.supported && !current.installed) {
+            if (current.supported && current.models.isNotEmpty()) {
+                VoiceModelRows(current, busy, listening, ::save) { listen() }
+                current.models.forEachIndexed { index, m ->
+                    if (index > 0 || current.reads != null || current.mustChoose) RowDivider()
+                    VoiceModelCard(
+                        current, m, busy,
+                        agreeing = agreeingId == m.id,
+                        agreed = agreed,
+                        onAsk = {
+                            agreed = false
+                            agreeingId = m.id
+                        },
+                        onAgree = { agreed = it },
+                        onInstall = { install(m.id) },
+                        onCancel = { agreeingId = null },
+                        onRemove = { removing = m },
+                    )
+                }
+            }
+            if (current.supported && current.models.isEmpty() && !current.installed) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     BasicText("Voice engine", style = ppmText(14f, lineHeight = 20f).copy(color = tokens.text.color))
                     BasicText(
@@ -323,7 +353,7 @@ internal fun VoiceReplySettings(model: AppModel) {
                     job?.error?.let { BasicText("Install failed: $it", style = ppmText(12f, lineHeight = 16f).copy(color = tokens.error.color)) }
                 }
             }
-            if (current.installed) {
+            if (current.models.isEmpty() && current.installed) {
                 VoiceSelectRow("Voice", null) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         SelectField(
@@ -360,6 +390,19 @@ internal fun VoiceReplySettings(model: AppModel) {
             "Remove",
             onConfirm = { remove() },
             onDismiss = { confirmingRemove = false },
+        )
+    }
+    removing?.let { m ->
+        ConfirmDialog(
+            "Remove ${m.name}?",
+            if (current.models.count { it.installed } > 1) {
+                "The model and the files only it uses are deleted from this host. Voice replies already made stay playable."
+            } else {
+                "The speech engine and its voice model are deleted from this host. Voice replies already made stay playable."
+            },
+            "Remove",
+            onConfirm = { remove(m.id) },
+            onDismiss = { removing = null },
         )
     }
 }
@@ -409,7 +452,7 @@ private fun DeviceVoiceRows(model: AppModel) {
 
 /** A row with its label and note, and a control at the end (`Row` in voice-reply-settings.tsx). */
 @Composable
-private fun VoiceSelectRow(label: String, note: String?, warning: Boolean = false, control: @Composable () -> Unit) {
+internal fun VoiceSelectRow(label: String, note: String?, warning: Boolean = false, control: @Composable () -> Unit) {
     val tokens = LocalPpmTokens.current
     Row(
         Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(horizontal = 16.dp, vertical = 10.dp),
