@@ -4,7 +4,9 @@ import dev.ohmyoops.ppm.client.ApiClient
 import dev.ohmyoops.ppm.client.CardRefusal
 import dev.ohmyoops.ppm.client.answerAssistantCard
 import dev.ohmyoops.ppm.client.answerAssistantQuestions
+import dev.ohmyoops.ppm.client.assistantAwaitingCards
 import dev.ohmyoops.ppm.client.assistantBasics
+import dev.ohmyoops.ppm.client.assistantSnoozedCards
 import dev.ohmyoops.ppm.client.assistantCards
 import dev.ohmyoops.ppm.client.assistantMainSession
 import dev.ohmyoops.ppm.client.assistantOpenCards
@@ -36,6 +38,7 @@ import dev.ohmyoops.ppm.protocol.ManagerChatSummary
 import dev.ohmyoops.ppm.protocol.bool
 import dev.ohmyoops.ppm.protocol.get
 import dev.ohmyoops.ppm.protocol.string
+import dev.ohmyoops.ppm.protocol.SnoozedCards
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -43,6 +46,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.buildJsonObject
@@ -67,6 +71,8 @@ data class DecisionSetState(
     /** One line about the last send from here; cleared when the user moves to another card. */
     val flash: SetFlash? = null,
 )
+
+private const val AWAITING_REREAD_MS = 2_000L
 
 /** Everything the Assistant window and its chips show, read from the server and its events. */
 data class AssistantView(
@@ -96,6 +102,11 @@ data class AssistantView(
      * the user has not chosen (the server asks then), null while it is read.
      */
     val permissionMode: String? = null,
+    /** Answered cards whose reply the manager still owes, the longest owed first. */
+    val awaiting: List<AssistantCard> = emptyList(),
+    /** Cards put away for later, and the time zone their times are said in. */
+    val snoozed: List<AssistantCard> = emptyList(),
+    val snoozeZone: String? = null,
 ) {
     /** The name in the window's head: the persona's, else "Assistant". */
     val shortName: String get() = name ?: "Assistant"
@@ -166,6 +177,8 @@ class AssistantStore(
         // older page "Load earlier" had brought, and with it the card being read (ppm/161).
         reloadCards(since = _view.value.cards?.lastOrNull()?.createdAt)
         refreshOpen()
+        refreshAwaiting()
+        refreshSnoozed()
         launchQuiet { val counts = api.assistantWaiting(); _view.update { it.copy(waiting = counts) } }
         refreshManagers()
         launchQuiet {
@@ -214,6 +227,55 @@ class AssistantStore(
         launchQuiet {
             val cards = api.assistantOpenCards()
             if (at == openChanges) _view.update { it.copy(open = cards) }
+        }
+    }
+
+    // Both lists show nothing when they cannot be read, and are read again when a card event
+    // arrived while the answer was on its way: that answer may predate the event.
+    private fun refreshAwaiting(): Job = launchQuiet {
+        val at = openChanges
+        val cards = try {
+            api.assistantAwaitingCards()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            emptyList()
+        }
+        if (at != openChanges) {
+            refreshAwaiting()
+            return@launchQuiet
+        }
+        _view.update { v -> v.copy(awaiting = cards.fold(emptyList(), ::applyAwaitingCard)) }
+    }
+
+    private fun refreshSnoozed(): Job = launchQuiet {
+        val at = openChanges
+        val read = try {
+            api.assistantSnoozedCards()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            SnoozedCards(emptyList(), null)
+        }
+        if (at != openChanges) {
+            refreshSnoozed()
+            return@launchQuiet
+        }
+        _view.update { it.copy(snoozed = snoozedOrder(read.cards), snoozeZone = read.zone) }
+    }
+
+    /** The manager's answer is a new card: the awaiting list learns of it only by reading again. */
+    private fun rereadAwaiting(card: AssistantCard) {
+        val answered = card.answer
+        val replied = card.payload.replyTo?.cardId
+        val touches = _view.value.awaiting.any { it.id == replied } || isAwaitingCard(card)
+        val wordsSent = card.status == "answered" && answered != null && answered.ok != true && answered.choice == null
+        if (!touches && !wordsSent) return
+        refreshAwaiting()
+        // A typed answer is marked on the card before its reply request is recorded.
+        if (wordsSent) scope.launch {
+            delay(AWAITING_REREAD_MS)
+            refreshAwaiting()
         }
     }
 
@@ -270,6 +332,7 @@ class AssistantStore(
             "assistant:card" -> AssistantCard.from(frame["card"])?.let { card ->
                 // A card shown as waiting that its author just withdrew: said once, with Undo.
                 val wasWaiting = _view.value.open.orEmpty().any { it.id == card.id }
+                rereadAwaiting(card)
                 take(card)
                 if (lacksPriority(_view.value.open.orEmpty(), card.id)) refreshOpen()
                 if (wasWaiting && card.withdrawal != null && withdrawalsSaid.add(card.id)) onWithdrawn?.invoke(card)
@@ -298,6 +361,8 @@ class AssistantStore(
             v.copy(
                 cards = if (v.cards != null && inFilter) upsertCard(v.cards, card) else v.cards,
                 open = v.open?.let { applyOpenCard(it, card) },
+                awaiting = applyAwaitingCard(v.awaiting, card),
+                snoozed = applySnoozedCard(v.snoozed, card),
                 replyTarget = v.replyTarget?.takeIf { it.id != card.id || card.isOpen },
             )
         }

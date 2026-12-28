@@ -392,4 +392,50 @@ class AssistantStoreTest {
             assertEquals(true, server.sent("/w1/choose").last()["confirmed"].bool)
         }
     }
+
+    private fun snoozedJson(id: String, until: Long) = cardJson(id, 1).dropLast(1) + ""","snoozedUntil":$until}"""
+
+    private fun owing(id: String, asked: Long) = cardJson(id, 1, status = "answered").dropLast(1) +
+        ""","replyRequests":[{"id":"r$id","cardId":"$id","state":"pending","reply":"why?","createdAt":$asked,"updatedAt":$asked}]}"""
+
+    private fun sideLists(snoozed: String, awaiting: String) = mapOf(
+        "GET /api/assistant/cards/open?snoozed=1" to """{"cards":[$snoozed],"zone":"Asia/Ho_Chi_Minh"}""",
+        "GET /api/assistant/cards/open?awaiting=1" to """{"cards":[$awaiting]}""",
+    ) + base
+
+    private fun AssistantStore.cardEvent(card: String) =
+        handleEvent("assistant:card", WireJson.parse("""{"type":"assistant:card","card":$card}"""))
+
+    @Test
+    fun `the snoozed and answered-but-waiting lists are read once and follow card events`() =
+        withStore(sideLists(snoozedJson("s2", 900) + "," + snoozedJson("s1", 500), owing("a1", 3))) { store, server ->
+            fun awaitingReads() = server.asked.count { it.endsWith("?awaiting=1") }
+            store.start()
+            waitFor("both lists") { store.view.value.let { it.snoozed.size == 2 && it.awaiting.size == 1 && it.open != null } }
+            assertEquals(listOf("s1", "s2"), store.view.value.snoozed.map { it.id })
+            assertEquals("Asia/Ho_Chi_Minh", store.view.value.snoozeZone)
+
+            store.cardEvent(snoozedJson("w1", 700))
+            assertEquals(listOf("s1", "w1", "s2"), store.view.value.snoozed.map { it.id })
+            store.cardEvent(cardJson("w1", 2))
+            assertEquals(listOf("s1", "s2"), store.view.value.snoozed.map { it.id })
+
+            store.cardEvent(owing("a0", 1))
+            assertEquals(listOf("a0", "a1"), store.view.value.awaiting.map { it.id })
+
+            // The manager's answer is a new card that only names the old one: the list is read again.
+            val before = awaitingReads()
+            store.cardEvent(cardJson("n1", 9).replace("\"payload\":{}", "\"payload\":{\"replyTo\":{\"cardId\":\"a1\",\"replyId\":\"ra1\"}}"))
+            waitFor("the list read again") { awaitingReads() > before }
+        }
+
+    @Test
+    fun `a list the server answers with other cards keeps only its own kind`() = withStore(base) { store, server ->
+        store.start()
+        waitFor("the reads") { server.asked.count { it.contains("/cards/open?") } == 2 && store.view.value.open != null }
+        delay(100)
+        assertTrue(store.view.value.snoozed.isEmpty())
+        assertTrue(store.view.value.awaiting.isEmpty())
+    }
 }
+

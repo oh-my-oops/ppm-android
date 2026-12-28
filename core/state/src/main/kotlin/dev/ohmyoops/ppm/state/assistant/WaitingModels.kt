@@ -257,3 +257,11 @@ fun applyAwaitingCard(cards: List<AssistantCard>, card: AssistantCard): List<Ass
     if (!isAwaitingCard(card)) return rest
     return (rest + card).sortedWith(compareBy<AssistantCard> { owedReplies(it).minOf { reply -> reply.createdAt } }.thenBy { it.id })
 }
+
+/** The Snoozed list: open cards put away for later, the soonest back first. */
+fun snoozedOrder(cards: List<AssistantCard>): List<AssistantCard> = cards
+    .filter { it.status == "open" && it.snooze != null }
+    .sortedWith(compareBy<AssistantCard> { it.snooze?.until }.thenBy { it.id })
+
+fun applySnoozedCard(cards: List<AssistantCard>, card: AssistantCard): List<AssistantCard> =
+    snoozedOrder(cards.filter { it.id != card.id } + card)
