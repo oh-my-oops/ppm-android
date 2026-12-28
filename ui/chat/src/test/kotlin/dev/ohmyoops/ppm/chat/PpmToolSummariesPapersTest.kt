@@ -41,4 +41,32 @@ class PpmToolSummariesPapersTest {
         assertEquals("Paper revoked", revoked.label)
         assertEquals("P-7", revoked.detail)
     }
+
+    private fun check(args: String, output: String?, isError: Boolean = false, tool: String = "mcp__ppm-sessions__blind_check_submit") =
+        ppmToolSummary(tool, WireJson.parseOrNull(args), output, isError)!!
+
+    @Test
+    fun `a blind check names the PR, the verdict and the commit`() {
+        val args = """{"repo":"org/app","pr":12,"verdict":"match","commit":"abc1234def5678"}"""
+        val asked = check(args, null)
+        assertEquals("Record a blind check", asked.label)
+        assertEquals("org/app #12 · matches · abc1234", asked.detail)
+        assertEquals("Blind check recorded", check(args, """{"ok":true}""").label)
+        val codex = check(
+            """{"server":"ppm_sessions","tool":"blind_check_submit","arguments":$args}""",
+            null,
+            tool = "ppm_sessions:blind_check_submit",
+        )
+        assertEquals("org/app #12 · matches · abc1234", codex.detail)
+    }
+
+    @Test
+    fun `a blind check leaves out what it cannot read`() {
+        val refused = check("""{"repo":"org/app","pr":1.5,"verdict":"maybe"}""", "Refused: already checked", isError = true)
+        assertEquals("Record a blind check", refused.label)
+        assertEquals("org/app · maybe", refused.detail)
+        assertEquals("#3", check("""{"pr":3}""", null).detail)
+        assertEquals(null, check("""{"pr":"3","commit":7}""", null).detail)
+        assertEquals(null, check("""{"pr":0}""", null).detail)
+    }
 }

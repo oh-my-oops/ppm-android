@@ -10,7 +10,8 @@ import kotlinx.serialization.json.doubleOrNull
 /*
  * The header lines of the signed-paper tools (`ppm-tool-summaries-papers.ts`): `paper_propose`,
  * `paper_use`, `paper_list` and `paper_revoke`. Each names the paper and what it allows, from the
- * answer when there is one and from the arguments otherwise.
+ * answer when there is one and from the arguments otherwise. `blind_check_submit` names the PR, the
+ * verdict and the commit it checked.
  */
 
 private val PAPER_ACTIONS = mapOf(
@@ -25,6 +26,21 @@ private fun proposed(args: JsonObject): String? {
     return joinParts(
         action?.let { PAPER_ACTIONS[it] ?: oneLine(it, 30) },
         str(call["accountId"])?.let { "account ${oneLine(it, 24)}" },
+    )
+}
+
+private val VERDICTS = mapOf("match" to "matches", "differs" to "differs", "unsure" to "unsure")
+
+/** What a blind check looked at and found: "org/repo #12 · matches · abc1234". */
+private fun checked(args: JsonObject): String? {
+    val repo = str(args["repo"])?.let { oneLine(it, 40) }
+    val number = (args["pr"] as? JsonPrimitive)?.takeIf { !it.isString && it !is JsonNull }?.doubleOrNull
+        ?.takeIf { it > 0 && it == Math.floor(it) && it < 9e15 }?.toLong()
+    val pr = number?.let { "#$it" }
+    return joinParts(
+        if (repo != null && pr != null) "$repo $pr" else repo ?: pr,
+        str(args["verdict"])?.let { VERDICTS[it] ?: oneLine(it, 20) },
+        str(args["commit"])?.take(7),
     )
 }
 
@@ -54,6 +70,10 @@ internal fun paperToolSummary(ctx: PpmToolContext): PpmToolSummary? {
         "paper_revoke" -> PpmToolSummary(
             label = labelFor(ctx, "Revoke a paper", "Paper revoked"),
             detail = joinParts(paper, allows),
+        )
+        "blind_check_submit" -> PpmToolSummary(
+            label = labelFor(ctx, "Record a blind check", "Blind check recorded"),
+            detail = checked(ctx.args),
         )
         else -> null
     }
