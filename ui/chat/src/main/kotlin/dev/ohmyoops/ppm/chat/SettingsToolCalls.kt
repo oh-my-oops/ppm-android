@@ -16,7 +16,7 @@ import kotlinx.serialization.json.JsonPrimitive
  */
 
 /** `SETTINGS_TOOLS`, in the order `tools/list` gives them. */
-val SETTINGS_TOOLS = listOf("settings_get", "settings_set", "settings_history", "settings_undo", "settings_install", "settings_install_status")
+val SETTINGS_TOOLS = listOf("settings_get", "settings_set", "settings_history", "settings_undo", "settings_install", "settings_install_status", "settings_run")
 
 /** `SettingsToolCall`. */
 data class SettingsToolCall(
@@ -29,6 +29,8 @@ data class SettingsToolCall(
     val installOption: String?,
     /** settings_get: the area or keys read. */
     val target: String?,
+    /** settings_run: the Settings action asked for. */
+    val action: String? = null,
 )
 
 private fun JsonElement?.nonBlank(): String? = string?.takeIf { it.isNotBlank() }
@@ -49,6 +51,7 @@ fun settingsToolCall(toolName: String, input: JsonElement?): SettingsToolCall? {
         installAction = if (install) (if (args["action"].string == "uninstall") "uninstall" else "install") else null,
         installOption = if (install) args["option"].nonBlank() else null,
         target = target,
+        action = if (name.tool == "settings_run") args["action"].nonBlank() else null,
     )
 }
 
@@ -62,6 +65,10 @@ fun settingsToolResult(output: String?): SettingsToolResult? {
 fun settingsToolTitle(call: SettingsToolCall, result: SettingsToolResult?): String = when (call.tool) {
     "settings_get" -> call.target?.let { "Read settings: $it" } ?: "Read settings"
     "settings_history" -> "Read settings history"
+    "settings_run" -> {
+        val what = (call.action ?: "a Settings action").replace('_', ' ')
+        if (result?.outcome == "done") "Ran $what" else "Run $what"
+    }
     "settings_install_status" -> "Check install: ${call.installComponent.orEmpty()}"
     "settings_undo" -> if (result?.outcome == "undone") "Setting put back" else "Undo a settings change"
     "settings_install" -> {

@@ -144,7 +144,7 @@ data class SettingsToolResult(
     val note: String?,
 ) {
     companion object {
-        private val OUTCOMES = setOf("changed", "unchanged", "stale", "installing", "installed", "uninstalled", "undone")
+        private val OUTCOMES = setOf("changed", "unchanged", "stale", "installing", "installed", "uninstalled", "undone", "done")
         private val APPROVALS = setOf("full", "card", "user")
 
         private fun change(v: JsonElement?): SettingsToolChange? {

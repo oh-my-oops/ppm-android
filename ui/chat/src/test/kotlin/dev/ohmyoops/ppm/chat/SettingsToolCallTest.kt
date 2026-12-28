@@ -32,6 +32,13 @@ class SettingsToolCallTest {
     }
 
     @Test
+    fun `a settings action is named before and after it ran`() {
+        val run = settingsToolCall("mcp__ppm-assistant__settings_run", json("""{"action":"restart_server"}"""))!!
+        assertEquals("Run restart server", settingsToolTitle(run, null))
+        assertEquals("Ran restart server", settingsToolTitle(run, settingsToolResult("""{"outcome":"done","changes":[]}""")))
+    }
+
+    @Test
     fun `titles follow the answer`() {
         val set = settingsToolCall("mcp__ppm-assistant__settings_set", json("""{"changes":[{"key":"theme"}]}"""))!!
         assertEquals("Change theme", settingsToolTitle(set, null))
