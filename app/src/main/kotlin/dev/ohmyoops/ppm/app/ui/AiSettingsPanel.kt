@@ -571,8 +571,8 @@ private fun ProviderSettings(
             SavedApprovals(model.api)
             SwitchRow(
                 "1M Context Window",
-                "Requires an entitled account (Max/Team/Enterprise) and an Opus 4 / Sonnet 4 model. Other accounts will error.",
-                config?.context1m ?: false,
+                "On by default: Opus and Sonnet chats get a 1M-token window; off holds them to 200K. Needs an account with 1M access.",
+                config?.context1m ?: true,
             ) { state.saveField(provider, "context_1m", it) }
             SwitchRow(
                 "Inherit Claude Code MCP",

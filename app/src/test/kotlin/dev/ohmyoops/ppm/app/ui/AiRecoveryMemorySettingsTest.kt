@@ -1,6 +1,7 @@
 package dev.ohmyoops.ppm.app.ui
 
 import android.app.Application
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
@@ -130,5 +131,22 @@ class AiRecoveryMemorySettingsTest {
         composeRule.waitUntil(5_000) { sent().size == 2 }
         assertEquals("""{"memory_warn_free_gb":20.0}""", sent()[1])
         assertTrue(sent().none { it.contains("memory_block_free_gb") })
+    }
+
+    @Test
+    fun `tablet - an unset 1M context window reads as on, so a tap turns it off`() {
+        extra = ""
+        composeRule.setContent {
+            PpmThemeProvider(theme = BuiltInThemes.auroraDark, mobile = false) {
+                androidx.compose.foundation.layout.Column(
+                    androidx.compose.ui.Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()),
+                ) { AiSettingsSection(model) }
+            }
+        }
+        composeRule.waitUntil(5_000) { shown("ai-resume-recovery") }
+        composeRule.onNodeWithText("1M Context Window").performScrollTo().performClick()
+        composeRule.waitUntil(5_000) { sent().size == 1 }
+        assertTrue("sent ${sent()[0]}", sent()[0].contains(""""context_1m":false"""))
+        composeRule.onNodeWithText("On by default: Opus and Sonnet chats get a 1M-token window; off holds them to 200K. Needs an account with 1M access.").assertExists()
     }
 }
