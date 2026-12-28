@@ -170,10 +170,11 @@ fun isDecisionCard(card: AssistantCard): Boolean = card.kind == "needs_decision"
 fun upsertCard(cards: List<AssistantCard>, card: AssistantCard): List<AssistantCard> =
     (cards.filter { it.id != card.id } + card).sortedByDescending { it.createdAt }
 
-/** The waiting list after [card] changed: in it while it waits, oldest first (`applyOpenCard`). */
+/** The waiting list after [card] changed: in it while it is shown as waiting, oldest first (`applyOpenCard`). */
 fun applyOpenCard(cards: List<AssistantCard>, card: AssistantCard): List<AssistantCard> {
     val rest = cards.filter { it.id != card.id }
-    return if (card.isWaiting) (rest + card).sortedBy { it.createdAt } else rest
+    if (!isWaitingCard(card)) return rest
+    return (rest + keepPriority(cards.firstOrNull { it.id == card.id }, card)).sortedBy { it.createdAt }
 }
 
 /** Urgent first, then the one that has waited longest. */

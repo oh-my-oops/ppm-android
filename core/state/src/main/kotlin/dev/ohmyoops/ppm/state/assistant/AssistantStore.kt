@@ -271,6 +271,7 @@ class AssistantStore(
                 // A card shown as waiting that its author just withdrew: said once, with Undo.
                 val wasWaiting = _view.value.open.orEmpty().any { it.id == card.id }
                 take(card)
+                if (lacksPriority(_view.value.open.orEmpty(), card.id)) refreshOpen()
                 if (wasWaiting && card.withdrawal != null && withdrawalsSaid.add(card.id)) onWithdrawn?.invoke(card)
             }
             "assistant:waiting_changed" -> {

@@ -105,6 +105,15 @@ class AssistantStoreTest {
     }
 
     @Test
+    fun `a changed card without a known priority reads the waiting cards again`() = withStore(base) { store, routes ->
+        store.start()
+        waitFor("the waiting list") { store.view.value.open != null && store.view.value.cards != null }
+        val before = routes.asked.count { it == "GET /api/assistant/cards/open" }
+        store.handleEvent("assistant:card", WireJson.parse("""{"type":"assistant:card","card":${cardJson("w2", 3).replace(""""payload":{}""", """"payload":{"aboutTask":{"taskId":"t1","ref":"web/1"}}""")}}"""))
+        waitFor("a second read") { routes.asked.count { it == "GET /api/assistant/cards/open" } == before + 1 }
+    }
+
+    @Test
     fun `counts that do not match the list read the waiting cards again, and a filter reloads the stream`() = withStore(base) { store, routes ->
         store.start()
         waitFor("the waiting list") { store.view.value.open != null && store.view.value.cards != null }

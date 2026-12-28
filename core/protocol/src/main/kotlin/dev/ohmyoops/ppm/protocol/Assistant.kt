@@ -20,6 +20,10 @@ fun isAssistantProject(name: String?): Boolean = name == ASSISTANT_PROJECT_NAME
 
 /** Kinds that wait on the user while open: the waiting counts are made of these. */
 val WAITING_CARD_KINDS = setOf("needs_decision", "urgent", "approval", "question", "rules_change", "budget")
+/** A finished or failed piece of work, to read rather than to answer (`REPORT_CARD_KINDS`). */
+val REPORT_CARD_KINDS = setOf("done", "failed")
+/** What the Waiting screen lists: what waits on the user and what is there to read. */
+val SHOWN_WAITING_CARD_KINDS = WAITING_CARD_KINDS + REPORT_CARD_KINDS
 val DISMISSABLE_CARD_KINDS = setOf("needs_decision", "urgent", "done", "failed", "budget")
 val ANSWERABLE_CARD_KINDS = setOf("approval", "question")
 val OK_CARD_KINDS = setOf("needs_decision", "urgent")
