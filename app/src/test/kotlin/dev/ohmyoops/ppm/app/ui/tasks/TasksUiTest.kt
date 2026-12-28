@@ -134,6 +134,48 @@ class TasksUiTest {
     }
 
     @Test
+    fun `an open task is read again when a chat of its project changes state`() {
+        val model = model()
+        val peer = java.util.concurrent.atomic.AtomicReference<okhttp3.WebSocket>()
+        server.dispatcher = object : mockwebserver3.Dispatcher() {
+            override fun dispatch(request: mockwebserver3.RecordedRequest): mockwebserver3.MockResponse {
+                if (request.url.encodedPath != "/ws/global") return tasks.dispatch(request)
+                val listener = object : okhttp3.WebSocketListener() {
+                    override fun onOpen(webSocket: okhttp3.WebSocket, response: okhttp3.Response) = peer.set(webSocket)
+                }
+                return mockwebserver3.MockResponse.Builder().webSocketUpgrade(listener).build()
+            }
+        }
+        // The app's own start: it opens the global socket the way a server connection does.
+        AppModel::class.java.getDeclaredMethod("startEvents", ApiClient::class.java)
+            .apply { isAccessible = true }.invoke(model, model.api)
+        try {
+            show(mobile = false) { TaskTabBody(model, taskTab(TASK_A)) }
+            waitForTag("task-detail")
+            composeRule.waitUntil(5_000L) { peer.get() != null }
+            composeRule.waitForIdle()
+            fun reads() = tasks.seen.count { it.first == "GET /api/tasks/$TASK_A" }
+            val before = reads()
+
+            // Another project's chats say nothing about this task.
+            peer.get().send("""{"type":"tasks:link_states","project":"other"}""")
+            peer.get().send("""{"type":"tasks:link_states","project":"ppm"}""")
+
+            // The frame arrives on the main looper, which only a semantics read or an idle drains.
+            composeRule.waitUntil(5_000L) {
+                composeRule.waitForIdle()
+                reads() > before
+            }
+            composeRule.waitForIdle()
+            assertEquals(before + 1, reads())
+        } finally {
+            model.events?.stop()
+            // The server cannot shut down while its socket is still open.
+            peer.get()?.close(1000, null)
+        }
+    }
+
+    @Test
     fun `the tablet task tab shows the page, Mark done closes it and an AI change is undone from history`() {
         val model = model()
         show(mobile = false) { TaskTabBody(model, taskTab(TASK_A)) }

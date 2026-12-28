@@ -176,9 +176,10 @@ class AppTasks internal constructor(private val model: AppModel) {
             val s = store ?: return@onTasksEvent
             when (frame["type"].string) {
                 "tasks:changed" -> s.onTasksChanged(project, frame["taskIds"].array.orEmpty().mapNotNull { it.string })
-                // Only what is shown re-reads its link states (`usePpmTaskLinkStates`).
+                // Only what is shown re-reads its link states (`usePpmTaskLinkStates`), an open task included.
                 "tasks:link_states" -> {
                     linkTick++
+                    s.onChatStatesChanged(project)
                     return@onTasksEvent
                 }
                 else -> {

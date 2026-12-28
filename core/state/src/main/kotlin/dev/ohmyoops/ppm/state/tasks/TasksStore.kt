@@ -147,6 +147,11 @@ class TasksStore(
 
     fun onProjectChanged(project: String) {
         refreshLists(project)
+        onChatStatesChanged(project)
+    }
+
+    /** A chat shown on a task of [project] changed state: only open details read it from the task. */
+    fun onChatStatesChanged(project: String) {
         for ((id, e) in _details.value) if (e.data?.task?.project == project) refreshDetail(id)
     }
 
