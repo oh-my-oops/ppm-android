@@ -353,4 +353,38 @@ class WindowPanelsTest {
         store.setTabPinned("editor:a.kt", false)
         assertFalse(loadWindowPanels(storage.windowPanels).getValue(panelId).tabs.single().pinned)
     }
+
+    private val waitingMeta = """{"waitingProject":"api","waitingKind":"rules","waitingCard":"c1","waitingRequest":5}"""
+
+    @Test
+    fun `the Waiting screen is one tab whose id is its type`() {
+        val store = store(Storage("app" to twoPanels()))
+        val first = store.openTab(NewTab("waiting", "Waiting on you", null, JsonObject(emptyMap()), closable = true))
+        val again = store.openTab(NewTab("waiting", "Waiting on you", null, JsonObject(emptyMap()), closable = true))
+        assertEquals("waiting", first)
+        assertEquals("waiting", again)
+    }
+
+    @Test
+    fun `a docked Waiting tab comes back from the saved layout with its id and metadata`() {
+        val saved = tab("waiting", metadata = waitingMeta)
+        val storage = Storage("app" to layout(panel("p1", saved), grid = """[["p1"]]""", focused = "p1"))
+        val store = store(storage)
+        store.setTabPinned("waiting", true)
+        val back = storage.layouts.getValue("app").panels.getValue("p1").tabs.single()
+        assertEquals("waiting", back.id)
+        assertEquals("waiting", back.type)
+        assertEquals(WireJson.parse(waitingMeta), back.metadata)
+    }
+
+    @Test
+    fun `a Waiting window survives a restart`() {
+        val storage = Storage("app" to twoPanels())
+        val store = store(storage)
+        val id = store.openTab(NewTab("waiting", "Waiting on you", null, JsonObject(emptyMap()), closable = true))
+        val panelId = store.s.panels.values.first { p -> p.tabs.any { it.id == id } }.id
+        assertNotNull(store.popOutTab(id, panelId))
+        val restored = loadWindowPanels(storage.windowPanels).values.flatMap { it.tabs }
+        assertEquals(listOf("waiting"), restored.map { it.type })
+    }
 }

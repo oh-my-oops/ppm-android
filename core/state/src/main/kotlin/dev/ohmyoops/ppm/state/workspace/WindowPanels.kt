@@ -30,6 +30,8 @@ private val POPPABLE_TAB_TYPES = setOf(
     "conflict-editor", "git-log", "ai-resource", "group", "design", "android", "web-preview",
     // The Rules screen is a page of text and forms: it reads as well in a window as in the grid.
     "org-rules",
+    // Waiting on you is a window on a tablet, and comes back with the app.
+    "waiting",
 )
 
 fun isPoppableTabType(type: String): Boolean = type in POPPABLE_TAB_TYPES
