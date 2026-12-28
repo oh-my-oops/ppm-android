@@ -33,8 +33,6 @@ object TaskConst {
     const val DECISION_OPTIONS_MAX = 10
     const val DECISION_LABEL_MAX = 300
     const val CHECK_INTERVAL_DEFAULT_MIN = 30
-    const val CHECK_INTERVAL_MIN_MIN = 5
-    const val CHECK_INTERVAL_MAX_MIN = 240
     const val HISTORY_DETAIL_DAYS = 90
     val AI_ACTOR_KINDS = listOf("manager", "assistant", "chat")
 
