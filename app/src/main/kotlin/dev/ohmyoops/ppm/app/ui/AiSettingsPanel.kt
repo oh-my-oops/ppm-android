@@ -391,22 +391,16 @@ internal fun AiSettingsSection(model: AppModel) {
             help = ResumeRecoveryCopy.DESCRIPTION,
             tag = "ai-resume-recovery",
         ) { state.save(AiSettingsPatch.resumeRecovery(it)) }
-        MemoryGuardSettings.fields.forEach { field ->
-            val current = MemoryGuardSettings.current(settings, field)
-            val text = rememberFieldText(state.revision, MemoryGuardSettings.format(current))
-            TextSetting(
-                field.label,
-                text,
-                "",
-                if (field.step < 1) InputKind.Decimal else InputKind.Integer,
-                help = field.description,
-                tag = field.tag,
-            ) { typed ->
-                val n = MemoryGuardSettings.typed(typed, field)
-                text.state.setTextAndPlaceCursorAtEnd(MemoryGuardSettings.format(n ?: current))
-                if (n != null && n != current) state.save(AiSettingsPatch.memoryGuard(field.key, MemoryGuardSettings.wire(field, n)))
-            }
-        }
+        MemoryGuardSettings.beforeGate.forEach { MemoryGuardNumber(state, settings, it) }
+        val gateOn = MemoryGuardSettings.gateOn(settings)
+        ShareContextBox(
+            gateOn,
+            enabled = !state.saving,
+            label = MemoryGuardSettings.HEAVY_GATE_LABEL,
+            help = MemoryGuardSettings.HEAVY_GATE_DESCRIPTION,
+            tag = "ai-heavy-gate",
+        ) { state.save(AiSettingsPatch.heavyGate(it)) }
+        MemoryGuardSettings.afterGate(settings).forEach { key(it.key) { MemoryGuardNumber(state, settings, it) } }
         NextOffersSettings(model, liveRevision)
         if (providerTabs.size > 1) ProviderTabs(providerTabs, activeTab) { state.activeTab = it }
         // Each provider's fields are its own: read again from its settings when its tab opens.
@@ -415,6 +409,24 @@ internal fun AiSettingsSection(model: AppModel) {
         }
         if (state.saving) BasicText("Saving...", style = ppmText(12f, lineHeight = 16f).copy(color = tokens.text3.color))
         state.error?.let { BasicText(it, style = ppmText(12f, lineHeight = 16f).copy(color = tokens.error.color)) }
+    }
+}
+
+@Composable
+private fun MemoryGuardNumber(state: AiSettingsState, settings: AiSettings, field: MemoryGuardSettings.Field) {
+    val current = MemoryGuardSettings.current(settings, field)
+    val text = rememberFieldText(state.revision, MemoryGuardSettings.format(current))
+    TextSetting(
+        field.label,
+        text,
+        "",
+        if (field.step < 1) InputKind.Decimal else InputKind.Integer,
+        help = field.description,
+        tag = field.tag,
+    ) { typed ->
+        val n = MemoryGuardSettings.typed(typed, field)
+        text.state.setTextAndPlaceCursorAtEnd(MemoryGuardSettings.format(n ?: current))
+        if (n != null && n != current) state.save(AiSettingsPatch.memoryGuard(field.key, MemoryGuardSettings.wire(field, n)))
     }
 }
 

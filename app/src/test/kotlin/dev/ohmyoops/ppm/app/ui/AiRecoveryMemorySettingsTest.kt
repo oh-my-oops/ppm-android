@@ -111,6 +111,39 @@ class AiRecoveryMemorySettingsTest {
     }
 
     @Test
+    fun `phone - the heavy jobs switch hides the job limit, which saves whole and in range`() {
+        extra = ""","heavy_jobs_max":3"""
+        composeRule.setContent {
+            PpmThemeProvider(theme = BuiltInThemes.auroraDark, mobile = true) { PhoneAiProviderPage(model = model, onBack = {}) }
+        }
+        composeRule.waitUntil(5_000) { shown("phone-ai-heavy-gate") }
+        assertEquals("an older server's limit", "3", text("phone-ai-heavy-jobs-max"))
+        composeRule.onNodeWithTag("phone-ai-heavy-jobs-max").performScrollTo().performTextReplacement("99")
+        composeRule.onNodeWithTag("phone-ai-heavy-jobs-max").performImeAction()
+        composeRule.waitUntil(5_000) { sent().size == 1 }
+        assertEquals("""{"heavy_max_parallel":8}""", sent()[0])
+
+        composeRule.onNodeWithTag("phone-ai-heavy-gate").performScrollTo().performClick()
+        composeRule.waitUntil(5_000) { sent().size == 2 }
+        assertEquals("""{"heavy_gate_enabled":false}""", sent()[1])
+        composeRule.waitUntil(5_000) { !shown("phone-ai-heavy-jobs-max") }
+    }
+
+    @Test
+    fun `tablet - the heavy jobs switch off shows no job limit, and turns back on`() {
+        extra = ""","heavy_gate_enabled":false"""
+        composeRule.setContent {
+            PpmThemeProvider(theme = BuiltInThemes.auroraDark, mobile = false) { AiSettingsSection(model) }
+        }
+        composeRule.waitUntil(5_000) { shown("ai-heavy-gate") }
+        composeRule.onNodeWithText("Queue heavy jobs (tests, builds)").assertExists()
+        assertTrue(!shown("ai-heavy-jobs-max"))
+        composeRule.onNodeWithTag("ai-heavy-gate", useUnmergedTree = true).performClick()
+        composeRule.waitUntil(5_000) { sent().size == 1 }
+        assertEquals("""{"heavy_gate_enabled":true}""", sent()[0])
+    }
+
+    @Test
     fun `tablet - the switch and the three numbers sit in the AI Provider pane`() {
         extra = ""","resume_recovery":false"""
         composeRule.setContent {

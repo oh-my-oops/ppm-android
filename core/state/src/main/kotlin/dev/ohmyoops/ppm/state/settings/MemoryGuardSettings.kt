@@ -4,7 +4,7 @@ import dev.ohmyoops.ppm.protocol.AiSettings
 import kotlin.math.floor
 
 /**
- * Settings → AI Provider: the memory guard's three numbers (`src/shared/memory-guard.ts`,
+ * Settings → AI Provider: the memory guard's numbers (`src/shared/memory-guard.ts`,
  * `memory-guard-settings.tsx`). Saved as a field loses the focus; an out-of-range number is brought
  * into range, and a field holding no number shows the saved value again rather than looking saved.
  */
@@ -18,6 +18,14 @@ object MemoryGuardSettings {
     const val DEFAULT_IDLE_CLI_RELEASE_MINUTES = 10
     const val MAX_FREE_GB = 512.0
     const val MAX_IDLE_CLI_RELEASE_MINUTES = 7 * 24 * 60
+    const val DEFAULT_HEAVY_MAX_PARALLEL = 1
+    const val MAX_HEAVY_MAX_PARALLEL = 8
+
+    const val HEAVY_GATE_LABEL = "Queue heavy jobs (tests, builds)"
+    const val HEAVY_GATE_DESCRIPTION =
+        "On: test runs, type checks, builds and e2e runs of all chats wait for each other, and so does a commit whose git " +
+            "hooks run one. Off: a job never waits for another one, but it is still held while free memory is under the " +
+            "number above (0 there holds nothing)."
 
     /** One field: what it is stored as, what it says, and how it rounds. */
     data class Field(
@@ -41,13 +49,24 @@ object MemoryGuardSettings {
         "Under this, test runs, type checks, builds and e2e runs a chat starts are refused with a note to wait for memory, chats quiet for 2 minutes are released, and PPM waits for memory before restarting itself.",
         MAX_FREE_GB, 0.5, "ai-memory-block",
     )
+    val heavyParallel = Field(
+        "heavy_max_parallel",
+        "Heavy jobs at once (0 = no limit, 1 = one at a time)",
+        "How many may run side by side on this machine, each only when it fits above the number of free GB set above. Heavy jobs started outside PPM count too. A job waits up to 5 minutes for its turn.",
+        MAX_HEAVY_MAX_PARALLEL.toDouble(), 1.0, "ai-heavy-jobs-max",
+    )
     val idleRelease = Field(
         "idle_cli_release_minutes",
         "Release a quiet chat's subprocess after (minutes, 0 = never)",
         "Even with its tab open. The subprocess and its MCP servers take about 1.2 GB; the chat's next message starts a new one, which takes a few seconds.",
         MAX_IDLE_CLI_RELEASE_MINUTES.toDouble(), 1.0, "ai-idle-cli-release",
     )
-    val fields: List<Field> = listOf(warn, block, idleRelease)
+    /** The fields above the heavy-jobs switch, then those below it; the job limit shows only while the switch is on. */
+    val beforeGate: List<Field> = listOf(warn, block)
+    fun afterGate(settings: AiSettings): List<Field> = listOfNotNull(heavyParallel.takeIf { gateOn(settings) }, idleRelease)
+
+    /** `heavy_gate_enabled !== false`: on until switched off. */
+    fun gateOn(settings: AiSettings): Boolean = settings.heavyGateEnabled != false
 
     /** `isValidFreeGB`: 0 (off) to 512 GB, halves allowed. */
     fun isValidFreeGb(v: Double?): Boolean = v != null && v.isFinite() && v in 0.0..MAX_FREE_GB && Math.round(v * 2) * 1.0 == v * 2
@@ -56,6 +75,10 @@ object MemoryGuardSettings {
     fun current(settings: AiSettings, field: Field): Double = when (field.key) {
         warn.key -> settings.memoryWarnFreeGb?.takeIf(::isValidFreeGb) ?: DEFAULT_WARN_FREE_GB
         block.key -> settings.memoryBlockFreeGb?.takeIf(::isValidFreeGb) ?: DEFAULT_BLOCK_FREE_GB
+        heavyParallel.key -> (
+            listOfNotNull(settings.heavyMaxParallel, settings.heavyJobsMax).firstOrNull { it in 0..MAX_HEAVY_MAX_PARALLEL }
+                ?: DEFAULT_HEAVY_MAX_PARALLEL
+            ).toDouble()
         else -> (settings.idleCliReleaseMinutes?.takeIf { it in 0..MAX_IDLE_CLI_RELEASE_MINUTES } ?: DEFAULT_IDLE_CLI_RELEASE_MINUTES).toDouble()
     }
 
@@ -73,13 +96,14 @@ object MemoryGuardSettings {
     /** `String(n)`: 15, 7.5. */
     fun format(n: Double): String = if (n == floor(n)) n.toLong().toString() else n.toString()
 
-    /** The number as the server stores it: whole minutes, GB as given. */
-    fun wire(field: Field, n: Double): Number = if (field.key == idleRelease.key) n.toInt() else n
+    /** The number as the server stores it: whole minutes and jobs, GB as given. */
+    fun wire(field: Field, n: Double): Number = if (field.key == idleRelease.key || field.key == heavyParallel.key) n.toInt() else n
 
     /** The settings with [field] set to [n], as a save shows it before the server answers. */
     fun applied(settings: AiSettings, field: Field, n: Double): AiSettings = when (field.key) {
         warn.key -> settings.copy(memoryWarnFreeGb = n)
         block.key -> settings.copy(memoryBlockFreeGb = n)
+        heavyParallel.key -> settings.copy(heavyMaxParallel = n.toInt())
         else -> settings.copy(idleCliReleaseMinutes = n.toInt())
     }
 }

@@ -14,6 +14,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -43,38 +44,56 @@ import kotlinx.serialization.json.JsonObject
 
 /**
  * The phone's AI Provider cards after the leftover-process one: "Recover lost Claude chats" and the
- * memory guard's three numbers, as the web's AI Provider pane lists them after that field.
+ * memory guard's settings, as the web's AI Provider pane lists them after that field.
  */
 @Composable
 internal fun PhoneRecoveryAndMemoryCards(settings: AiSettings, save: (JsonObject, (AiSettings) -> AiSettings) -> Unit) {
+    val recovers = settings.recoversLostChats()
+    PhoneSwitchCard(ResumeRecoveryCopy.LABEL, ResumeRecoveryCopy.DESCRIPTION, recovers, "phone-ai-resume-recovery") { next ->
+        save(AiSettingsPatch.resumeRecovery(next)) { it.copy(resumeRecovery = next) }
+    }
+    MemoryGuardSettings.beforeGate.forEach { PhoneMemoryGuardCard(it, settings, save) }
+    PhoneSwitchCard(
+        MemoryGuardSettings.HEAVY_GATE_LABEL,
+        MemoryGuardSettings.HEAVY_GATE_DESCRIPTION,
+        MemoryGuardSettings.gateOn(settings),
+        "phone-ai-heavy-gate",
+    ) { next -> save(AiSettingsPatch.heavyGate(next)) { it.copy(heavyGateEnabled = next) } }
+    MemoryGuardSettings.afterGate(settings).forEach { key(it.key) { PhoneMemoryGuardCard(it, settings, save) } }
+}
+
+@Composable
+private fun PhoneSwitchCard(label: String, description: String, on: Boolean, tag: String, set: (Boolean) -> Unit) {
     val tokens = LocalPpmTokens.current
     PhoneSectionCard {
-        val on = settings.recoversLostChats()
         Row(
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = 44.dp)
-                .ppmClickable(onClickLabel = ResumeRecoveryCopy.LABEL) {
-                    save(AiSettingsPatch.resumeRecovery(!on)) { it.copy(resumeRecovery = !on) }
-                }
+                .ppmClickable(onClickLabel = label) { set(!on) }
                 .padding(horizontal = 14.dp, vertical = 12.dp)
-                .testTag("phone-ai-resume-recovery"),
+                .testTag(tag),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                BasicText(ResumeRecoveryCopy.LABEL, style = ppmText(14f, FontWeight.Medium).copy(color = tokens.text.color))
-                BasicText(ResumeRecoveryCopy.DESCRIPTION, style = ppmText(12f, lineHeight = 16f).copy(color = tokens.text2.color))
+                BasicText(label, style = ppmText(14f, FontWeight.Medium).copy(color = tokens.text.color))
+                BasicText(description, style = ppmText(12f, lineHeight = 16f).copy(color = tokens.text2.color))
             }
-            PpmSwitch(on, { next -> save(AiSettingsPatch.resumeRecovery(next)) { it.copy(resumeRecovery = next) } })
+            PpmSwitch(on, set)
         }
     }
-    MemoryGuardSettings.fields.forEach { field ->
-        val current = MemoryGuardSettings.current(settings, field)
-        PhoneSectionCard {
-            PhoneMemoryGuardField(field, current) { n ->
-                save(AiSettingsPatch.memoryGuard(field.key, MemoryGuardSettings.wire(field, n))) { MemoryGuardSettings.applied(it, field, n) }
-            }
+}
+
+@Composable
+private fun PhoneMemoryGuardCard(
+    field: MemoryGuardSettings.Field,
+    settings: AiSettings,
+    save: (JsonObject, (AiSettings) -> AiSettings) -> Unit,
+) {
+    PhoneSectionCard {
+        PhoneMemoryGuardField(field, MemoryGuardSettings.current(settings, field)) { n ->
+            save(AiSettingsPatch.memoryGuard(field.key, MemoryGuardSettings.wire(field, n))) { MemoryGuardSettings.applied(it, field, n) }
         }
     }
 }
