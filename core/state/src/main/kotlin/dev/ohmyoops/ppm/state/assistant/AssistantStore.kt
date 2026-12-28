@@ -28,6 +28,7 @@ import dev.ohmyoops.ppm.client.replyToAssistantCard
 import dev.ohmyoops.ppm.client.restoreAssistantCard
 import dev.ohmyoops.ppm.client.setAssistantMainSession
 import dev.ohmyoops.ppm.client.setTelegramQuiet
+import dev.ohmyoops.ppm.client.unsnoozeAssistantCard
 import dev.ohmyoops.ppm.protocol.ASSISTANT_PERMISSION_MODE_EVENT
 import dev.ohmyoops.ppm.protocol.AssistantCard
 import dev.ohmyoops.ppm.protocol.assistantPermissionMode
@@ -391,6 +392,9 @@ class AssistantStore(
         act { api.assistantReplyRequest(cardId, replyId, action) }
 
     suspend fun decideRules(card: AssistantCard, approve: Boolean): String? = decideHeldRules(api, card, approve)
+
+    /** "Show now" on a snoozed request; the error sentence when it could not be brought back. */
+    suspend fun unsnooze(cardId: String): String? = act { api.unsnoozeAssistantCard(cardId) }
 
     private suspend fun act(call: suspend () -> AssistantCard?): String? = try {
         call()?.let(::take)

@@ -33,6 +33,11 @@ class ScriptedAssistantServer(routes: Map<String, String> = emptyMap()) {
         for ((k, v) in routes) this.routes[k] = { v }
     }
 
+    /** Takes a route away, so the server refuses that request. */
+    fun forget(line: String) {
+        routes.remove(line)
+    }
+
     fun route(line: String, answer: String) {
         routes[line] = { answer }
     }

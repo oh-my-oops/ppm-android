@@ -273,10 +273,10 @@ private fun DetailContext(model: AppModel, pick: WaitingPick, card: AssistantCar
 
 /** Nothing is open: the request is still loading, or there is none to show. */
 @Composable
-internal fun WaitingEmpty(pick: WaitingPick, loaded: Boolean, empty: Boolean) {
+internal fun WaitingEmpty(pick: WaitingPick, loaded: Boolean, empty: Boolean, footer: (@Composable () -> Unit)? = null) {
     val tokens = LocalPpmTokens.current
     Column(
-        Modifier.fillMaxSize().padding(24.dp).testTag("waiting-empty"),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp).testTag("waiting-empty"),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
     ) {
@@ -296,5 +296,6 @@ internal fun WaitingEmpty(pick: WaitingPick, loaded: Boolean, empty: Boolean) {
             )
         }
         if (pick.project != null || pick.kind != null) CardButton("Show everything", { pick.narrow(null, null) })
+        footer?.invoke()
     }
 }

@@ -248,7 +248,7 @@ fun waitingLayout(widthDp: Float?): WaitingLayout = when {
 
 // Answered, and the manager still owes a result.
 
-private fun owedReplies(card: AssistantCard) = card.replyRequests.filter { it.state == "pending" || it.state == "blocked" }
+fun owedReplies(card: AssistantCard) = card.replyRequests.filter { it.state == "pending" || it.state == "blocked" }
 
 fun isAwaitingCard(card: AssistantCard): Boolean = card.status != "open" && card.answer?.withdrawn == null && owedReplies(card).isNotEmpty()
 

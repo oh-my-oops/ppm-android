@@ -177,7 +177,14 @@ fun WaitingScreen(model: AppModel, tab: WorkspaceTab) {
         val reading = current != null && (pick.showCard || !narrow)
         LaunchedEffect(current?.id, reading) { if (reading) prefs.markSeen(current.id) }
         val unread = rows.filter { isUnreadCard(it, prefs.seen) }.mapTo(HashSet()) { it.id }
-        val listShown = !empty && !(narrow && showCard) && (layout != WaitingLayout.MEDIUM || railOpen)
+        // Only a phone swaps the list away: wider, the web keeps it (and the side lists) even when empty.
+        val listShown = !(narrow && (showCard || empty)) && (layout != WaitingLayout.MEDIUM || railOpen)
+        val side: @Composable () -> Unit = {
+            WaitingSideSections(model, store, view, current?.id.takeUnless { narrow }, now) {
+                railOpen = false
+                pick.link(it)
+            }
+        }
         val mainShown = !narrow || showCard || empty
         BackHandler(enabled = narrow && showCard) {
             pick.showCard = false
@@ -190,7 +197,7 @@ fun WaitingScreen(model: AppModel, tab: WorkspaceTab) {
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(tokens.border.color))
             Row(Modifier.fillMaxWidth().weight(1f)) {
-                if (layout == WaitingLayout.MEDIUM && !empty) {
+                if (layout == WaitingLayout.MEDIUM) {
                     WaitingRail(rows, current?.id, unread, onOpenList = { railOpen = !railOpen }, onSelect = {
                         railOpen = false
                         pick.select(it)
@@ -218,6 +225,7 @@ fun WaitingScreen(model: AppModel, tab: WorkspaceTab) {
                             pick.select(it)
                         },
                         modifier = width.fillMaxHeight(),
+                        footer = side,
                     )
                     if (!narrow) Box(Modifier.width(1.dp).fillMaxHeight().background(tokens.border.color))
                 }
@@ -226,7 +234,7 @@ fun WaitingScreen(model: AppModel, tab: WorkspaceTab) {
                         if (current != null) {
                             WaitingDetail(model, store, view, pick, current, index, rows, narrow, now)
                         } else {
-                            WaitingEmpty(pick, loaded = view.open != null, empty = empty)
+                            WaitingEmpty(pick, loaded = view.open != null, empty = empty, footer = side.takeIf { empty && narrow })
                         }
                     }
                 }

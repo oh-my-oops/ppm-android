@@ -1,5 +1,7 @@
 package dev.ohmyoops.ppm.app.ui.assistant
 
+import android.app.Application
+import dev.ohmyoops.ppm.app.AppModel
 import org.junit.Assert.assertTrue
 import dev.ohmyoops.ppm.state.assistant.WaitingSort
 import dev.ohmyoops.ppm.app.PrefsStore
@@ -107,10 +109,12 @@ class WaitingScreenUiTest {
         "a1", "approval", payload = """{"requestId":"q1","deciding":{"kind":"bash","title":"Bash","facts":[],"text":"git status","complete":true}}""",
     )
 
+    private lateinit var model: AppModel
+
     private fun show(width: Int, mobile: Boolean, vararg open: String, metadata: Map<String, String> = emptyMap()) {
         for ((k, v) in ScriptedAssistantServer.base(open.toList())) server.route(k, v)
         server.route("POST /api/assistant/cards/") { """{"card":null}""" }
-        val (model, _) = server.model()
+        model = server.model().first
         val tab = WorkspaceTab("waiting", "waiting", "Waiting on you", metadata = JsonObject(metadata.mapValues { JsonPrimitive(it.value) }))
         composeRule.setContent {
             PpmThemeProvider(theme = BuiltInThemes.auroraDark, mobile = mobile) {
@@ -270,5 +274,74 @@ class WaitingScreenUiTest {
         press("assistant-reply-close-q")
         waitFor { has("Closed") }
         assertEquals(0, count("assistant-reply-close-q"))
+    }
+
+    private fun owedCard(state: String = "blocked") = ScriptedAssistantServer.card(
+        "w1", "needs_decision", status = "answered", project = "api",
+        extra = ""","replyRequests":[{"id":"q","cardId":"w1","state":"$state","reply":"Check the host","createdAt":1000,"updatedAt":2000}]""",
+    )
+    private val sleepingCard = ScriptedAssistantServer.card("s1", "done", project = "web", extra = ""","snoozedUntil":4102444800000""")
+
+    private fun sideLists(awaiting: String?, snoozed: String?) {
+        server.route("GET /api/assistant/cards/open?awaiting=1") { """{"cards":[""" + awaiting.orEmpty() + "]}" }
+        server.route("GET /api/assistant/cards/open?snoozed=1") { """{"cards":[""" + snoozed.orEmpty() + """],"zone":"Europe/London"}""" }
+        server.route("GET /api/assistant/cards/w1") { """{"card":""" + owedCard() + "}" }
+        server.route("GET /api/assistant/cards/s1") { """{"card":$sleepingCard}""" }
+    }
+
+    @Test
+    fun answeredAndSnoozedSectionsStartClosedAndRememberBeingOpened() {
+        sideLists(owedCard(), sleepingCard)
+        show(1100, mobile = false, reportCard)
+        waitFor { count("waiting-awaiting-toggle") == 1 && count("waiting-snoozed-toggle") == 1 }
+        assertEquals(0, count("waiting-awaiting-w1"))
+        assertEquals(0, count("waiting-snoozed-s1"))
+        tap("waiting-awaiting-toggle")
+        tap("waiting-snoozed-toggle")
+        assertEquals(1, count("waiting-awaiting-w1"))
+        assertEquals(true, has("\u201CCheck the host\u201D"))
+        assertEquals(true, has("Blocked", substring = true))
+        assertEquals(1, count("waiting-snoozed-s1"))
+        assertEquals(true, has("back ", substring = true))
+        val prefs = WaitingDevicePrefs(PrefsStore(ApplicationProvider.getApplicationContext<Application>()))
+        assertEquals(true, prefs.awaitingOpen)
+        assertEquals(true, prefs.snoozedOpen)
+    }
+
+    @Test
+    fun sideSectionsAreHiddenWhenThereIsNothingInThem() {
+        sideLists(null, null)
+        show(1100, mobile = false, reportCard)
+        assertEquals(0, count("waiting-awaiting-toggle"))
+        assertEquals(0, count("waiting-snoozed-toggle"))
+    }
+
+    @Test
+    fun sideSectionsShowUnderTheEmptyStateOnAPhone() {
+        sideLists(owedCard(), sleepingCard)
+        show(400, mobile = true)
+        waitFor { count("waiting-awaiting-toggle") == 1 && count("waiting-snoozed-toggle") == 1 }
+    }
+
+    @Test
+    fun anAnsweredRowOpensItsRequest() {
+        sideLists(owedCard(), null)
+        show(1100, mobile = false, reportCard)
+        waitFor { count("waiting-awaiting-toggle") == 1 }
+        tap("waiting-awaiting-toggle")
+        tap("waiting-awaiting-w1")
+        waitFor { has("Your request", substring = true) }
+    }
+
+    @Test
+    fun showNowAsksToUnsnoozeAndSaysWhenItCannot() {
+        sideLists(null, sleepingCard)
+        show(1100, mobile = false, reportCard)
+        waitFor { count("waiting-snoozed-toggle") == 1 }
+        tap("waiting-snoozed-toggle")
+        server.forget("POST /api/assistant/cards/")
+        tap("waiting-unsnooze-s1")
+        waitFor { server.asked.any { it.startsWith("POST /api/assistant/cards/s1/unsnooze") } }
+        waitFor { model.toasts.any { it.message.title == "Not found" } }
     }
 }

@@ -22,6 +22,23 @@ class WaitingDevicePrefs(private val store: KeyValueStore) {
     var seen by mutableStateOf(readSeen(store.get(SEEN_KEY)))
         private set
 
+    /** "Answered, waiting for the manager" and "Snoozed", closed until someone opens them. */
+    var awaitingOpen by mutableStateOf(store.get(AWAITING_OPEN_KEY) == "1")
+        private set
+
+    var snoozedOpen by mutableStateOf(store.get(SNOOZED_OPEN_KEY) == "1")
+        private set
+
+    fun toggleAwaiting() {
+        awaitingOpen = !awaitingOpen
+        store.put(AWAITING_OPEN_KEY, if (awaitingOpen) "1" else "0")
+    }
+
+    fun toggleSnoozed() {
+        snoozedOpen = !snoozedOpen
+        store.put(SNOOZED_OPEN_KEY, if (snoozedOpen) "1" else "0")
+    }
+
     fun chooseSort(next: WaitingSort) {
         sort = next
         store.put(SORT_KEY, next.key)
@@ -36,6 +53,8 @@ class WaitingDevicePrefs(private val store: KeyValueStore) {
     private companion object {
         const val SORT_KEY = "ppm-waiting-sort-v1"
         const val SEEN_KEY = "ppm-waiting-seen-v1"
+        const val AWAITING_OPEN_KEY = "ppm-waiting-awaiting-open-v1"
+        const val SNOOZED_OPEN_KEY = "ppm-waiting-snoozed-open-v1"
 
         fun readSeen(raw: String?): List<String> {
             val array = raw?.let { runCatching { Json.parseToJsonElement(it) }.getOrNull() } as? JsonArray

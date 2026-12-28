@@ -117,6 +117,7 @@ internal fun WaitingList(
     unread: Set<String>,
     onSelect: (String) -> Unit,
     modifier: Modifier,
+    footer: @Composable () -> Unit,
 ) {
     val tokens = LocalPpmTokens.current
     Column(modifier.testTag("waiting-list")) {
@@ -156,6 +157,7 @@ internal fun WaitingList(
                     )
                 }
             }
+            item(key = "side") { footer() }
         }
     }
 }
