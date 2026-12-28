@@ -13,6 +13,9 @@ val AssistantCard.hasReplyRequest: Boolean get() = replyRequests.any { it.state 
 
 fun isWaitingCard(card: AssistantCard): Boolean = card.status == "open" && card.kind in SHOWN_WAITING_CARD_KINDS && card.snooze == null
 
+/** A sign-in notice goes away when the server signs in; putting it off would only hide it. */
+fun canSnooze(card: AssistantCard): Boolean = isWaitingCard(card) && !(card.kind == "failed" && card.payload.mcpServer != null)
+
 fun isReportCard(card: AssistantCard): Boolean = card.kind in REPORT_CARD_KINDS
 
 /** A change does not carry the task's priority: the held one stays while the task is the same. */

@@ -1,5 +1,16 @@
 package dev.ohmyoops.ppm.app.ui.assistant
 
+import org.robolectric.shadows.ShadowDialog
+import org.robolectric.Shadows.shadowOf
+import kotlinx.serialization.json.long
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.Json
+import android.os.Looper
+import android.content.DialogInterface
+import android.app.TimePickerDialog
+import android.app.DatePickerDialog
+import android.app.AlertDialog
 import android.app.Application
 import dev.ohmyoops.ppm.app.AppModel
 import org.junit.Assert.assertTrue
@@ -344,4 +355,106 @@ class WaitingScreenUiTest {
         waitFor { server.asked.any { it.startsWith("POST /api/assistant/cards/s1/unsnooze") } }
         waitFor { model.toasts.any { it.message.title == "Not found" } }
     }
+
+    private val hour = 3_600_000L
+
+    private fun snoozeRoutes(expiresAt: String = "null") {
+        sideLists(null, null)
+        server.route("GET /api/assistant/cards/snooze-choices") {
+            """{"choices":[{"id":"1h","at":4102444800000,"label":"In 1 hour","detail":"10:00","afterDeadline":false},
+                |{"id":"before_deadline","at":4102444800000,"label":"Before it expires","detail":"11:00","afterDeadline":false},
+                |{"id":"tomorrow","at":4102531200000,"label":"Tomorrow","detail":"09:00 tomorrow","afterDeadline":true}],
+                |"expiresAt":$expiresAt,"zone":"Europe/London"}""".trimMargin()
+        }
+        server.route("POST /api/assistant/cards/d1/snooze") {
+            """{"card":""" + ScriptedAssistantServer.card("d1", "needs_decision", extra = ""","snoozedUntil":4102444800000""") + "}"
+        }
+    }
+
+    private fun openSnooze(expiresAt: String = "null") {
+        snoozeRoutes(expiresAt)
+        show(1100, mobile = false, decisionCard, reportCard)
+        waitFor { count("waiting-snooze") == 1 }
+        tap("waiting-snooze")
+        waitFor { count("waiting-snooze-1h") == 1 }
+    }
+
+    private fun snoozeBody() = server.bodyOf("POST /api/assistant/cards/d1/snooze")
+
+    @Test
+    fun snoozingSendsTheChoiceWithTheRevisionAndUndoBringsTheCardBack() {
+        openSnooze()
+        tap("waiting-snooze-1h")
+        waitFor { model.toasts.any { it.message.title.startsWith("Snoozed until ") } }
+        assertEquals("""{"choice":"1h","rev":3}""", snoozeBody())
+        waitFor { count("waiting-snooze-1h") == 0 }
+        model.toasts.first { it.message.title.startsWith("Snoozed until ") }.message.action!!.run()
+        waitFor { server.asked.any { it.startsWith("POST /api/assistant/cards/d1/unsnooze") } }
+    }
+
+    @Test
+    fun aTimePastTheDeadlineAsksBeforeItIsSent() {
+        openSnooze(expiresAt = "4102448400000")
+        tap("waiting-snooze-tomorrow")
+        assertEquals(1, count("waiting-snooze-confirm"))
+        assertNull(snoozeBody())
+        tap("waiting-snooze-anyway")
+        waitFor { snoozeBody() != null }
+        assertEquals("""{"choice":"tomorrow","rev":3,"confirmPastDeadline":true}""", snoozeBody())
+    }
+
+    @Test
+    fun theConfirmOffersTheTimeBeforeTheDeadline() {
+        openSnooze(expiresAt = "4102448400000")
+        tap("waiting-snooze-tomorrow")
+        tap("waiting-snooze-instead")
+        waitFor { snoozeBody() != null }
+        assertEquals("""{"choice":"before_deadline","rev":3}""", snoozeBody())
+    }
+
+    @Test
+    fun aRefusedSnoozeSaysWhyAndKeepsTheTimesOpen() {
+        openSnooze()
+        server.forget("POST /api/assistant/cards/d1/snooze")
+        server.forget("POST /api/assistant/cards/")
+        tap("waiting-snooze-1h")
+        waitFor { model.toasts.any { it.message.title == "Not found" } }
+        assertEquals(1, count("waiting-snooze-1h"))
+    }
+
+    @Test
+    fun aPickedDayAndTimeAreSentAsAnInstant() {
+        openSnooze()
+        val from = System.currentTimeMillis()
+        composeRule.onNode(hasTestTag("waiting-snooze-pick")).performScrollTo()
+        tap("waiting-snooze-pick")
+        acceptDialog(DatePickerDialog::class.java)
+        acceptDialog(TimePickerDialog::class.java)
+        waitFor { snoozeBody() != null }
+        val body = Json.parseToJsonElement(snoozeBody()!!).jsonObject
+        val until = body.getValue("until").jsonPrimitive.long
+        // The picker starts a day ahead, on the whole hour.
+        assertTrue("$from $until", until - from in 22 * hour..26 * hour)
+        assertEquals(0L, until % (hour / 4))
+        assertNull(body["choice"])
+    }
+
+    private fun acceptDialog(kind: Class<*>) {
+        waitFor { kind.isInstance(ShadowDialog.getLatestDialog()) && ShadowDialog.getLatestDialog().isShowing }
+        composeRule.runOnUiThread {
+            (ShadowDialog.getLatestDialog() as AlertDialog).getButton(DialogInterface.BUTTON_POSITIVE).performClick()
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun aSignInNoticeCannotBeSnoozed() {
+        val signIn = ScriptedAssistantServer.card("f1", "failed", payload = """{"mcpServer":"notion"}""")
+        sideLists(null, null)
+        show(1100, mobile = false, signIn)
+        waitFor { count("waiting-snooze") == 1 }
+        composeRule.onNode(hasTestTag("waiting-snooze")).assertIsNotEnabled()
+    }
 }
+

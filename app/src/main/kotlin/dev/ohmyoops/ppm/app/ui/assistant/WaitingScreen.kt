@@ -46,7 +46,9 @@ import dev.ohmyoops.ppm.state.assistant.waitingSummary
 import dev.ohmyoops.ppm.state.assistant.waitingView
 import dev.ohmyoops.ppm.state.workspace.WorkspaceTab
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /**
  * What the screen is showing: the filters, the open request and the reply being typed.
@@ -156,14 +158,17 @@ fun WaitingScreen(model: AppModel, tab: WorkspaceTab) {
     LaunchedEffect(pick, linkId) {
         if (linkId == null) return@LaunchedEffect
         val api = model.api ?: return@LaunchedEffect
-        try {
-            val card = api.assistantCard(linkId)
-            pick.linked = card
-            if (card == null) pick.linkError = "This card could not be loaded."
+        val card = try {
+            api.assistantCard(linkId)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failed: Exception) {
-            pick.linkError = "This card could not be loaded."
+            null
+        }
+        // On the main thread: an effect can resume on the worker that read, and the write is then never drawn.
+        withContext(Dispatchers.Main) {
+            pick.linked = card
+            if (card == null) pick.linkError = "This card could not be loaded."
         }
     }
 

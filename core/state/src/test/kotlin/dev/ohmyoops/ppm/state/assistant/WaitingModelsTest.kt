@@ -39,6 +39,14 @@ class WaitingModelsTest {
     }
 
     @Test
+    fun `a waiting request can be snoozed, a sign-in notice and a finished one cannot`() {
+        assertTrue(canSnooze(card("a", "needs_decision")))
+        assertTrue(canSnooze(card("b", "failed")))
+        assertFalse(canSnooze(card("c", "failed").copy(payload = CardPayload(mcpServer = "notion"))))
+        assertFalse(canSnooze(card("d", status = "answered")))
+    }
+
+    @Test
     fun `a live report stays in the held list and a snoozed card leaves it`() {
         val held = listOf(card("a", at = 1))
         assertEquals(listOf("a", "r"), ids(applyOpenCard(held, card("r", "done", at = 2))))

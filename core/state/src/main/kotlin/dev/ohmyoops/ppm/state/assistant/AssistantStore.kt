@@ -28,9 +28,12 @@ import dev.ohmyoops.ppm.client.replyToAssistantCard
 import dev.ohmyoops.ppm.client.restoreAssistantCard
 import dev.ohmyoops.ppm.client.setAssistantMainSession
 import dev.ohmyoops.ppm.client.setTelegramQuiet
+import dev.ohmyoops.ppm.client.assistantSnoozeChoices
+import dev.ohmyoops.ppm.client.snoozeAssistantCard
 import dev.ohmyoops.ppm.client.unsnoozeAssistantCard
 import dev.ohmyoops.ppm.protocol.ASSISTANT_PERMISSION_MODE_EVENT
 import dev.ohmyoops.ppm.protocol.AssistantCard
+import dev.ohmyoops.ppm.protocol.CardSnoozeOffer
 import dev.ohmyoops.ppm.protocol.assistantPermissionMode
 import dev.ohmyoops.ppm.protocol.AssistantTelegram
 import dev.ohmyoops.ppm.protocol.AssistantWaiting
@@ -395,6 +398,13 @@ class AssistantStore(
 
     /** "Show now" on a snoozed request; the error sentence when it could not be brought back. */
     suspend fun unsnooze(cardId: String): String? = act { api.unsnoozeAssistantCard(cardId) }
+
+    /** The times a request can be put off to, as the server works them out. */
+    suspend fun snoozeOffer(cardId: String): CardSnoozeOffer = api.assistantSnoozeChoices(cardId)
+
+    /** Puts a request off; the error sentence when the server would not. */
+    suspend fun snooze(cardId: String, choice: String?, until: Long?, rev: Long?, confirmPastDeadline: Boolean): String? =
+        act { api.snoozeAssistantCard(cardId, choice, until, rev, confirmPastDeadline) }
 
     private suspend fun act(call: suspend () -> AssistantCard?): String? = try {
         call()?.let(::take)

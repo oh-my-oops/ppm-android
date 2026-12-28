@@ -44,6 +44,7 @@ import dev.ohmyoops.ppm.protocol.AssistantCard
 import dev.ohmyoops.ppm.protocol.DISMISSABLE_CARD_KINDS
 import dev.ohmyoops.ppm.state.assistant.AssistantStore
 import dev.ohmyoops.ppm.state.assistant.AssistantView
+import dev.ohmyoops.ppm.state.assistant.canSnooze
 import dev.ohmyoops.ppm.state.assistant.cardTime
 import dev.ohmyoops.ppm.state.assistant.escapeHiddenCharacters
 import dev.ohmyoops.ppm.state.assistant.handedToLabel
@@ -54,6 +55,8 @@ import dev.ohmyoops.ppm.state.assistant.typedOnCard
 import dev.ohmyoops.ppm.state.assistant.userSaidSummary
 import dev.ohmyoops.ppm.state.assistant.waitedLabel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** The open request: a bar of the screen's own actions over the card. */
 @Composable
@@ -71,7 +74,7 @@ internal fun WaitingDetail(
     val tokens = LocalPpmTokens.current
     Column(Modifier.fillMaxSize().testTag("waiting-detail")) {
         key(current.id) {
-            DetailBar(model, store, pick, current, index, rows, narrow)
+            DetailBar(model, store, pick, current, index, rows, narrow, now)
             Box(Modifier.fillMaxWidth().height(1.dp).background(tokens.border.color))
             if (pick.linkId != null && current.status != "open") {
                 BasicText(
@@ -118,8 +121,10 @@ private fun DetailBar(
     index: Int,
     rows: List<AssistantCard>,
     narrow: Boolean,
+    now: Long,
 ) {
     val tokens = LocalPpmTokens.current
+    var snoozing by remember { mutableStateOf(false) }
     val action = rememberCardAction()
     val dismissable = current.status != "open" || current.kind in DISMISSABLE_CARD_KINDS
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -138,10 +143,14 @@ private fun DetailBar(
         BarButton(ProductIcon.ExternalLink, "Open chat", "waiting-open-chat", enabled = current.sessionId != null, text = !narrow) {
             model.openCardChat(current)
         }
+        BarButton(ProductIcon.Clock, "Snooze", "waiting-snooze", enabled = canSnooze(current) && !action.busy, text = !narrow) {
+            snoozing = true
+        }
         BarButton(ProductIcon.X, "Dismiss", "waiting-dismiss", enabled = dismissable && !action.busy, text = !narrow) {
             action.run { store.dismiss(current) }
         }
     }
+    if (snoozing) WaitingSnoozeMenu(model, store, current, now) { snoozing = false }
     val note = action.error ?: "This request is answered, not dismissed".takeUnless { dismissable }
     if (note != null) {
         BasicText(
@@ -231,13 +240,17 @@ private fun DetailContext(model: AppModel, pick: WaitingPick, card: AssistantCar
             LaunchedEffect(open, attempt) {
                 if (!open || previous != null) return@LaunchedEffect
                 failed = false
-                try {
-                    previous = model.api?.assistantCard(link.cardId)
-                    failed = previous == null
+                val answer = try {
+                    model.api?.assistantCard(link.cardId)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
-                    failed = true
+                    null
+                }
+                // On the main thread: an effect can resume on the worker that read, and the write is then never drawn.
+                withContext(Dispatchers.Main) {
+                    previous = answer
+                    failed = answer == null
                 }
             }
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
