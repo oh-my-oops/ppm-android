@@ -79,7 +79,7 @@ private fun KindTile(look: CardLook) {
 
 /** The narrow column of a medium width: one tile a request, and the button that shows the list. */
 @Composable
-internal fun WaitingRail(rows: List<AssistantCard>, currentId: String?, onOpenList: () -> Unit, onSelect: (String) -> Unit) {
+internal fun WaitingRail(rows: List<AssistantCard>, currentId: String?, unread: Set<String>, onOpenList: () -> Unit, onSelect: (String) -> Unit) {
     val tokens = LocalPpmTokens.current
     Column(Modifier.width(56.dp).fillMaxHeight().testTag("waiting-rail"), horizontalAlignment = Alignment.CenterHorizontally) {
         HeadIconButton(ProductIcon.List, "Show the list", onOpenList, tag = "waiting-rail-list")
@@ -94,7 +94,10 @@ internal fun WaitingRail(rows: List<AssistantCard>, currentId: String?, onOpenLi
                         .ppmClickable { onSelect(card.id) }
                         .semantics { contentDescription = card.title }
                         .padding(6.dp),
-                ) { KindTile(look) }
+                ) {
+                    KindTile(look)
+                    if (card.id in unread) UnreadDot(card.id, Modifier.align(Alignment.TopEnd))
+                }
             }
         }
     }
@@ -109,13 +112,22 @@ internal fun WaitingList(
     currentId: String?,
     loaded: Boolean,
     now: Long,
+    sort: WaitingSort,
+    onSort: (WaitingSort) -> Unit,
+    unread: Set<String>,
     onSelect: (String) -> Unit,
     modifier: Modifier,
 ) {
     val tokens = LocalPpmTokens.current
     Column(modifier.testTag("waiting-list")) {
         WaitingFilters(pick, waiting)
-        val sections = waitingSections(rows, WaitingSort.PRIORITY, now)
+        // One chip that steps through the orders: the web's select, without a popup on a narrow list.
+        Chip(
+            "Sort: ${sort.label}",
+            onClick = { onSort(WaitingSort.entries[(sort.ordinal + 1) % WaitingSort.entries.size]) },
+            modifier = Modifier.align(Alignment.End).padding(end = 10.dp).testTag("waiting-sort"),
+        )
+        val sections = waitingSections(rows, sort, now)
         LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
             for (group in sections) {
                 val id = group.id
@@ -128,7 +140,7 @@ internal fun WaitingList(
                         )
                     }
                 }
-                items(group.rows, key = { it.id }) { card -> WaitingRow(card, card.id == currentId, now, onSelect) }
+                items(group.rows, key = { it.id }) { card -> WaitingRow(card, card.id == currentId, card.id in unread, now, onSelect) }
             }
             if (rows.isEmpty()) {
                 item(key = "none") {
@@ -183,7 +195,7 @@ private fun WaitingFilters(pick: WaitingPick, waiting: List<AssistantCard>) {
 }
 
 @Composable
-private fun WaitingRow(card: AssistantCard, selected: Boolean, now: Long, onSelect: (String) -> Unit) {
+private fun WaitingRow(card: AssistantCard, selected: Boolean, unread: Boolean, now: Long, onSelect: (String) -> Unit) {
     val tokens = LocalPpmTokens.current
     val look = waitingLook(card)
     val time = rowTime(card, now)
@@ -201,7 +213,7 @@ private fun WaitingRow(card: AssistantCard, selected: Boolean, now: Long, onSele
             Column(Modifier.weight(1f)) {
                 BasicText(
                     card.title,
-                    style = ppmText(13f, if (selected) FontWeight.SemiBold else FontWeight.Normal).copy(color = tokens.text.color),
+                    style = ppmText(13f, if (selected || unread) FontWeight.SemiBold else FontWeight.Normal).copy(color = tokens.text.color),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -212,10 +224,24 @@ private fun WaitingRow(card: AssistantCard, selected: Boolean, now: Long, onSele
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            BasicText(
-                time.text,
-                style = ppmText(11f, if (time.due) FontWeight.SemiBold else FontWeight.Normal).copy(color = (if (time.due) tokens.error else tokens.text3).color),
-            )
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                BasicText(
+                    time.text,
+                    style = ppmText(11f, if (time.due) FontWeight.SemiBold else FontWeight.Normal).copy(color = (if (time.due) tokens.error else tokens.text3).color),
+                )
+                if (unread) UnreadDot(card.id)
+            }
         }
     }
+}
+
+@Composable
+private fun UnreadDot(id: String, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .size(7.dp)
+            .background(LocalPpmTokens.current.accent.color, CircleShape)
+            .testTag("waiting-unread-$id")
+            .semantics { contentDescription = "Unread" },
+    )
 }

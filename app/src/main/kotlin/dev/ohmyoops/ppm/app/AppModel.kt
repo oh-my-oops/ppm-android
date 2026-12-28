@@ -1493,6 +1493,8 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
     /** The chat view mode and the history list's status filter, kept on this device. */
     val chatPrefs = ChatDevicePrefs(prefs)
 
+    val waitingPrefs = WaitingDevicePrefs(prefs)
+
     /** The chat tabs closed on this device, for Reopen Closed Chat (Alt+Shift+T). */
     val closedChats = dev.ohmyoops.ppm.state.ClosedChats()
 

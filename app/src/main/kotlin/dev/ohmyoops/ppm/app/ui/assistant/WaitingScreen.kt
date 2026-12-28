@@ -33,10 +33,11 @@ import dev.ohmyoops.ppm.design.LocalPpmTokens
 import dev.ohmyoops.ppm.design.ppmText
 import dev.ohmyoops.ppm.protocol.AssistantCard
 import dev.ohmyoops.ppm.protocol.string
+import dev.ohmyoops.ppm.state.assistant.isUnreadCard
 import dev.ohmyoops.ppm.state.assistant.isWaitingCard
 import dev.ohmyoops.ppm.state.assistant.WaitingKind
 import dev.ohmyoops.ppm.state.assistant.WaitingLayout
-import dev.ohmyoops.ppm.state.assistant.WaitingSort
+import dev.ohmyoops.ppm.state.assistant.isUnreadCard
 import dev.ohmyoops.ppm.state.assistant.isWaitingCard
 import dev.ohmyoops.ppm.state.assistant.resolveSelection
 import dev.ohmyoops.ppm.state.assistant.sortedWaitingRows
@@ -134,9 +135,10 @@ fun WaitingScreen(model: AppModel, tab: WorkspaceTab) {
         )
     }
 
+    val prefs = model.waitingPrefs
     val open = view.open.orEmpty()
     val waiting = open.filter(::isWaitingCard)
-    val rows = sortedWaitingRows(waitingView(open, pick.project, pick.kind), WaitingSort.PRIORITY, now)
+    val rows = sortedWaitingRows(waitingView(open, pick.project, pick.kind), prefs.sort, now)
     val rowIds = rows.map { it.id }
     val linkId = pick.linkId
     val shownId = if (linkId != null) pick.selected else resolveSelection(pick.selected, rowIds, pick.walked)
@@ -172,6 +174,9 @@ fun WaitingScreen(model: AppModel, tab: WorkspaceTab) {
         var railOpen by remember(layout) { mutableStateOf(false) }
         val empty = view.open != null && waiting.isEmpty()
         val showCard = pick.showCard && current != null
+        val reading = current != null && (pick.showCard || !narrow)
+        LaunchedEffect(current?.id, reading) { if (reading) prefs.markSeen(current.id) }
+        val unread = rows.filter { isUnreadCard(it, prefs.seen) }.mapTo(HashSet()) { it.id }
         val listShown = !empty && !(narrow && showCard) && (layout != WaitingLayout.MEDIUM || railOpen)
         val mainShown = !narrow || showCard || empty
         BackHandler(enabled = narrow && showCard) {
@@ -186,7 +191,7 @@ fun WaitingScreen(model: AppModel, tab: WorkspaceTab) {
             Box(Modifier.fillMaxWidth().height(1.dp).background(tokens.border.color))
             Row(Modifier.fillMaxWidth().weight(1f)) {
                 if (layout == WaitingLayout.MEDIUM && !empty) {
-                    WaitingRail(rows, current?.id, onOpenList = { railOpen = !railOpen }, onSelect = {
+                    WaitingRail(rows, current?.id, unread, onOpenList = { railOpen = !railOpen }, onSelect = {
                         railOpen = false
                         pick.select(it)
                     })
@@ -205,6 +210,9 @@ fun WaitingScreen(model: AppModel, tab: WorkspaceTab) {
                         currentId = current?.id.takeUnless { narrow },
                         loaded = view.open != null,
                         now = now,
+                        sort = prefs.sort,
+                        onSort = prefs::chooseSort,
+                        unread = unread,
                         onSelect = {
                             railOpen = false
                             pick.select(it)

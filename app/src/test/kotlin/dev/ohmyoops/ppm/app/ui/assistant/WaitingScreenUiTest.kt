@@ -1,5 +1,11 @@
 package dev.ohmyoops.ppm.app.ui.assistant
 
+import org.junit.Assert.assertTrue
+import dev.ohmyoops.ppm.state.assistant.WaitingSort
+import dev.ohmyoops.ppm.app.PrefsStore
+import dev.ohmyoops.ppm.app.WaitingDevicePrefs
+import androidx.test.core.app.ApplicationProvider
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
@@ -47,6 +53,36 @@ class WaitingScreenUiTest {
 
     @After
     fun stop() = server.stop()
+
+    @Test
+    fun `an open request keeps its dot until it is opened, on a phone too`() {
+        show(400, true, ScriptedAssistantServer.card("a", "needs_decision"), ScriptedAssistantServer.card("b", "needs_decision"))
+        assertEquals(1, count("waiting-unread-a"))
+        assertEquals(1, count("waiting-unread-b"))
+    }
+
+    @Test
+    fun `opening a request takes its dot away, and the chosen sort orders the list and is kept`() {
+        val newer = ScriptedAssistantServer.card("b", "needs_decision").replace("\"createdAt\":1000", "\"createdAt\":2000")
+        show(1000, false, ScriptedAssistantServer.card("a", "needs_decision"), newer)
+        fun top(id: String) = composeRule.onNodeWithTag("waiting-row-$id").fetchSemanticsNode().positionInRoot.y
+        tap("waiting-row-a")
+        tap("waiting-row-b")
+        assertEquals(0, count("waiting-unread-a"))
+        assertEquals(0, count("waiting-unread-b"))
+
+        assertTrue(has("Sort: Priority"))
+        tap("waiting-sort")
+        assertTrue(has("Sort: Newest first"))
+        assertTrue(top("b") < top("a"))
+        tap("waiting-sort")
+        assertTrue(has("Sort: Oldest first"))
+        assertTrue(top("a") < top("b"))
+
+        val kept = WaitingDevicePrefs(PrefsStore(ApplicationProvider.getApplicationContext()))
+        assertEquals(WaitingSort.OLDEST, kept.sort)
+        assertEquals(setOf("a", "b"), kept.seen.toSet())
+    }
 
     private fun count(tag: String) = composeRule.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().size
 
