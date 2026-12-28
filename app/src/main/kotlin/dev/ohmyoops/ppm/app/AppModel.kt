@@ -4465,6 +4465,8 @@ class AppModel(context: Context, val debug: DebugLaunch? = null, private val win
         val proj = projectName ?: selectedProject ?: return
         val tabId = "design:$slug"
         withWorkspace { store ->
+            // The redesigned phone shell stays on its own tab until it is asked to move.
+            if (!wide) requestPhoneVisit(tabId)
             val state = store.state.value
             // Check if already in a floating window panel
             for ((panelId, panel) in state.panels) {

@@ -49,6 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import dev.ohmyoops.ppm.app.ErrorToastMessage
 import dev.ohmyoops.ppm.app.AppModel
 import dev.ohmyoops.ppm.app.assistant
 import dev.ohmyoops.ppm.app.orgRules
@@ -143,8 +144,12 @@ fun rememberCardAction(): CardAction {
 
 /** The chat a card came from: its manager chat, or the other chat of the project it names (`openCardManagerChat`). */
 fun AppModel.openCardChat(card: AssistantCard) {
-    val project = card.projectName ?: return
-    val session = card.sessionId ?: return
+    val project = card.projectName
+    val session = card.sessionId
+    if (project == null || session == null) {
+        toast(ErrorToastMessage("This card does not name a chat to open."))
+        return
+    }
     // A Design chat's card opens its design, on that chat: the card is answered beside the canvas.
     card.payload.designSlug?.let { slug ->
         openDesignTab(slug, slug, projectName = project, sessionId = session, providerId = card.payload.chatProvider)

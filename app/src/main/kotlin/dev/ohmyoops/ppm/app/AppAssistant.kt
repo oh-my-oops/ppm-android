@@ -47,6 +47,7 @@ import dev.ohmyoops.ppm.state.workspace.isWindowPanelId
 import dev.ohmyoops.ppm.state.workspace.tabSessionId
 import dev.ohmyoops.ppm.state.workspace.windowIdFromPanelId
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -64,6 +65,11 @@ import java.util.WeakHashMap
 /** A manager chat refused because the tablet has [MAX_WINDOWS] windows up. */
 internal const val MANAGER_NO_WINDOW = "Too many windows are open. Close one to open the manager chat."
 
+private const val CHAT_NOT_OPENED = "The chat could not be opened."
+
+/** How long a card's chat may stay unshown before the phone says why. */
+private const val SLOW_OPEN_MILLIS = 10_000L
+
 @Stable
 class AppAssistant internal constructor(private val model: AppModel) {
     /** Cards, waiting counts, manager chats and the main session; null until a server is open. */
@@ -80,6 +86,8 @@ class AppAssistant internal constructor(private val model: AppModel) {
 
     /** The Assistant's own default provider (`default_provider`), once read. */
     private var assistantDefault: String? = null
+    private var openingNotice: ErrorToastMessage? = null
+    private var openingAsked = 0
 
     /** The Assistant's sessions, read once a session is named without its provider. */
     private var sessions: List<SessionInfo>? = null
@@ -577,8 +585,17 @@ class AppAssistant internal constructor(private val model: AppModel) {
 
     private fun openOnPhone(projectName: String, sessionId: String, title: String, provider: String, returnTitle: String?, done: (String?) -> Unit) {
         val from = model.selectedProject
+        // The project's tabs may take a while to come from the server: say so, and never wait in silence.
+        dismissOpeningNotice()
+        var shown = false
+        // Only the latest tap speaks: an earlier one must not take back or replace its notice.
+        val asked = ++openingAsked
         model.scope.launch {
             model.openProject(projectName) { store ->
+                shown = true
+                dismissOpeningNotice()
+                // A phone lists only the grid's tabs: a chat in an open dock would stay unseen.
+                if (!model.wide) store.setDockVisible(false)
                 val id = store.openTab(
                     NewTab(
                         type = "chat",
@@ -603,9 +620,39 @@ class AppAssistant internal constructor(private val model: AppModel) {
                         )
                     }
                 }
-                done(if (id.isNotEmpty()) null else "The chat could not be opened.")
+                // The redesigned phone shell stays on its own tab until it is asked to move.
+                if (id.isNotEmpty()) model.requestPhoneVisit(id) else model.toast(ErrorToastMessage(CHAT_NOT_OPENED))
+                done(if (id.isNotEmpty()) null else CHAT_NOT_OPENED)
             }
         }
+        // Not awaited above: openProject goes on to read the project's lists, which may hang as well.
+        if (shown) return
+        model.scope.launch {
+            showOpeningNotice(ErrorToastMessage("Opening the chat…", "Loading $projectName.", kind = ErrorToastMessage.Kind.INFO, persistent = true))
+            delay(SLOW_OPEN_MILLIS)
+            if (shown || asked != openingAsked) return@launch
+            // The user went to another project meanwhile: the pending open is dropped with it.
+            if (model.selectedProject != projectName) return@launch dismissOpeningNotice()
+            showOpeningNotice(
+                ErrorToastMessage(
+                    CHAT_NOT_OPENED,
+                    "The server has not sent the tabs of $projectName yet.",
+                    action = ErrorToastMessage.Action("Try again") { openOnPhone(projectName, sessionId, title, provider, returnTitle, done) },
+                    persistent = true,
+                ),
+            )
+        }
+    }
+
+    private fun showOpeningNotice(message: ErrorToastMessage) {
+        dismissOpeningNotice()
+        openingNotice = message
+        model.toast(message)
+    }
+
+    private fun dismissOpeningNotice() {
+        openingNotice?.let(model::dismissToast)
+        openingNotice = null
     }
 
     /** "‹ Assistant": back to the project the chip was tapped in, with the Assistant on screen. */
