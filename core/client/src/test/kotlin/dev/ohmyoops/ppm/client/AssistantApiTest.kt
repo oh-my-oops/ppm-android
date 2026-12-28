@@ -1,5 +1,6 @@
 package dev.ohmyoops.ppm.client
 
+import dev.ohmyoops.ppm.protocol.CardSnoozeChoice
 import dev.ohmyoops.ppm.protocol.InlineImage
 import dev.ohmyoops.ppm.protocol.WireJson
 import dev.ohmyoops.ppm.protocol.get
@@ -173,5 +174,64 @@ class AssistantApiTest {
         val telegram = api.assistantTelegram()
         assertEquals(listOf("main-1"), telegram.chatSessionIds)
         assertFalse(telegram.quietWhileInPpm)
+    }
+
+    private fun MockWebServer.line() = takeRequest().let { "${it.method} ${it.target}" }
+
+    private fun MockWebServer.posted(): Pair<String, String> =
+        takeRequest().let { "${it.method} ${it.target}" to it.body?.utf8().orEmpty() }
+
+    @Test
+    fun `one card, the answered ones still waiting for a result, and the snoozed ones`() = withServer(
+        ok("""{"card":$card}"""),
+        ok("""{"cards":[$card]}"""),
+        ok("""{"cards":[$card],"zone":"Asia/Ho_Chi_Minh"}"""),
+    ) { server, api ->
+        assertEquals("c1", api.assistantCard("c1")?.id)
+        assertEquals("GET /api/assistant/cards/c1", server.line())
+        assertEquals("c1", api.assistantAwaitingCards().single().id)
+        assertEquals("GET /api/assistant/cards/open?awaiting=1", server.line())
+        val snoozed = api.assistantSnoozedCards()
+        assertEquals("GET /api/assistant/cards/open?snoozed=1", server.line())
+        assertEquals("Asia/Ho_Chi_Minh", snoozed.zone)
+        assertEquals("c1", snoozed.cards.single().id)
+    }
+
+    @Test
+    fun `snooze offers the server's times, and Show now takes it back`() = withServer(
+        ok("""{"choices":[{"id":"tonight","at":100,"label":"Tonight","detail":"20:00","afterDeadline":true}],"expiresAt":50,"zone":"Asia/Ho_Chi_Minh"}"""),
+        ok("""{"card":$card}"""),
+        ok("""{"card":$card}"""),
+        ok("""{"card":$card}"""),
+    ) { server, api ->
+        val offer = api.assistantSnoozeChoices("c1")
+        assertEquals("GET /api/assistant/cards/snooze-choices?card=c1", server.line())
+        assertEquals(listOf(CardSnoozeChoice("tonight", 100, "Tonight", "20:00", true)), offer.choices)
+        assertEquals(50L, offer.expiresAt)
+        assertEquals("Asia/Ho_Chi_Minh", offer.zone)
+
+        api.snoozeAssistantCard("c1", choice = "tonight", rev = 3)
+        assertEquals("POST /api/assistant/cards/c1/snooze" to """{"choice":"tonight","rev":3}""", server.posted())
+        api.snoozeAssistantCard("c1", until = 100, confirmPastDeadline = true)
+        assertEquals("POST /api/assistant/cards/c1/snooze" to """{"until":100,"confirmPastDeadline":true}""", server.posted())
+        api.unsnoozeAssistantCard("c1")
+        assertEquals("POST /api/assistant/cards/c1/unsnooze", server.line())
+    }
+
+    @Test
+    fun `reports are dismissed in batches that can be restored, and a reply request is closed`() = withServer(
+        ok("""{"count":500,"ids":[],"left":12,"dryRun":false,"batch":"b1"}"""),
+        ok("""{"count":2,"ids":[],"left":0,"dryRun":false}"""),
+        ok("""{"count":500,"ids":[],"skipped":[]}"""),
+        ok("""{"card":$card}"""),
+    ) { server, api ->
+        assertEquals(DismissedReports(500, 12, "b1"), api.dismissAssistantReports("web"))
+        assertEquals("POST /api/assistant/cards/dismiss-reports" to """{"olderThan":0,"project":"web"}""", server.posted())
+        assertEquals(DismissedReports(2, 0, null), api.dismissAssistantReports(null))
+        assertEquals("POST /api/assistant/cards/dismiss-reports" to """{"olderThan":0}""", server.posted())
+        api.restoreAssistantReports("b1")
+        assertEquals("POST /api/assistant/cards/restore-reports" to """{"batch":"b1"}""", server.posted())
+        assertEquals("c1", api.assistantReplyRequest("c1", "r/1", ReplyRequestAction.CLOSE)?.id)
+        assertEquals("POST /api/assistant/cards/c1/replies/r%2F1/close", server.line())
     }
 }

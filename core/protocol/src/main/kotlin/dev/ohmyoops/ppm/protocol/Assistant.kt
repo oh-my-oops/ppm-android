@@ -327,6 +327,8 @@ data class CardPayload(
     val learningWaiting: Int = 0,
     /** An Overnight card (ppm/162): its night, and on a report how the night went. */
     val overnight: CardOvernight? = null,
+    /** On a report about a task: what the user last said about it, newest first. */
+    val userSaid: List<CardUserSaid> = emptyList(),
 ) {
     /** OK is the press that cannot be undone; with options, the choice carries the mark instead. */
     val okIrreversible: Boolean get() = irreversible && options.isEmpty()
@@ -441,8 +443,76 @@ data class CardPayload(
                 daily = DailyLessonsData.from(json["daily"]),
                 learningWaiting = json["learning"]["waiting"].int ?: 0,
                 overnight = CardOvernight.from(json["overnight"]),
+                userSaid = json["userSaid"].array.orEmpty().mapNotNull { CardUserSaid(it["at"].long ?: 0, it["text"].string ?: return@mapNotNull null) },
             )
         }
+    }
+}
+
+/** `urgency`: today, week, later or now; `importance`: must, should or nice. */
+data class CardPriority(val urgency: String, val importance: String)
+
+/** A snoozed card: when it is back, when it was put away, by whom (`user`, `assistant`) and from where. */
+data class CardSnooze(val until: Long, val at: Long?, val by: String?, val channel: String?)
+
+/** One thing the user said about a card's task. */
+data class CardUserSaid(val at: Long, val text: String)
+
+/** A reply sent on a card whose result is still tracked; `state`: pending, blocked, result or closed. */
+data class CardReplyRequest(
+    val id: String,
+    val cardId: String,
+    val state: String,
+    val reply: String,
+    val result: String?,
+    val outcome: String?,
+    val resultCard: String?,
+    val createdAt: Long,
+    val updatedAt: Long,
+    val unread: Boolean = false,
+    val managerReminded: Boolean = false,
+    val userNotified: Boolean = false,
+) {
+    companion object {
+        fun from(json: JsonElement?): CardReplyRequest? = CardReplyRequest(
+            id = json["id"].string ?: return null,
+            cardId = json["cardId"].string.orEmpty(),
+            state = json["state"].string ?: return null,
+            reply = json["reply"].string.orEmpty(),
+            result = json["result"].string,
+            outcome = json["outcome"].string,
+            resultCard = json["resultCard"].string,
+            createdAt = json["createdAt"].long ?: 0,
+            updatedAt = json["updatedAt"].long ?: 0,
+            unread = json["unread"].bool ?: false,
+            managerReminded = json["managerReminded"].bool ?: false,
+            userNotified = json["userNotified"].bool ?: false,
+        )
+    }
+}
+
+/** A time the server offers to snooze a card to; [afterDeadline] is past the card's own expiry. */
+data class CardSnoozeChoice(val id: String, val at: Long, val label: String, val detail: String, val afterDeadline: Boolean)
+
+/** `GET /cards/snooze-choices`: the times in the user's [zone], and when the card expires if it does. */
+data class CardSnoozeOffer(val choices: List<CardSnoozeChoice>, val expiresAt: Long?, val zone: String?) {
+    companion object {
+        fun from(json: JsonElement?) = CardSnoozeOffer(
+            json["choices"].array.orEmpty().mapNotNull { c ->
+                val id = c["id"].string ?: return@mapNotNull null
+                val at = c["at"].long ?: return@mapNotNull null
+                CardSnoozeChoice(id, at, c["label"].string.orEmpty(), c["detail"].string.orEmpty(), c["afterDeadline"].bool ?: false)
+            },
+            json["expiresAt"].long,
+            json["zone"].string,
+        )
+    }
+}
+
+/** `GET /cards/open?snoozed=1`: the soonest back first. */
+data class SnoozedCards(val cards: List<AssistantCard>, val zone: String?) {
+    companion object {
+        fun from(json: JsonElement?) = SnoozedCards(AssistantCard.list(json["cards"]), json["zone"].string)
     }
 }
 
@@ -470,6 +540,16 @@ data class AssistantCard(
     val followUps: List<CardFollowUp> = emptyList(),
     /** The chat doing the work a report is about, which the card offers to open; null when it names none. */
     val openChat: CardOpenChat? = null,
+    /** How much the card's task presses, on an open card about a task. */
+    val priority: CardPriority? = null,
+    /** How many cards of the same matter the server holds until this one is answered. */
+    val heldBehind: Int = 0,
+    /** When it last came back from a snooze. */
+    val resurfacedAt: Long? = null,
+    /** Set while the card is out of Waiting on you. */
+    val snooze: CardSnooze? = null,
+    /** Replies to this card that wait for the manager's result. */
+    val replyRequests: List<CardReplyRequest> = emptyList(),
 ) {
     /** The rounds the card shows: [followUps], or the one [followUp] an older server keeps (`followUpRounds`). */
     val followUpRounds: List<CardFollowUp> get() = followUps.ifEmpty { listOfNotNull(followUp) }
@@ -505,6 +585,11 @@ data class AssistantCard(
                 outbound = json["outbound"].string,
                 followUps = json["followUps"].array.orEmpty().mapNotNull { CardFollowUp.from(it) },
                 openChat = CardOpenChat.from(json["openChat"]),
+                priority = json["priority"]["urgency"].string?.let { CardPriority(it, json["priority"]["importance"].string.orEmpty()) },
+                heldBehind = json["heldBehind"].int ?: 0,
+                resurfacedAt = json["resurfacedAt"].long,
+                snooze = json["snoozedUntil"].long?.let { CardSnooze(it, json["snoozedAt"].long, json["snoozeBy"].string, json["snoozeChannel"].string) },
+                replyRequests = json["replyRequests"].array.orEmpty().mapNotNull(CardReplyRequest::from),
             )
         }
 

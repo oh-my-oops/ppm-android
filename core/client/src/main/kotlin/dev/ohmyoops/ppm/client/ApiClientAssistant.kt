@@ -5,15 +5,18 @@ import dev.ohmyoops.ppm.protocol.AssistantCard
 import dev.ohmyoops.ppm.protocol.AssistantCardsPage
 import dev.ohmyoops.ppm.protocol.AssistantTelegram
 import dev.ohmyoops.ppm.protocol.AssistantWaiting
+import dev.ohmyoops.ppm.protocol.CardSnoozeOffer
 import dev.ohmyoops.ppm.protocol.CardVoiceRoute
 import dev.ohmyoops.ppm.protocol.InlineImage
 import dev.ohmyoops.ppm.protocol.MainSessionRef
 import dev.ohmyoops.ppm.protocol.ManagerAssignCheck
 import dev.ohmyoops.ppm.protocol.ManagerChatSummary
 import dev.ohmyoops.ppm.protocol.ProviderInfo
+import dev.ohmyoops.ppm.protocol.SnoozedCards
 import dev.ohmyoops.ppm.protocol.array
 import dev.ohmyoops.ppm.protocol.bool
 import dev.ohmyoops.ppm.protocol.get
+import dev.ohmyoops.ppm.protocol.int
 import dev.ohmyoops.ppm.protocol.string
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -90,6 +93,70 @@ suspend fun ApiClient.answerAssistantQuestions(id: String, answersById: Map<Stri
             },
         )["card"],
     )
+
+suspend fun ApiClient.assistantCard(id: String): AssistantCard? = AssistantCard.from(call("GET", cardPath(id))["card"])
+
+/** Answered cards whose replies still wait for the manager's result. */
+suspend fun ApiClient.assistantAwaitingCards(): List<AssistantCard> =
+    AssistantCard.list(call("GET", "$ASSISTANT/cards/open", listOf("awaiting" to "1"))["cards"])
+
+suspend fun ApiClient.assistantSnoozedCards(): SnoozedCards =
+    SnoozedCards.from(call("GET", "$ASSISTANT/cards/open", listOf("snoozed" to "1")))
+
+suspend fun ApiClient.assistantSnoozeChoices(id: String): CardSnoozeOffer =
+    CardSnoozeOffer.from(call("GET", "$ASSISTANT/cards/snooze-choices", listOf("card" to id)))
+
+/**
+ * Puts a card away until one of the offered times ([choice]) or a time picked by hand ([until]); it
+ * answers nothing. [confirmPastDeadline] only answers the server's question about a card that expires.
+ */
+suspend fun ApiClient.snoozeAssistantCard(
+    id: String,
+    choice: String? = null,
+    until: Long? = null,
+    rev: Long? = null,
+    confirmPastDeadline: Boolean = false,
+): AssistantCard? = AssistantCard.from(
+    call(
+        "POST",
+        "${cardPath(id)}/snooze",
+        body = buildJsonObject {
+            if (choice != null) put("choice", choice)
+            if (until != null) put("until", until)
+            if (rev != null) put("rev", rev)
+            if (confirmPastDeadline) put("confirmPastDeadline", true)
+        },
+    )["card"],
+)
+
+suspend fun ApiClient.unsnoozeAssistantCard(id: String): AssistantCard? =
+    AssistantCard.from(call("POST", "${cardPath(id)}/unsnooze")["card"])
+
+/** One dismissed batch: how many, how many of the matching reports are [left], and the id that restores it. */
+data class DismissedReports(val count: Int, val left: Int, val batch: String?)
+
+/** Dismisses the open reports of [project], or of every project; the server caps a call at one batch. */
+suspend fun ApiClient.dismissAssistantReports(project: String?): DismissedReports {
+    val data = call(
+        "POST",
+        "$ASSISTANT/cards/dismiss-reports",
+        body = buildJsonObject {
+            put("olderThan", 0)
+            if (project != null) put("project", project)
+        },
+    )
+    return DismissedReports(data["count"].int ?: 0, data["left"].int ?: 0, data["batch"].string)
+}
+
+suspend fun ApiClient.restoreAssistantReports(batch: String) {
+    call("POST", "$ASSISTANT/cards/restore-reports", body = buildJsonObject { put("batch", batch) })
+}
+
+/** What can be done with a tracked reply; none of them answers or restores the card. */
+enum class ReplyRequestAction(val path: String) { CLOSE("close"), RETRY("retry"), READ("read") }
+
+suspend fun ApiClient.assistantReplyRequest(cardId: String, replyId: String, action: ReplyRequestAction): AssistantCard? =
+    AssistantCard.from(call("POST", "${cardPath(cardId)}/replies/${ApiClient.escape(replyId)}/${action.path}")["card"])
 
 suspend fun ApiClient.dismissAssistantCard(id: String, rev: Long = 0): AssistantCard? =
     AssistantCard.from(call("POST", "${cardPath(id)}/dismiss", body = buildJsonObject { put("rev", rev) })["card"])

@@ -57,4 +57,35 @@ class AssistantCardFieldsTest {
         assertNull(old.outbound)
         assertNull(old.withdrawal)
     }
+
+    @Test
+    fun `what the Waiting screen reads off an open card`() {
+        val card = AssistantCard.from(
+            WireJson.parse(
+                """{"id":"c","kind":"needs_decision","title":"t","body":"","status":"open","createdAt":1,"updatedAt":1,
+                |"priority":{"urgency":"today","importance":"must"},"heldBehind":2,"resurfacedAt":40,
+                |"snoozedUntil":90,"snoozedAt":50,"snoozeBy":"assistant","snoozeChannel":"telegram",
+                |"payload":{"userSaid":[{"at":7,"text":"ship it"}]},
+                |"replyRequests":[{"id":"r1","cardId":"c","state":"result","reply":"why?","result":"because","outcome":"ok","resultCard":"c2",
+                |"createdAt":3,"updatedAt":4,"unread":true,"managerReminded":true,"userNotified":true}]}""".trimMargin(),
+            ),
+        )!!
+        assertEquals(CardPriority("today", "must"), card.priority)
+        assertEquals(2, card.heldBehind)
+        assertEquals(40L, card.resurfacedAt)
+        assertEquals(CardSnooze(90, 50, "assistant", "telegram"), card.snooze)
+        assertEquals(listOf(CardUserSaid(7, "ship it")), card.payload.userSaid)
+        assertEquals(
+            listOf(CardReplyRequest("r1", "c", "result", "why?", "because", "ok", "c2", 3, 4, unread = true, managerReminded = true, userNotified = true)),
+            card.replyRequests,
+        )
+
+        val plain = AssistantCard.from(WireJson.parse("""{"id":"o","kind":"done","status":"open"}"""))!!
+        assertNull(plain.priority)
+        assertEquals(0, plain.heldBehind)
+        assertNull(plain.resurfacedAt)
+        assertNull(plain.snooze)
+        assertEquals(emptyList<CardUserSaid>(), plain.payload.userSaid)
+        assertEquals(emptyList<CardReplyRequest>(), plain.replyRequests)
+    }
 }
