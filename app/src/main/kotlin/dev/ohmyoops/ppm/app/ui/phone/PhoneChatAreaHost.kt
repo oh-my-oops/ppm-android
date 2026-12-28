@@ -50,6 +50,8 @@ import dev.ohmyoops.ppm.app.ui.voiceHolds
 import dev.ohmyoops.ppm.app.ui.ChatSessionSchedulesChip
 import dev.ohmyoops.ppm.app.ui.ConnectionChip
 import dev.ohmyoops.ppm.app.ui.PickerVariant
+import dev.ohmyoops.ppm.app.ui.phone.chat.QueuedEditLine
+import dev.ohmyoops.ppm.app.ui.phone.chat.editQueuedMessage
 import dev.ohmyoops.ppm.app.ui.phone.chat.PhoneContextMeterChip
 import dev.ohmyoops.ppm.app.ui.rememberComposerPickers
 import dev.ohmyoops.ppm.app.ui.PromptDialog
@@ -353,7 +355,13 @@ internal fun PhoneChatContent(
                 onStopTurn = { chatController?.cancel() },
                 queuedMessages = phoneQueuedMessages(chatState?.queue.orEmpty()),
                 onSendQueuedNow = { chatController?.sendQueuedNow() },
-                onEditQueued = { id -> chatController?.takeBackQueued(id) },
+                onEditQueued = { id ->
+                    val controller = chatController
+                    if (chatTab != null && controller != null) editQueuedMessage(model, chatTab, controller, id)
+                },
+                queuedEditLine = {
+                    if (chatTab != null && chatState != null) QueuedEditLine(chatTab, chatController, chatState.queue)
+                },
                 activityChip = {
                     if (chatTab != null && chatState != null) {
                         PhoneActivityChip(model, chatTab, chatState) { visitActive() }

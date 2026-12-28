@@ -345,7 +345,7 @@ class PhoneChatWiringTest {
     }
 
     @Test
-    fun theQueueStack_showsTheServersQueue_editBringsTheTextBack_andRemoveDoesNot() {
+    fun theQueueStack_showsTheServersQueue_editRewritesInPlace_andRemoveDrops() {
         val tab = startedTab()
         show(tab)
         feed(tab, ChatFrame.PhaseChanged(SessionPhase.THINKING))
@@ -368,11 +368,15 @@ class PhoneChatWiringTest {
         feed(tab, ChatFrame.QueueTakenBack("q2", "and the docs", null))
         assertEquals("", tab.draft.text.toString())
 
-        // Edit: the text joins the box.
+        // Edit: its text in the box, rewritten in place; Cancel empties the box again.
         composeRule.onAllNodes(hasContentDescription("Edit queued message")).onFirst().performClick()
-        feed(tab, ChatFrame.QueueTakenBack("q1", "fix the tests too", null))
+        composeRule.waitForIdle()
         assertEquals("fix the tests too", tab.draft.text.toString())
-        assertNull(tab.controller!!.state.value.queueAnswer)
+        composeRule.onNodeWithText("Editing a queued message").assertExists()
+        composeRule.onNodeWithText("Cancel edit").performClick()
+        composeRule.waitForIdle()
+        assertEquals("", tab.draft.text.toString())
+        assertNull(tab.queuedEdit.link)
 
         feed(tab, ChatFrame.QueueState(emptyList()))
         assertTrue(composeRule.onAllNodesWithTag("phone-queued-messages").fetchSemanticsNodes().isEmpty())

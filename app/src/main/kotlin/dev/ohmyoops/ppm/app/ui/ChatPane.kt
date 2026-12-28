@@ -129,6 +129,8 @@ import dev.ohmyoops.ppm.state.NextOffers
 import dev.ohmyoops.ppm.chat.ToolImages
 import dev.ohmyoops.ppm.chat.TurnChangesHost
 import dev.ohmyoops.ppm.chat.TurnStopBar
+import dev.ohmyoops.ppm.app.ui.phone.chat.QueuedEditLine
+import dev.ohmyoops.ppm.app.ui.phone.chat.editQueuedMessage
 import dev.ohmyoops.ppm.app.ui.phone.chat.PhoneQueuedMessagesStack
 import dev.ohmyoops.ppm.app.ui.phone.chat.QueuedMessageAnswerEffect
 import dev.ohmyoops.ppm.app.ui.phone.chat.phoneQueuedMessages
@@ -713,10 +715,11 @@ fun ChatPane(
                                 PhoneQueuedMessagesStack(
                                     messages = phoneQueuedMessages(state.queue),
                                     onSendNow = chat::sendQueuedNow,
-                                    onEdit = { chat.takeBackQueued(it) },
+                                    onEdit = { editQueuedMessage(model, tab, chat, it) },
                                     onRemove = { chat.takeBackQueued(it, discard = true) },
                                     images = images,
                                 )
+                                QueuedEditLine(tab, chat, state.queue)
                                 if (tab.editFork != null) EditingLine(onCancel = tab::cancelEdit)
                                 // Requests only PPM can allow (a script schedule) that hold nothing: the chat went on.
                                 DeferredApprovalsBar(model, currentSessionId)

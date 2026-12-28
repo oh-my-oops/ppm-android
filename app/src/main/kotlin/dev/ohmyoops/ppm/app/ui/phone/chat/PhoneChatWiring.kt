@@ -98,6 +98,7 @@ import dev.ohmyoops.ppm.protocol.SessionFileChange
 import dev.ohmyoops.ppm.protocol.UsageInfo
 import dev.ohmyoops.ppm.protocol.TurnOptions
 import dev.ohmyoops.ppm.protocol.agentTranscriptProvider
+import dev.ohmyoops.ppm.state.QueuedEditDraft
 import dev.ohmyoops.ppm.state.AgentSessionIdentity
 import dev.ohmyoops.ppm.state.ChatController
 import dev.ohmyoops.ppm.state.ChatState
@@ -636,21 +637,37 @@ internal fun QueuedMessageAnswerEffect(model: AppModel, tab: ChatTab, chat: Chat
         val answer = state.queueAnswer ?: return@LaunchedEffect
         val content = answer.content
         if (content != null) {
-            val decoded = ChatReply.decode(content)
-            val reply = decoded.replyTo?.let { quoted -> tab.session?.let { quoted.copy(sessionId = it.id) } ?: quoted }
-            // Its turn chips come back as chips, the block out of the text.
-            val refs = dev.ohmyoops.ppm.protocol.ChatTurnRefs.decode(decoded.content)
-            if (refs.content.isNotEmpty()) {
-                tab.restore(RejectedSend(refs.content, reply ?: tab.replyTo, "", refs.turnRefs))
-            } else {
-                if (reply != null) tab.replyTo = reply
-                tab.turnLinks.merge(refs.turnRefs)
-            }
+            tab.putQueuedText(content)
         } else {
             answer.error?.let { model.toast(ErrorToastMessage(it, kind = ErrorToastMessage.Kind.INFO)) }
         }
         chat.queueAnswerTaken()
     }
+    LaunchedEffect(state.queue) { tab.queuedEditSettled(state.queue) }
+    LaunchedEffect(state.queueEditReply) {
+        val reply = state.queueEditReply ?: return@LaunchedEffect
+        val error = reply.error
+        if (error != null && tab.queuedEdit.link?.id == reply.id) model.toast(ErrorToastMessage(error, kind = ErrorToastMessage.Kind.INFO))
+        tab.queuedEditAnswered(reply.id, error)
+        chat.queueEditReplyTaken()
+    }
+    // A server that does not know `queue_edit_start` says nothing at all.
+    val unanswered = tab.queuedEdit.unanswered
+    LaunchedEffect(tab.queuedEdit.link, unanswered, state.connected) {
+        if (!unanswered || !state.connected) return@LaunchedEffect
+        delay(QUEUED_EDIT_ANSWER_MS)
+        tab.abandonQueuedEdit()?.let(chat::takeBackQueued)
+    }
+}
+
+internal const val QUEUED_EDIT_ANSWER_MS = 4_000L
+
+/** Edit on a queued message (`beginQueuedEdit`): in place, or taken back from a server that cannot. */
+internal fun editQueuedMessage(model: AppModel, tab: ChatTab, chat: ChatController, id: String) {
+    val message = chat.state.value.queue.firstOrNull { it.id == id } ?: return
+    if (tab.queuedEditUnsupported) chat.takeBackQueued(id)
+    else if (tab.beginQueuedEdit(message)) chat.startQueuedEdit(id)
+    else model.toast(ErrorToastMessage(QueuedEditDraft.BLOCKED, kind = ErrorToastMessage.Kind.INFO))
 }
 
 /** The images a chat in [project] was sent, read with the server's credentials (`useAuthBlob`). */
@@ -669,5 +686,5 @@ internal fun rememberChatImages(model: AppModel, project: String): ChatImages = 
  */
 internal fun phoneQueuedMessages(queue: List<QueuedMessage>): List<PhoneQueuedMessage> = queue.map {
     val parsed = ParsedUserMessage.parse(it.content)
-    PhoneQueuedMessage(it.id, parsed.typedText.trim(), it.imageCount, parsed.files, parsed.terminalBlocks.isNotEmpty(), it.paused)
+    PhoneQueuedMessage(it.id, parsed.typedText.trim(), it.imageCount, parsed.files, parsed.terminalBlocks.isNotEmpty(), it.paused, it.canEdit)
 }

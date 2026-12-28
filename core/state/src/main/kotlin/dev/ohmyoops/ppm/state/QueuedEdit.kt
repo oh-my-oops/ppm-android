@@ -13,6 +13,7 @@ data class QueuedEditLink(val id: String, val since: Long)
 
 /** The block a composer draft carries while it rewrites a queued message (`queued-edit-draft.ts`). */
 object QueuedEditDraft {
+    const val BLOCKED = "Send or clear what you are typing first"
     private const val START = "<ppm-queued-edit-v1>"
     private const val END = "</ppm-queued-edit-v1>\n"
 

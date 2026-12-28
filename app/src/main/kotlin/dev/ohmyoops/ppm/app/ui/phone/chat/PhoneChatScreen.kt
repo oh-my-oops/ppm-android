@@ -92,6 +92,8 @@ data class PhoneQueuedMessage(
     val terminalOutput: Boolean = false,
     /** Kept through a Stop: it waits for the person (Send now or Edit), not for the AI. */
     val paused: Boolean = false,
+    /** Only the person's own message can be rewritten; the AI's or PPM's can only be removed. */
+    val canEdit: Boolean = true,
 ) {
     /** Images sent with no path in the message: nothing to draw a thumbnail from, so they are counted. */
     val unshownImages: Int get() = maxOf(0, imageCount - files.count(::isImagePath))
@@ -216,6 +218,8 @@ fun PhoneChatScreen(
     onSendQueuedNow: () -> Unit = {},
     onEditQueued: (String) -> Unit = {},
     onRemoveQueued: (String) -> Unit = {},
+    /** The line saying a queued message is being rewritten, under the queue. */
+    queuedEditLine: @Composable () -> Unit = {},
     /** How the queued messages' attached images are read, for their thumbnails. */
     queuedImages: ChatImages? = null,
     /** First in the context row: running agents and linked sessions (`ActivityChip`); nothing when there are none. */
@@ -397,6 +401,7 @@ fun PhoneChatScreen(
                     onRemove = onRemoveQueued,
                     images = queuedImages,
                 )
+                queuedEditLine()
 
                 // Composer inside BottomActionCard (Requirement 4.1, Phone 1 Section 5)
                 val draftText = composerState.text.toString()
@@ -1204,7 +1209,7 @@ private fun QueuedMessagesStackBody(
                             )
                         }
                     }
-                    QueuedRowButton(ProductIcon.Pencil, "Edit queued message") { onEdit(message.id) }
+                    if (message.canEdit) QueuedRowButton(ProductIcon.Pencil, "Edit queued message") { onEdit(message.id) }
                     QueuedRowButton(ProductIcon.X, "Remove queued message") { onRemove(message.id) }
                 }
             }

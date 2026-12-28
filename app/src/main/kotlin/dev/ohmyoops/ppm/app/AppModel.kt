@@ -68,6 +68,9 @@ import dev.ohmyoops.ppm.design.PpmTheme
 import dev.ohmyoops.ppm.design.ViewerImage
 import dev.ohmyoops.ppm.state.files.FileDocumentClassifier
 import dev.ohmyoops.ppm.state.files.FileDocumentViewer
+import dev.ohmyoops.ppm.protocol.QueuedMessage
+import dev.ohmyoops.ppm.state.QueuedEdit
+import dev.ohmyoops.ppm.state.QueuedEditDraft
 import dev.ohmyoops.ppm.protocol.ChatDraft
 import dev.ohmyoops.ppm.protocol.VoiceMessage
 import dev.ohmyoops.ppm.state.VoiceCompose
@@ -5750,7 +5753,97 @@ class ChatTab(val tabId: String, session: SessionInfo?, val project: String, pro
 
     private fun saveDraft(text: CharSequence = draft.text) {
         val files = attachments.mapNotNull { file -> file.serverPath?.let { DraftAttachment(file.name, it) } }
-        drafts?.save(ChatDraft(text.toString(), files, replyTo, voice = voiceMessage.stored()))
+        val content = QueuedEditDraft.with(text.toString(), queuedEdit.link)
+        drafts?.save(ChatDraft(content, files, replyTo, voice = voiceMessage.stored()))
+    }
+
+    /** The queued message the box is rewriting (`useQueuedEdit`). */
+    var queuedEdit by mutableStateOf(QueuedEdit())
+        private set
+
+    /** What Edit put in the box: taken out again only while it is untouched. */
+    private var queuedEditText: String? = null
+
+    /** This server never answered a start: Edit takes the message back, as before. */
+    var queuedEditUnsupported = false
+        private set
+
+    private fun linkQueuedEdit(next: QueuedEdit) {
+        val relinked = next.link != queuedEdit.link
+        queuedEdit = next
+        if (relinked) saveDraft()
+    }
+
+    /** A queued message's text in the box, its reply and turn chips as chips. */
+    fun putQueuedText(content: String) {
+        val decoded = ChatReply.decode(content)
+        val reply = decoded.replyTo?.let { quoted -> session?.let { quoted.copy(sessionId = it.id) } ?: quoted }
+        // Its turn chips come back as chips, the block out of the text.
+        val refs = ChatTurnRefs.decode(decoded.content)
+        if (refs.content.isNotEmpty()) {
+            restore(RejectedSend(refs.content, reply ?: replyTo, "", refs.turnRefs))
+        } else {
+            if (reply != null) replyTo = reply
+            turnLinks.merge(refs.turnRefs)
+        }
+    }
+
+    /** Edit on a queued message: its text in the empty box at once. False while the box holds text. */
+    fun beginQueuedEdit(message: QueuedMessage): Boolean {
+        if (draft.text.isNotBlank()) return false
+        putQueuedText(message.content)
+        queuedEditText = draft.text.toString()
+        linkQueuedEdit(queuedEdit.begin(message.id, System.currentTimeMillis()))
+        return true
+    }
+
+    fun queuedEditSettled(queue: List<QueuedMessage>) {
+        queuedEdit = queuedEdit.settled(queue)
+    }
+
+    fun queuedEditAnswered(id: String, error: String?) {
+        val refused = error != null && queuedEdit.link?.id == id && !queuedEdit.reclaiming
+        queuedEdit = queuedEdit.answered(id, error)
+        if (refused && draft.text.toString() == queuedEditText) {
+            dismissQueuedEdit()
+            clearQueuedText()
+        }
+    }
+
+    /** Cancel edit: the box empties; answers the id the server is told to put back. */
+    fun cancelQueuedEdit(queue: List<QueuedMessage>): String? {
+        val (next, id) = queuedEdit.cancel(queue)
+        linkQueuedEdit(next)
+        clearQueuedText()
+        return id
+    }
+
+    /** Edit again: answers the id to start, or null with nothing linked. */
+    fun editQueuedAgain(): String? {
+        linkQueuedEdit(queuedEdit.editAgain(System.currentTimeMillis()))
+        return queuedEdit.link?.id
+    }
+
+    fun dismissQueuedEdit() {
+        linkQueuedEdit(QueuedEdit())
+    }
+
+    /** No answer to a start: the edit is dropped for the older take-back. Answers the id to take back. */
+    fun abandonQueuedEdit(): String? {
+        val id = queuedEdit.link?.id ?: return null
+        queuedEditUnsupported = true
+        val untouched = draft.text.toString() == queuedEditText
+        dismissQueuedEdit()
+        if (untouched) clearQueuedText()
+        return id
+    }
+
+    private fun clearQueuedText() {
+        queuedEditText = null
+        draft.clearText()
+        replyTo = null
+        turnLinks.clear()
+        edited()
     }
 
     /** The app is leaving the screen: a save still waiting goes now. */
@@ -5767,9 +5860,14 @@ class ChatTab(val tabId: String, session: SessionInfo?, val project: String, pro
      * as the server refuses any other on every send.
      */
     private fun show(loaded: ChatDraft) {
-        if (loaded.content.isNotEmpty() && draft.text.isEmpty()) {
-            draft.setTextAndPlaceCursorAtEnd(loaded.content)
-            draftFocus = true
+        val (content, link) = QueuedEditDraft.split(loaded.content)
+        // The link goes with its own text: what was typed meanwhile is a new message.
+        if (draft.text.isEmpty()) {
+            if (link != null && queuedEdit.link == null) queuedEdit = QueuedEdit(link)
+            if (content.isNotEmpty()) {
+                draft.setTextAndPlaceCursorAtEnd(content)
+                draftFocus = true
+            }
         }
         attachments.addAll(0, loaded.attachments.map { draftAttachment(it.name, it.path) })
         val reply = loaded.replyTo
@@ -5894,6 +5992,7 @@ class ChatTab(val tabId: String, session: SessionInfo?, val project: String, pro
             firstSend?.invoke(message)
             return
         }
+        val (unlinked, replacesQueued) = queuedEdit.send(chat.state.value.queue)
         chat.send(
             content,
             sendOptions(),
@@ -5901,7 +6000,9 @@ class ChatTab(val tabId: String, session: SessionInfo?, val project: String, pro
             images,
             imagePaths,
             turnRefs = turnRefs,
+            replacesQueued = replacesQueued,
         )
+        queuedEdit = unlinked
         // Only now: the message is on the session's socket.
         if (voicePart != null) voiceMessage.sent()
         drafts?.clear()
