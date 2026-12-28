@@ -36,6 +36,8 @@ data class AiSettings(
     /** Read only: the limit as an older version saved it, used while [heavyMaxParallel] is unset. */
     val heavyJobsMax: Int? = null,
     val chatMemoryMaxGb: Double? = null,
+    val stallWakeMinutes: Double? = null,
+    val waitChainWakeMinutes: Double? = null,
 ) {
     /** `providerTabs`: every configured provider but the mock one, in the server's order. */
     val providerTabs: List<String>
@@ -69,6 +71,8 @@ data class AiSettings(
                 heavyMaxParallel = value["heavy_max_parallel"].int,
                 heavyJobsMax = value["heavy_jobs_max"].int,
                 chatMemoryMaxGb = value["chat_memory_max_gb"].double,
+                stallWakeMinutes = value["stall_wake_minutes"].double,
+                waitChainWakeMinutes = value["wait_chain_wake_minutes"].double,
             )
         }
     }
@@ -146,7 +150,7 @@ object AiSettingsPatch {
 
     fun heavyGate(on: Boolean): JsonObject = buildJsonObject { put("heavy_gate_enabled", on) }
 
-    /** One of the memory guard's numbers: `memory_warn_free_gb`, `memory_block_free_gb`, `heavy_max_parallel`, `idle_cli_release_minutes` or `chat_memory_max_gb`. */
+    /** One of the memory guard's numbers: `memory_warn_free_gb`, `memory_block_free_gb`, `heavy_max_parallel`, `idle_cli_release_minutes`, `chat_memory_max_gb`, or one of the two quiet-chat wake minutes. */
     fun memoryGuard(key: String, value: Number): JsonObject = buildJsonObject { put(key, value) }
 
     fun hideBuiltinCron(on: Boolean): JsonObject = buildJsonObject { put("hide_builtin_cron", on) }

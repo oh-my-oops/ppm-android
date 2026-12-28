@@ -22,6 +22,9 @@ object MemoryGuardSettings {
     const val MAX_HEAVY_MAX_PARALLEL = 8
     const val DEFAULT_CHAT_MEMORY_MAX_GB = 16.0
     const val MAX_CHAT_MEMORY_MAX_GB = 1024.0
+    const val DEFAULT_STALL_WAKE_MINUTES = 10.0
+    const val DEFAULT_WAIT_CHAIN_WAKE_MINUTES = 15.0
+    const val MAX_CHAT_WAKE_MINUTES = 24 * 60.0
 
     const val HEAVY_GATE_LABEL = "Queue heavy jobs (tests, builds)"
     const val HEAVY_GATE_DESCRIPTION =
@@ -70,15 +73,32 @@ object MemoryGuardSettings {
         MAX_CHAT_MEMORY_MAX_GB, 1.0, "ai-chat-memory-max",
     )
 
+    /** When PPM wakes a quiet chat by itself (`chat-wake-settings.tsx`), shown right under the memory guard. */
+    val stallWake = Field(
+        "stall_wake_minutes",
+        "Wake a chat on duty that went quiet after (minutes, 0 = off)",
+        "A chat whose task is In progress, or that said it would carry on once something finishes, and that has nothing left to wake it (no background task, schedule, memory wait or card) gets a note from PPM to check on its work. Twice in a row at most; then the chat that gave it the work is told.",
+        MAX_CHAT_WAKE_MINUTES, 1.0, "ai-stall-wake",
+    )
+    val waitChainWake = Field(
+        "wait_chain_wake_minutes",
+        "Wake a chat another chat waits on after (minutes, 0 = off)",
+        "When a chat asks another for an answer and that chat goes quiet without writing back, PPM reminds it once and tells the manager.",
+        MAX_CHAT_WAKE_MINUTES, 1.0, "ai-wait-chain-wake",
+    )
+
     /** The fields above the heavy-jobs switch, then those below it; the job limit shows only while the switch is on. */
     val beforeGate: List<Field> = listOf(warn, block)
-    fun afterGate(settings: AiSettings): List<Field> = listOfNotNull(heavyParallel.takeIf { gateOn(settings) }, idleRelease, chatMemory)
+    fun afterGate(settings: AiSettings): List<Field> = listOfNotNull(heavyParallel.takeIf { gateOn(settings) }, idleRelease, chatMemory, stallWake, waitChainWake)
 
     /** `heavy_gate_enabled !== false`: on until switched off. */
     fun gateOn(settings: AiSettings): Boolean = settings.heavyGateEnabled != false
 
     /** `isValidFreeGB`: 0 (off) to 512 GB, halves allowed. */
     fun isValidFreeGb(v: Double?): Boolean = v != null && v.isFinite() && v in 0.0..MAX_FREE_GB && Math.round(v * 2) * 1.0 == v * 2
+
+    private fun wakeMinutes(saved: Double?, default: Double): Double =
+        saved?.takeIf { it in 0.0..MAX_CHAT_WAKE_MINUTES && it % 1 == 0.0 } ?: default
 
     /** `memoryGuardSettings`: the value in force for [field], a missing or invalid one falling back to its default. */
     fun current(settings: AiSettings, field: Field): Double = when (field.key) {
@@ -89,6 +109,8 @@ object MemoryGuardSettings {
                 ?: DEFAULT_HEAVY_MAX_PARALLEL
             ).toDouble()
         chatMemory.key -> settings.chatMemoryMaxGb?.takeIf { it in 0.0..MAX_CHAT_MEMORY_MAX_GB && it % 1 == 0.0 } ?: DEFAULT_CHAT_MEMORY_MAX_GB
+        stallWake.key -> wakeMinutes(settings.stallWakeMinutes, DEFAULT_STALL_WAKE_MINUTES)
+        waitChainWake.key -> wakeMinutes(settings.waitChainWakeMinutes, DEFAULT_WAIT_CHAIN_WAKE_MINUTES)
         else -> (settings.idleCliReleaseMinutes?.takeIf { it in 0..MAX_IDLE_CLI_RELEASE_MINUTES } ?: DEFAULT_IDLE_CLI_RELEASE_MINUTES).toDouble()
     }
 
@@ -115,6 +137,8 @@ object MemoryGuardSettings {
         block.key -> settings.copy(memoryBlockFreeGb = n)
         heavyParallel.key -> settings.copy(heavyMaxParallel = n.toInt())
         chatMemory.key -> settings.copy(chatMemoryMaxGb = n)
+        stallWake.key -> settings.copy(stallWakeMinutes = n)
+        waitChainWake.key -> settings.copy(waitChainWakeMinutes = n)
         else -> settings.copy(idleCliReleaseMinutes = n.toInt())
     }
 }

@@ -133,6 +133,18 @@ class AiRecoveryMemorySettingsTest {
         composeRule.onNodeWithTag("phone-ai-chat-memory-max").performImeAction()
         composeRule.waitUntil(5_000) { sent().size == 3 }
         assertEquals("""{"chat_memory_max_gb":1024}""", sent()[2])
+
+        // The two quiet-chat wakes: web's defaults, and its 0..1440 whole minutes.
+        assertEquals("10", text("phone-ai-stall-wake"))
+        assertEquals("15", text("phone-ai-wait-chain-wake"))
+        composeRule.onNodeWithTag("phone-ai-stall-wake").performScrollTo().performTextReplacement("5000")
+        composeRule.onNodeWithTag("phone-ai-stall-wake").performImeAction()
+        composeRule.waitUntil(5_000) { sent().size == 4 }
+        assertEquals("""{"stall_wake_minutes":1440}""", sent()[3])
+        composeRule.onNodeWithTag("phone-ai-wait-chain-wake").performScrollTo().performTextReplacement("0")
+        composeRule.onNodeWithTag("phone-ai-wait-chain-wake").performImeAction()
+        composeRule.waitUntil(5_000) { sent().size == 5 }
+        assertEquals("""{"wait_chain_wake_minutes":0}""", sent()[4])
     }
 
     @Test
