@@ -25,7 +25,7 @@ class AccountOrderWireTest {
     @Test
     fun `codex and antigravity say when the server keeps them back`() {
         val codex = CodexAccount.from(json("""{"id":"c1","creditHold":{"until":1798800000,"reason":"x","at":1}}"""))!!
-        assertEquals(CreditHold(1798800000L, false), codex.creditHold)
+        assertEquals(CreditHold(1798800000L, false, "x"), codex.creditHold)
         val cleared = CodexAccount.from(json("""{"id":"c1","creditHold":{"until":null,"clearedAt":2}}"""))!!
         assertEquals(CreditHold(null, true), cleared.creditHold)
         assertNull(CodexAccount.from(json("""{"id":"c1"}"""))!!.creditHold)

@@ -52,6 +52,8 @@ import dev.ohmyoops.ppm.state.antigravityAccountHold
 import dev.ohmyoops.ppm.state.claudeAccountHold
 import dev.ohmyoops.ppm.state.claudeResetResultMessage
 import dev.ohmyoops.ppm.state.codexAccountHold
+import dev.ohmyoops.ppm.state.codexCreditHoldLine
+import dev.ohmyoops.ppm.state.codexCreditLines
 import dev.ohmyoops.ppm.state.resetCreditOutcome
 import dev.ohmyoops.ppm.client.accounts
 import dev.ohmyoops.ppm.client.accountsAddManual
@@ -1489,6 +1491,7 @@ private fun CodexAccountsPane(model: AppModel, focus: AccountFocusRequest? = nul
                     chatsAccount = account.id to account.label
                 }
                 codexAccountHold(account, u, now)?.let { AccountHoldLine(account.id, it) }
+                CodexCreditBlock(account.id, codexCreditHoldLine(account.creditHold, now), codexCreditLines(u.codexRateLimits))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SettingsButton(
                         label = "Delete",

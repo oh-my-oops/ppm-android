@@ -84,6 +84,17 @@ internal fun AccountHoldLine(accountId: String, hold: AccountHold) {
     )
 }
 
+/** What the web says under a Codex account: why it is held back from credits, then its credit and spend lines. */
+@Composable
+internal fun CodexCreditBlock(accountId: String, hold: String?, lines: List<String>) {
+    if (hold == null && lines.isEmpty()) return
+    val tokens = LocalPpmTokens.current
+    Column(Modifier.testTag("codex-credit-$accountId")) {
+        hold?.let { BasicText(it, style = ppmText(12f).copy(color = tokens.error.color)) }
+        lines.forEach { BasicText(it, style = ppmText(12f).copy(color = tokens.text2.color)) }
+    }
+}
+
 @Composable
 internal fun AccountPriorityRow(accountId: String, priority: Int, onEdit: () -> Unit) {
     val tokens = LocalPpmTokens.current

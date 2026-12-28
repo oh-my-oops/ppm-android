@@ -631,16 +631,19 @@ private fun SwitchAccountCard(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.Top,
                 ) {
-                    AccountCardMeter(
-                        accountId = account.id,
-                        label = "5h",
-                        pct = account.fiveHourPct,
-                        resetsAt = account.fiveHourResetsAt,
-                        dim = blocked,
-                        now = now,
-                        zone = zone,
-                        modifier = Modifier.weight(1f),
-                    )
+                    // An account that runs on credits has no 5h window to draw.
+                    if (account.creditLines.isEmpty() || account.fiveHourPct != null) {
+                        AccountCardMeter(
+                            accountId = account.id,
+                            label = "5h",
+                            pct = account.fiveHourPct,
+                            resetsAt = account.fiveHourResetsAt,
+                            dim = blocked,
+                            now = now,
+                            zone = zone,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                     AccountCardMeter(
                         accountId = account.id,
                         label = "Week",
@@ -654,6 +657,7 @@ private fun SwitchAccountCard(
                 }
             }
         }
+        CodexCreditBlock(account.id, null, account.creditLines)
         account.resets?.let { ResetsLine(account.id, it, onOpenResets) }
     }
 }

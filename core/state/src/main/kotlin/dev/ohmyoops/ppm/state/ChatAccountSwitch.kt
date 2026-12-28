@@ -78,6 +78,8 @@ data class SwitchAccount(
     val resets: ResetsSummary? = null,
     /** Per-model weekly limits (Claude `weeklyScoped`, `weeklyOpus`, `weeklySonnet`) for footer fallback. */
     val scoped: List<ScopedFooterWindow> = emptyList(),
+    /** Codex credit and spend lines; an account with them and no 5h window shows no 5h bar. */
+    val creditLines: List<String> = emptyList(),
 )
 
 /** Result of [orderSwitchAccounts]. */
@@ -179,6 +181,7 @@ fun codexSwitchAccount(
         refusal = refusal,
         signedOut = signedOut,
         resets = codexResetsSummary(usage?.resetCredits),
+        creditLines = codexCreditLines(usage?.codexRateLimits),
     )
 }
 

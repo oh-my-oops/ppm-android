@@ -27,7 +27,10 @@ import dev.ohmyoops.ppm.state.CodexCredit
 import dev.ohmyoops.ppm.state.antigravityAccountHold
 import dev.ohmyoops.ppm.state.claudeAccountHold
 import dev.ohmyoops.ppm.state.claudeResetResultMessage
+import dev.ohmyoops.ppm.app.ui.CodexCreditBlock
 import dev.ohmyoops.ppm.state.codexAccountHold
+import dev.ohmyoops.ppm.state.codexCreditHoldLine
+import dev.ohmyoops.ppm.state.codexCreditLines
 import dev.ohmyoops.ppm.state.resetCreditOutcome
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
@@ -226,6 +229,9 @@ data class PhoneAccountCardData(
     val priority: Int? = null,
     /** Why chats skip the account for now, and until when. */
     val hold: AccountHold? = null,
+    /** A Codex account's credit hold and its credit and spend lines. */
+    val creditHold: String? = null,
+    val creditLines: List<String> = emptyList(),
 ) {
     val isEnabled: Boolean
         get() = status != "disabled"
@@ -323,6 +329,8 @@ fun PhoneAccountsPage(
                     dailyGuard = u?.dailyGuard,
                     capsViews = listOf(capsView(null, acc.caps.caps, acc.caps.state, codexCapWindows(u ?: UsageInfo()), now)),
                     hold = codexAccountHold(acc, u ?: UsageInfo(), now),
+                    creditHold = codexCreditHoldLine(acc.creditHold, now),
+                    creditLines = codexCreditLines(u?.codexRateLimits),
                 )
             }
 
@@ -1158,6 +1166,7 @@ private fun PhoneAccountCard(
         }
 
         card.hold?.let { AccountHoldLine(card.id, it) }
+        CodexCreditBlock(card.id, card.creditHold, card.creditLines)
 
         // Under the bars, in the order of every provider's card: caps, then priority, then the Daily guard.
         if (onEditCaps != null || card.capsViews.any { !it.isEmpty }) CapsBlock(card.capsViews, onEdit = onEditCaps)

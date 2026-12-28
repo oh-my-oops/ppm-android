@@ -1,6 +1,7 @@
 package dev.ohmyoops.ppm.protocol
 
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 
 /** One rate-limit window (`LimitBucket`): how full it is, 0–1, and when it empties. */
 data class LimitBucket(
@@ -77,6 +78,8 @@ data class UsageInfo(
     val lastFetchedAt: String? = null,
     /** The server's Daily guard reading; absent when the account reports no weekly window. */
     val dailyGuard: DailyGuard? = null,
+    /** Codex's own rate limit answer, kept whole for its credit and spend lines. */
+    val codexRateLimits: JsonObject? = null,
 ) {
     companion object {
         fun from(value: JsonElement?): UsageInfo? {
@@ -98,6 +101,7 @@ data class UsageInfo(
                 activeAccountLabel = value["activeAccountLabel"].string,
                 lastFetchedAt = value["lastFetchedAt"].string,
                 dailyGuard = DailyGuard.from(value["dailyGuard"]),
+                codexRateLimits = value["codexRateLimits"] as? JsonObject,
             )
         }
     }

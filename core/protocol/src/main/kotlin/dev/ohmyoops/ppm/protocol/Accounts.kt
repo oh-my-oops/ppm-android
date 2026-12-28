@@ -145,14 +145,14 @@ data class CodexAccount(
                 signedOut = value["signedOut"].bool == true,
                 caps = AccountCaps.from(value),
                 creditHold = value["creditHold"].takeIf { it.obj != null }
-                    ?.let { CreditHold(it["until"].long, it["clearedAt"].long != null) },
+                    ?.let { CreditHold(it["until"].long, it["clearedAt"].long != null, it["reason"].string) },
             )
         }
     }
 }
 
 /** A Codex account the server keeps back from spending credits; no [until] means until it is cleared. */
-data class CreditHold(val until: Long?, val cleared: Boolean)
+data class CreditHold(val until: Long?, val cleared: Boolean, val reason: String? = null)
 
 /** One chat running on an account now (`GET /api/accounts/running-chats`). */
 data class RunningChat(
