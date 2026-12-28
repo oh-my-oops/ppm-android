@@ -322,6 +322,7 @@ class ChatTranscript(var providerId: String? = null) {
             is ChatFrame.EffortStatusChanged -> effortStatus = frame.status
             is ChatFrame.QueueState -> queue.replace(frame.queue)
             is ChatFrame.QueueTakenBack -> queue.answered(frame)
+            is ChatFrame.QueueEditStarted -> queue.editStarted(frame)
             is ChatFrame.TitleUpdated -> if (frame.title.isNotEmpty()) title = frame.title
             is ChatFrame.ApprovalResolved -> {
                 val id = frame.requestId
@@ -390,6 +391,8 @@ class ChatTranscript(var providerId: String? = null) {
         turnRefs: List<TurnReference> = emptyList(),
         /** The chat's project, which the bubble's references block names as this one's. */
         ownProject: String? = null,
+        /** The queued message this one takes the place of; it goes to the queue even between turns. */
+        replacesQueued: String? = null,
     ): ChatClientMessage.Message {
         localCounter++
         val id = "local-user-$localCounter-$now"
@@ -402,9 +405,9 @@ class ChatTranscript(var providerId: String? = null) {
         if (unanswered.size > 20) unanswered.remove(unanswered.keys.first())
         // Asked for once, by the chat's first message; the server ignores it on any later one.
         val worktreeName = if (worktreeWanted) SessionWorktree.newName(LocalDateTime.ofInstant(Instant.ofEpochMilli(now), ZoneId.systemDefault())) else null
-        if (phase.isRunning) {
+        if (phase.isRunning || replacesQueued != null) {
             // A refusal still finds it in [unanswered] and gives its text back.
-            return ChatClientMessage.Message(id, content, options, replyTo, images, imagePaths, queued = true, sendNow = sendNow, turnRefs = turnRefs, worktree = worktreeName)
+            return ChatClientMessage.Message(id, content, options, replyTo, images, imagePaths, queued = true, sendNow = sendNow, turnRefs = turnRefs, replacesQueued = replacesQueued, worktree = worktreeName)
         }
         // The server skips a pending approval when a message arrives.
         pendingApproval = null

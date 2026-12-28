@@ -125,6 +125,8 @@ data class ChatState(
     val effortStatus: EffortStatusReport? = null,
     /** A queued message this device asked back, for the composer ([ChatController.queueAnswerTaken]). */
     val queueAnswer: QueueTakeBackAnswer? = null,
+    /** The server's answer to this device's `queue_edit_start`, until taken. */
+    val queueEditReply: ChatFrame.QueueEditStarted? = null,
     /** What [ChatTranscript.turnBindings] holds: the turn each message sent here opened, by the id it went under. */
     val turnBindings: Map<String, String> = emptyMap(),
     /** The git worktree this chat runs in, once its CLI reported one. */
@@ -334,11 +336,12 @@ class ChatController(
         sendNow: Boolean = false,
         /** Turns of other sessions the message points at, shown as chips (`turnRefs`). */
         turnRefs: List<TurnReference> = emptyList(),
+        replacesQueued: String? = null,
     ) {
         val content = text.trim()
         if ((content.isEmpty() && images.isEmpty()) || sessionId == null || stopped) return
         val reply = replyTo?.takeIf { it.sessionId == sessionId && it.providerId == providerId }
-        val message = transcript.send(content, settings.turnOptions(options), serverClock.now(), reply, images, imagePaths, sendNow, turnRefs, project)
+        val message = transcript.send(content, settings.turnOptions(options), serverClock.now(), reply, images, imagePaths, sendNow, turnRefs, project, replacesQueued)
         transmit(uiSummary?.invoke()?.let { message.copy(uiSummary = it) } ?: message)
         userStopped = false
         onAttention?.invoke(ChatAttention.Answered)
@@ -434,6 +437,23 @@ class ChatController(
     fun takeBackQueued(id: String, discard: Boolean = false) {
         if (stopped || id.isEmpty()) return
         transmit(transcript.queue.takeBack(id, discard))
+    }
+
+    /** Edit in place: the server holds [id] in the queue and answers in [ChatState.queueEditReply]. */
+    fun startQueuedEdit(id: String) {
+        if (stopped || id.isEmpty()) return
+        transmit(ChatClientMessage.QueueEditStart(id))
+    }
+
+    /** Lets a held message go on as it was. */
+    fun cancelQueuedEdit(id: String) {
+        if (stopped || id.isEmpty()) return
+        transmit(ChatClientMessage.QueueEditCancel(id))
+    }
+
+    fun queueEditReplyTaken() {
+        transcript.queue.editReplyTaken()
+        publish()
     }
 
     /** Send now (`sendQueuedNow`): the AI reads the queue now instead of at its next step. */
@@ -877,6 +897,7 @@ class ChatController(
             hiddenSuggestionId = hiddenSuggestionId,
             queue = transcript.queue.messages,
             queueAnswer = transcript.queue.answer,
+            queueEditReply = transcript.queue.editReply,
             effortStatus = transcript.effortStatus,
             turnBindings = transcript.turnBindings,
             worktree = transcript.worktree,

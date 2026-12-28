@@ -94,7 +94,14 @@ data class QueuedMessage(
     val queuedAt: String? = null,
     /** Kept through a Stop: it goes out only when the person sends it (Send now) or edits it. */
     val paused: Boolean = false,
+    /** Who queued it: nothing or `user` for a person; another name for the AI or PPM itself. */
+    val from: String? = null,
+    /** Held by the server while a device edits it. */
+    val editing: Boolean = false,
 ) {
+    /** What the AI or PPM queued is not the person's to rewrite (`canEditQueued`). */
+    val canEdit: Boolean get() = from == null || from == "user"
+
     companion object {
         fun from(json: JsonElement?): QueuedMessage? {
             val id = json["id"].string ?: return null
@@ -105,6 +112,8 @@ data class QueuedMessage(
                 clientMessageId = json["clientMessageId"].string,
                 queuedAt = json["queuedAt"].string,
                 paused = json["paused"].bool == true,
+                from = json["from"].string,
+                editing = json["editing"].bool == true,
             )
         }
 
@@ -265,6 +274,9 @@ sealed interface ChatFrame {
     data class QueueTakenBack(val id: String, val content: String?, val error: String?) : ChatFrame
     data class TitleUpdated(val title: String) : ChatFrame
 
+    /** The answer to this device's `queue_edit_start`; [error] when the message could not be held. */
+    data class QueueEditStarted(val id: String, val error: String?) : ChatFrame
+
     /** [answers] when a question was answered, from this device or another. */
     data class ApprovalResolved(val requestId: String?, val answers: JsonElement?) : ChatFrame
     data class CompactStatus(val compacting: Boolean) : ChatFrame
@@ -393,6 +405,7 @@ sealed interface ChatFrame {
                 "user_message" -> UserMessage(json["content"].string ?: "", json["clientMessageId"].string)
                 "queue_state" -> QueuedMessage.list(json["queue"])?.let(::QueueState) ?: Event(ChatEvent.from(json), seq)
                 "effort_status" -> EffortStatusChanged(EffortStatusReport.from(json["status"]))
+                "queue_edit_started" -> QueueEditStarted(json["id"].string ?: "", json["error"].string)
                 "queue_taken_back" -> QueueTakenBack(json["id"].string ?: "", json["content"].string, json["error"].string)
                 "title_updated" -> TitleUpdated(json["title"].string ?: "")
                 "approval_resolved" -> {
@@ -491,6 +504,8 @@ sealed interface ChatClientMessage {
         val uiSummary: JsonObject? = null,
         /** A new Claude chat's first message: run the chat in a git worktree of its own with this name ([SessionWorktree.newName]). */
         val worktree: String? = null,
+        /** With [queued]: the queued message this one takes the place of, after Edit. */
+        val replacesQueued: String? = null,
     ) : ChatClientMessage {
         override val json
             get() = buildJsonObject {
@@ -499,6 +514,7 @@ sealed interface ChatClientMessage {
                 put("content", content)
                 if (queued) put("queued", true)
                 if (queued && sendNow) put("sendNow", true)
+                replacesQueued?.let { put("replacesQueued", it) }
                 options.permissionMode?.let { put("permissionMode", it) }
                 if (images.isNotEmpty()) {
                     put(
@@ -525,10 +541,28 @@ sealed interface ChatClientMessage {
     }
 
     /** Takes a queued message back; the server answers this device with `queue_taken_back`. */
-    data class QueueTakeBack(val id: String) : ChatClientMessage {
+    data class QueueTakeBack(val id: String, val discard: Boolean = false) : ChatClientMessage {
         override val json
             get() = buildJsonObject {
                 put("type", "queue_take_back")
+                put("id", id)
+                if (discard) put("discard", true)
+            }
+    }
+
+    /** Holds a queued message while it is edited here; answered with `queue_edit_started`. */
+    data class QueueEditStart(val id: String) : ChatClientMessage {
+        override val json
+            get() = buildJsonObject {
+                put("type", "queue_edit_start")
+                put("id", id)
+            }
+    }
+
+    data class QueueEditCancel(val id: String) : ChatClientMessage {
+        override val json
+            get() = buildJsonObject {
+                put("type", "queue_edit_cancel")
                 put("id", id)
             }
     }

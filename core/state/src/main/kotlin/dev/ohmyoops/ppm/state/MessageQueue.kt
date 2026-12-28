@@ -24,6 +24,18 @@ class MessageQueue {
     var answer: QueueTakeBackAnswer? = null
         private set
 
+    /** The server's answer to the last `queue_edit_start`, until it is taken. */
+    var editReply: ChatFrame.QueueEditStarted? = null
+        private set
+
+    fun editStarted(frame: ChatFrame.QueueEditStarted) {
+        editReply = frame
+    }
+
+    fun editReplyTaken() {
+        editReply = null
+    }
+
     /** Asked back to be removed: their text must not come back to the composer. */
     private val discarding = HashSet<String>()
 
@@ -35,7 +47,7 @@ class MessageQueue {
     /** The frame that asks [id] back; with [discard] it is removed, and nothing comes back to the composer. */
     fun takeBack(id: String, discard: Boolean): ChatClientMessage.QueueTakeBack {
         if (discard) discarding += id
-        return ChatClientMessage.QueueTakeBack(id)
+        return ChatClientMessage.QueueTakeBack(id, discard)
     }
 
     fun answered(frame: ChatFrame.QueueTakenBack) {
