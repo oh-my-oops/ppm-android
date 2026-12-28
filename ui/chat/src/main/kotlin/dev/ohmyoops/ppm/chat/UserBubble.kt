@@ -102,6 +102,8 @@ import dev.ohmyoops.ppm.design.ppmShadow
 import dev.ohmyoops.ppm.design.ppmText
 import dev.ohmyoops.ppm.design.rememberHover
 import dev.ohmyoops.ppm.protocol.ChatMessageBlocks
+import dev.ohmyoops.ppm.protocol.isAssistantProject
+import dev.ohmyoops.ppm.protocol.ChatAiMessages
 import dev.ohmyoops.ppm.protocol.ParsedUserMessage
 import dev.ohmyoops.ppm.protocol.ReplyReference
 import dev.ohmyoops.ppm.protocol.UserWordsReference
@@ -196,6 +198,14 @@ internal fun UserBubble(
 ) {
     val tokens = LocalPpmTokens.current
     val parsed = remember(content) { ParsedUserMessage.parse(content) }
+    // In the Assistant's chat, what other chats' AIs wrote to it is a row each, with no action bar.
+    if (isAssistantProject(LocalAgentSessionOpener.current?.identity?.projectName)) {
+        val ai = remember(content) { ChatAiMessages.decode(ChatMessageBlocks.decode(content).content) }
+        ai.rows?.let { rows ->
+            AiMessagesLine(ai.content, rows, modifier)
+            return
+        }
+    }
     // Another session's AI sent it: its own bubble, with no Edit, Fork or Reply.
     parsed.fromSession?.let { from ->
         FromSessionBubble(from, parsed.provenance, parsed.text, remember(content) { ChatMessageBlocks.decode(content).content }, parsed.turnRefs, timestamp, modifier)

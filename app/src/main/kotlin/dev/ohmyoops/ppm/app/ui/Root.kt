@@ -201,6 +201,7 @@ fun PpmRoot(model: AppModel, beforeIme: (android.view.KeyEvent) -> Unit = {}) {
             dev.ohmyoops.ppm.chat.LocalCardVoice provides remember(model) { dev.ohmyoops.ppm.app.ui.assistant.AppCardVoice(model) },
             // An endpoint approval card is headed with the Assistant's own name.
             dev.ohmyoops.ppm.chat.LocalAssistantName provides assistantDisplayName(model),
+            dev.ohmyoops.ppm.chat.LocalAssistantShortName provides assistantShortName(model),
             // Normal, Thinking or Verbose (Ctrl+O, and View in the chat's ··· menu).
             dev.ohmyoops.ppm.chat.LocalChatViewMode provides model.chatPrefs.viewMode,
             LocalChatSessionOpener provides remember(model) {

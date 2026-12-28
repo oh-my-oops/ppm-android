@@ -39,6 +39,9 @@ import kotlin.math.max
  */
 val LocalAssistantName = staticCompositionLocalOf { "PPM Assistant" }
 
+/** The same name as prose writes it (`useAssistantShortName`): "Assistant" until one is set. */
+val LocalAssistantShortName = staticCompositionLocalOf { "Assistant" }
+
 /** Said whenever what is about to run holds a character [revealedText] had to mark (`HIDDEN_CHARACTERS_WARNING`). */
 const val HIDDEN_CHARACTERS_WARNING = "Contains invisible or text-direction characters, shown as ⟨U+…⟩. They are part of what runs."
 

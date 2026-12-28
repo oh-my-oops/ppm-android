@@ -14,3 +14,10 @@ internal fun assistantDisplayName(model: AppModel): String {
     val store = model.assistant.store ?: return "PPM Assistant"
     return store.view.collectAsState().value.displayName
 }
+
+/** The name as prose writes it (`useAssistantShortName`): the persona's, else "Assistant". */
+@Composable
+internal fun assistantShortName(model: AppModel): String {
+    val store = model.assistant.store ?: return "Assistant"
+    return store.view.collectAsState().value.shortName
+}
