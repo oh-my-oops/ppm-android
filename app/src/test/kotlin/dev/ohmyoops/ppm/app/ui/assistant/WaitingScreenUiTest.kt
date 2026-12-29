@@ -251,6 +251,26 @@ class WaitingScreenUiTest {
         assertEquals(1, count("assistant-reply-bar"))
     }
 
+    private fun checkReportButtons(width: Int, mobile: Boolean) {
+        show(width, mobile, reportCard)
+        if (count("waiting-detail") == 0) tap("waiting-row-r1")
+        assertTrue(has("Mark as read"))
+        // Open chat stays in the screen's bar only.
+        assertEquals(0, composeRule.onAllNodes(hasText("Open chat") and hasClickAction() and hasAnyAncestor(hasTestTag("assistant-card-done"))).fetchSemanticsNodes().size)
+        composeRule.onNodeWithTag("assistant-card-reply").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, count("assistant-reply-bar"))
+        composeRule.onNodeWithTag("assistant-card-read").assertIsDisplayed().performClick()
+        waitFor { server.bodyOf("POST /api/assistant/cards/r1/dismiss") != null }
+    }
+
+    @Test
+    fun `a report is marked read or replied to from under it, on a tablet`() = checkReportButtons(1100, mobile = false)
+
+    @Config(qualifiers = PHONE)
+    @Test
+    fun `a report is marked read or replied to from under it, on a phone`() = checkReportButtons(400, mobile = true)
+
     @Test
     fun `the lines about the card are under its body`() {
         val card = ScriptedAssistantServer.card(

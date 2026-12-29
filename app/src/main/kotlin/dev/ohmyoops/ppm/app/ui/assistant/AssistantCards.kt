@@ -216,6 +216,8 @@ fun CardShell(
     meta: String? = null,
     actions: (@Composable RowScope.() -> Unit)? = null,
     secondary: (@Composable RowScope.() -> Unit)? = null,
+    /** The buttons stay under the status line of a card that no longer waits. */
+    keepActions: Boolean = false,
     content: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     val tokens = LocalPpmTokens.current
@@ -285,8 +287,9 @@ fun CardShell(
             Box(Modifier.fillMaxWidth().height(1.dp).background(tokens.border.color))
             BasicText(status, Modifier.padding(horizontal = 14.dp, vertical = 8.dp).testTag("assistant-card-status"), style = ppmText(12f).copy(color = tokens.text3.color))
             if (card.withdrawal != null) WithdrawnCardActions(model, card)
-            if (error != null) CardError(error, Modifier.padding(start = 14.dp, end = 14.dp, bottom = 10.dp))
-        } else if (actions != null || lesser != null) {
+            if (error != null && !keepActions) CardError(error, Modifier.padding(start = 14.dp, end = 14.dp, bottom = 10.dp))
+        }
+        if ((status == null || keepActions) && (actions != null || lesser != null)) {
             Box(Modifier.fillMaxWidth().height(1.dp).background(tokens.border.color))
             Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (error != null) CardError(error)
@@ -302,7 +305,7 @@ fun CardShell(
                     }
                 }
             }
-        } else if (error != null) {
+        } else if (status == null && error != null) {
             CardError(error, Modifier.padding(start = 14.dp, end = 14.dp, bottom = 10.dp))
         }
         frame?.footer?.invoke()
@@ -852,12 +855,39 @@ fun QuestionMirrorCardView(model: AppModel, card: AssistantCard) {
 fun OutcomeCardView(model: AppModel, card: AssistantCard) {
     val action = rememberCardAction()
     val store = model.assistant.store
+    val host = LocalCardReplyHost.current
+    // The Waiting screen's own bar holds Open chat, and names "read" as web's waiting window does.
+    val framed = LocalWaitingCardFrame.current != null
+    val report: @Composable RowScope.() -> Unit = {
+        CardButton(
+            if (framed) "Mark as read" else "OK (read)",
+            { action.run { store?.dismiss(card) } },
+            icon = if (framed) ProductIcon.Check else null,
+            variant = CardButtonVariant.PRIMARY,
+            enabled = !action.busy,
+            modifier = Modifier.testTag("assistant-card-read"),
+        )
+        // An Overnight report takes no words: PPM wrote it and there is no chat to send them to.
+        if (card.payload.overnight == null) {
+            CardButton(
+                "Reply",
+                { (host?.replyTo ?: { c -> store?.replyTo(c) })(card) },
+                icon = if (framed) ProductIcon.Undo2 else null,
+                enabled = !action.busy && card.sessionId != null,
+                modifier = Modifier.testTag("assistant-card-reply"),
+            )
+        }
+    }
+    val openChat: @Composable RowScope.() -> Unit = {
+        CardButton("Open chat", { model.openCardChat(card) }, icon = ProductIcon.ExternalLink, enabled = card.sessionId != null)
+    }
     CardShell(
         model, card,
         outcomeLook(card),
         error = action.error,
-        actions = { CardButton("Open chat", { model.openCardChat(card) }, icon = ProductIcon.ExternalLink, enabled = card.sessionId != null) },
-        secondary = { CardButton("Dismiss", { action.run { store?.dismiss(card) } }, icon = ProductIcon.X, variant = CardButtonVariant.GHOST, secondary = true, enabled = !action.busy) },
+        actions = if (framed) report else openChat,
+        secondary = report.takeUnless { framed },
+        keepActions = framed,
     ) {
         CardTitle(card.title)
         val changes = card.payload.taskChanges

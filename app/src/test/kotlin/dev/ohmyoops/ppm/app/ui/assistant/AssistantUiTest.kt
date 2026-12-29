@@ -312,6 +312,24 @@ class AssistantUiTest {
     @Test
     fun `manager parts on a phone, the badge, rail count and the set-as-manager dialog`() = checkManagerParts(mobile = true)
 
+    private fun checkListReportButtons(mobile: Boolean) {
+        showTab(mobile, listOf(done))
+        node("Open chat").assertExists()
+        node("OK (read)").assertExists()
+        composeRule.onNodeWithTag("assistant-card-reply").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("assistant-reply-bar").assertExists()
+        composeRule.onNodeWithTag("assistant-card-read").performScrollTo().performClick()
+        waitAsked("POST /api/assistant/cards/o1/dismiss")
+    }
+
+    @Test
+    fun `a report in the classic list has OK (read) and Reply, on a tablet`() = checkListReportButtons(mobile = false)
+
+    @Config(qualifiers = PHONE)
+    @Test
+    fun `a report in the classic list has OK (read) and Reply, on a phone`() = checkListReportButtons(mobile = true)
+
     private fun checkReplyBar(mobile: Boolean) {
         val (model, store) = start(listOf(decision))
         var closed = false

@@ -360,7 +360,15 @@ private fun WaitingList(model: AppModel, view: AssistantView) {
     val tokens = LocalPpmTokens.current
     Column(Modifier.fillMaxWidth().padding(12.dp).testTag("assistant-waiting-list"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         BasicText("Waiting on you · ${cards.size}", style = ppmText(13f, FontWeight.SemiBold).copy(color = tokens.text.color))
-        for (card in cards) key(card.id) { AssistantCardView(model, card) }
+        // No chat composer here, so the reply box opens under its card.
+        var replyId by remember { mutableStateOf<String?>(null) }
+        val host = remember { CardReplyHost(inManagerChat = false) { card -> replyId = card.id.takeUnless { it == replyId } } }
+        CompositionLocalProvider(LocalCardReplyHost provides host) {
+            for (card in cards) key(card.id) {
+                AssistantCardView(model, card)
+                if (replyId == card.id) CardReplyBar(model, card, onClose = { replyId = null })
+            }
+        }
     }
 }
 

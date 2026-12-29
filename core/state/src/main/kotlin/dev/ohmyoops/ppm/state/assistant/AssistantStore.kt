@@ -507,8 +507,11 @@ class AssistantStore(
      * reply was spoken: [text] is its transcript, and nothing typed goes beside it.
      */
     suspend fun sendReplyTo(card: AssistantCard, text: String, force: Boolean, images: List<InlineImage> = emptyList(), voice: CardVoiceRoute? = null): SendOutcome {
+        // A report already answered or read is carried on as a matter of course: no question (`report-actions.tsx`).
+        fun carriesOn(c: AssistantCard) = (c.kind == "done" || c.kind == "failed") && !c.isOpen && c.withdrawal == null
+        val forced = force || carriesOn(card)
         return try {
-            val press = api.replyToAssistantCard(card.id, text, force = force, images = if (voice != null) emptyList() else images, voice = voice)
+            val press = api.replyToAssistantCard(card.id, text, force = forced, images = if (voice != null) emptyList() else images, voice = voice)
             press.card?.let(::take)
             _view.update { if (it.replyTarget?.id == card.id) it.copy(replyTarget = null) else it }
             SendOutcome.Sent(press.card)
@@ -516,6 +519,8 @@ class AssistantStore(
             throw e
         } catch (e: Exception) {
             val refusal = CardRefusal.of(e)
+            // Answered since this screen read it: the same ordinary reply, sent again forced.
+            if (!forced && refusal.error == "confirm" && refusal.card?.let(::carriesOn) == true) return sendReplyTo(card, text, true, images, voice)
             if (refusal.error == "confirm" && refusal.question != null) SendOutcome.Confirm(refusal.question!!, refusal.card) else SendOutcome.Failed(refusal.error, refusal.card)
         }
     }

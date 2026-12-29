@@ -212,6 +212,33 @@ class AssistantStoreTest {
     }
 
     @Test
+    fun `a reply to a report already read goes at once, forced, and one that still waits is not`() = withStore(
+        base + ("POST /api/assistant/cards/o1/reply" to """{"card":null,"to":"manager"}"""),
+    ) { store, routes ->
+        fun report(status: String) = dev.ohmyoops.ppm.protocol.AssistantCard.from(WireJson.parse(cardJson("o1", 1, status = status, kind = "done")))!!
+        store.sendReplyTo(report("dismissed"), "again", force = false)
+        store.sendReplyTo(report("open"), "first", force = false)
+        assertEquals(listOf(true, false), routes.sent("/o1/reply").map { """"force":true""" in it.toString() })
+    }
+
+    @Test
+    fun `a report answered meanwhile is sent again with no question, a withdrawn one asks`() {
+        fun refusal(card: String) = mapOf("POST /api/assistant/cards/o1/reply" to """{"ok":false,"error":"confirm","question":"Send anyway?","data":{"question":"Send anyway?","card":$card}}""")
+        val answered = cardJson("o1", 1, status = "answered", kind = "done")
+        val withdrawn = cardJson("o1", 1, status = "dismissed", kind = "done").replace(""""payload":{}""", """"payload":{},"answer":{"by":"assistant","channel":"ppm","at":2,"withdrawn":{"reason":"r"}}""")
+        val open = dev.ohmyoops.ppm.protocol.AssistantCard.from(WireJson.parse(cardJson("o1", 1, kind = "done")))!!
+        withStore(base, refusal(answered)) { store, routes ->
+            store.sendReplyTo(open, "go on", force = false)
+            assertEquals(listOf(false, true), routes.sent("/o1/reply").map { """"force":true""" in it.toString() })
+        }
+        withStore(base, refusal(withdrawn)) { store, routes ->
+            val out = store.sendReplyTo(open, "go on", force = false)
+            assertTrue(out is SendOutcome.Confirm)
+            assertEquals(1, routes.sent("/o1/reply").size)
+        }
+    }
+
+    @Test
     fun `a held change of an org rules layer is decided at that layer, a manager's own through its project`() = withStore(
         base + mapOf("POST /api/org/rules/layer/decision" to """{"layer":null}""", "POST /api/assistant/managers/web/rules/decision" to "{}"),
     ) { store, routes ->
