@@ -111,7 +111,7 @@ internal fun PhoneWorkspaceAreaBody(
         } else {
             dev.ohmyoops.ppm.app.ui.journal.JournalSidebarPanel(model)
         }
-        PhoneArea.ASSISTANT -> tab?.let {
+        PhoneArea.ASSISTANT, PhoneArea.WAITING -> tab?.let {
             // The web's chat pane assumes a page that ends above the system bars: lift it over the
             // navigation bar and the keyboard, as `BottomActionCard` lifts an ordinary phone chat's
             // composer. The pane's footer adds its own 6 dp, so this makes the 12 dp under that one.

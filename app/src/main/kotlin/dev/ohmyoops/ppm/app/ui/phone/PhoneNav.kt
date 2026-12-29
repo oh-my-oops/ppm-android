@@ -74,6 +74,9 @@ enum class PhoneArea(
 
     /** PPM's own web browser, full screen (the web's phone tab). */
     WEB_BROWSER("web-browser", "Browser", "web-browser"),
+
+    /** "Waiting on you" (the web's Waiting window, full screen on a phone); opened by the Waiting entries. */
+    WAITING("waiting", "Waiting on you", "waiting"),
     ;
 
     companion object {
@@ -112,6 +115,7 @@ enum class PhoneArea(
             "remote-desktop" -> REMOTE_DESKTOP
             "android", "android-device" -> ANDROID
             "web-browser" -> WEB_BROWSER
+            "waiting" -> WAITING
             else -> if (type.trim().startsWith(EXTENSION_VIEW_PREFIX)) EXTENSIONS else null
         }
 

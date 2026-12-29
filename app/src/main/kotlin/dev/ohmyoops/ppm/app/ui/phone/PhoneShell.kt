@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import dev.ohmyoops.ppm.app.AppModel
+import dev.ohmyoops.ppm.app.assistant
 import dev.ohmyoops.ppm.app.phoneSearch
 import dev.ohmyoops.ppm.app.PrefsStore
 import dev.ohmyoops.ppm.app.tasks
@@ -780,6 +781,7 @@ internal fun phoneTabIconVector(type: String): ImageVector = when (type) {
     "db-connection" -> ProductIcon.Plug.vector
     "sqlite" -> ProductIcon.Database.vector
     "git-graph" -> ProductIcon.GitBranch.vector
+    "waiting" -> ProductIcon.BellRing.vector
     "git-diff", "git-review", "branch-review", "session-review" -> LucideIcon.FileDiff.vector
     "git-status", "source-control" -> ProductIcon.GitBranch.vector
     "conflict-editor" -> ProductIcon.GitMerge.vector
@@ -924,6 +926,10 @@ private fun handleDrawerSelection(
         }
         PhoneArea.ASSISTANT -> {
             model.openAssistant()
+            model.activeTabId?.let(nav::visitTab)
+        }
+        PhoneArea.WAITING -> {
+            model.assistant.openWaiting()
             model.activeTabId?.let(nav::visitTab)
         }
         PhoneArea.ORG_CHART -> {

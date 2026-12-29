@@ -47,9 +47,10 @@ class PhoneAreaTest {
             "remote-desktop",
             "android",
             "web-browser",
+            "waiting",
         )
         assertEquals(expectedIds, PhoneArea.entries.map { it.id }.toSet())
-        assertEquals(26, PhoneArea.entries.size)
+        assertEquals(27, PhoneArea.entries.size)
     }
 
     @Test
@@ -94,6 +95,7 @@ class PhoneAreaTest {
             "remote-desktop" to PhoneArea.REMOTE_DESKTOP,
             "android" to PhoneArea.ANDROID,
             "android-device" to PhoneArea.ANDROID,
+            "waiting" to PhoneArea.WAITING,
         )
 
         for ((type, expectedArea) in phoneTabCases) {
